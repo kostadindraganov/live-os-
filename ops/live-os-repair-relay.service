@@ -1,7 +1,8 @@
 [Unit]
 Description=Live OS repair relay (Factory Ops backlog and Jarvis review only)
-After=network-online.target tailscaled.service
-Wants=network-online.target
+Requires=live-os-repair-keys.service
+After=network-online.target tailscaled.service live-os-repair-keys.service live-os-repair-dispatcher.service
+Wants=network-online.target live-os-repair-dispatcher.service
 
 [Service]
 Type=exec
