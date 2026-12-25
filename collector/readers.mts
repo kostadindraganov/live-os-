@@ -1,3 +1,4 @@
+import { baaldaSummary } from "./baalda.mts";
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
@@ -644,7 +645,10 @@ export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown |
       if (isObject(result?.structuredContent)) {
         const structured = result.structuredContent;
         // Some servers wrap the answer: {results: [...]}, {result: [...]} or {result: "<json>"}.
-        if (Array.isArray(structured.results)) results.push(structured.results);
+        // Baalda's cursor is a sibling of results. Unwrapping that array silently loses the next page.
+        if (call.name.startsWith("baalda__") && isObject(structured.result)) results.push(structured.result);
+        else if (call.name.startsWith("baalda__") && Array.isArray(structured.results)) results.push(structured);
+        else if (Array.isArray(structured.results)) results.push(structured.results);
         else if (Array.isArray(structured.result)) results.push(structured.result);
         else if (typeof structured.result === "string") results.push(parse(structured.result));
         else results.push(structured);
@@ -866,19 +870,10 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
       }
     : failed("OmniGraph");
 
-  let baalda: PillarReading = failed("Baalda");
-  if (Array.isArray(vaults)) {
-    const vaultRows = list(vaults, "vaults");
-    const noteCounts = await callEach(gateway, vaultRows.slice(0, 5).map((v) => ({
-      name: "baalda__list_notes", args: { vaultId: String(v.vaultId) },
-    })));
-    const notes = noteCounts.reduce((sum: number, n) => sum + (Array.isArray(n) ? n.length : 0), 0);
-    baalda = {
-      state: "ok",
-      stats: [{ label: "Хранилища", value: String(vaultRows.length) }, { label: "Бележки", value: String(notes) }],
-      children: vaultRows.flatMap((v) => row("baalda", "vault", v.vaultId, v.name, { kind: "store", state: "ok" })),
-    };
-  }
+  const baalda: PillarReading = await baaldaSummary(vaults, (vaultId, cursor) => callEach(gateway, [
+    { name: "baalda__list_notes", args: { vaultId, limit: 500, ...(cursor && { cursor }) } },
+    ...(cursor ? [] : [{ name: "baalda__list_folders", args: { vaultId } }]),
+  ])) ?? failed("Baalda");
 
   const nodOk = ok(nodHealth) && isObject(nodHealth.health) && nodHealth.health.ok === true;
   const nod: PillarReading = ok(nodHealth)
