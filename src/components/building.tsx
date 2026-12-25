@@ -135,6 +135,20 @@ const SHAPES: Record<string, ReactNode> = {
       <OnLeft x={15} w={10} y={28} z={4} h={6} />
     </>
   ),
+  // An open notebook on a desk.
+  baalda: (
+    <>
+      <Box x={-36} y={-28} w={62} d={48} h={8} />
+      <polygon className="t" points={poly(P(-30, -22, 20), P(-5, -22, 10), P(-5, 14, 10), P(-30, 14, 20))} />
+      <polygon className="l" points={poly(P(-30, 14, 8), P(-5, 14, 8), P(-5, 14, 10), P(-30, 14, 20))} />
+      <polygon className="t" points={poly(P(-5, -22, 10), P(20, -22, 20), P(20, 14, 20), P(-5, 14, 10))} />
+      <polygon className="l" points={poly(P(-5, 14, 8), P(20, 14, 8), P(20, 14, 20), P(-5, 14, 10))} />
+      <polygon className="r" points={poly(P(20, -22, 8), P(20, 14, 8), P(20, 14, 20), P(20, -22, 20))} />
+      {[-15, -6, 3].map((y) => (
+        <polygon key={y} className="a" points={poly(P(-26, y, 18.4), P(-10, y, 12), P(-10, y + 3, 12), P(-26, y + 3, 18.4))} />
+      ))}
+    </>
+  ),
   // A forge: gabled hall and one tall chimney.
   trueforge: (
     <>

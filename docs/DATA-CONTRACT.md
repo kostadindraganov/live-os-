@@ -34,7 +34,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 |---|---|---|
 | `id` | yes | Stable for the life of the item. Letters, digits and `. _ : / -`, up to 120. |
 | `parentId` | no | The item it sits under. Missing or unknown puts it at the top level of the map. |
-| `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 13 known systems: they keep their own names. |
+| `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 14 known systems: they keep their own names. |
 | `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store`. Anything else shows as "Друго". |
 | `state` | yes | `ok` or `blocked`. Never send "unknown": Live OS works it out from `observedAt`. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
@@ -43,8 +43,9 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
 | `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details. |
 
-Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `trueforge` `nod` `openmausbot`
+Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
 `ops-scripts` `coolify` `proxmox` `vault`. They are always on the map, and show "Не е свързано" until first reported.
+`corpus` is the factory's database and is shown as "База DuckDB / Corpus". `baalda` holds the shared notes and dashboards.
 
 - **New items appear by themselves.** Send them once and they are on the map. The map has 2 free places for new top-level systems. Any others are in the list, with a link under the map.
 - **`generatedAt` must grow** with every snapshot. An equal or older one is ignored, and does not count as fresh data.
