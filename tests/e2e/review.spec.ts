@@ -171,6 +171,8 @@ test("closing details returns the keyboard to where it was", async ({ page }) =>
 
   // From a direct link there is no opener, so the building it belongs to.
   await page.goto("/?node=proxmox%2Fhost%2Famd");
+  // The panel takes the focus once when it opens. A key pressed before that is lost.
+  await expect.poll(() => focused(page)).toBe("node-title");
   await close.press("Enter");
   await expect.poll(() => focused(page)).toBe("proxmox");
 });
