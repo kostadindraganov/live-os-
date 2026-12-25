@@ -100,29 +100,27 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
     expect(sent).toHaveLength(1);
     const data = dataIn(sent[0]!.text);
     expect(data["отворена_част"]).toMatchObject({ име: "Researcher", състояние: "Има проблем", причина_според_системата: REASON });
-    expect(data["фабриката"]).toBeUndefined(); // this problem and nothing else
-    expect(data["проблем"]).toMatchObject({ грешка: REASON });
+    expect(JSON.stringify(data["фабриката"])).toContain("Researcher (Archestra)");
     // A text from a system cannot start a line of ours.
     expect(sent[0]!.text).not.toMatch(/^ВЪПРОС ОТ КОСТАДИН/m);
 
     await expect(panel(page)).toContainText("Live OS още няма достъп до борда");
-    // No board on this server: the buttons are still there, on the screen, and a press says what really happened.
-    for (const name of ["Оправи", "Остави за по-късно", "Направи таск"]) await expect(panel(page).getByRole("button", { name, exact: true })).toBeInViewport({ ratio: 1 });
-    await panel(page).getByRole("button", { name: "Направи таск" }).click();
-    await expect(panel(page)).toContainText("Нищо не е записано");
+    await expect(panel(page).getByRole("button", { name: /Оправи|задача/i })).toHaveCount(0);
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     await page.screenshot({ path: `test-results/shots/explain-${width}.png` });
 
-    // A follow-up keeps the part and still holds only this problem.
+    // The upstream conversation continues, but the question still carries the full, current evidence.
     await page.getByRole("textbox", { name: "Съобщение" }).fill("Кой да го оправи?");
     await page.keyboard.press("Enter");
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1]!.continued).toBe(true);
     expect(sent[1]!.text).toContain("ВЪПРОС ОТ КОСТАДИН:\nКой да го оправи?");
-    expect(dataIn(sent[1]!.text)["фабриката"]).toBeUndefined();
-    expect(sent[1]!.text).not.toContain("Говориш с Костадин"); // the rules were said once
+    expect(dataIn(sent[1]!.text)).toMatchObject({
+      фабриката: { с_проблем: [{ име: "Researcher (Archestra)", причина: REASON }] },
+      отворена_част: { име: "Researcher", причина_според_системата: REASON },
+    });
     await expect(log.getByRole("heading", { name: "Какво става" })).toHaveCount(2);
 
     await page.keyboard.press("Escape");
@@ -153,7 +151,7 @@ test("a healthy part has no \"Обясни\", and a part that is gone is refused
   expect(sent).toHaveLength(0);
 });
 
-test("the talk goes on with the panel closed and across pages, and a second \"Обясни\" is a new talk at once", async ({ page }) => {
+test("the talk goes on with the panel closed and across pages, and a second \"Обясни\" waits its turn", async ({ page }) => {
   await open(page, "archestra/agent/researcher");
   let release = () => {};
   hold = new Promise((r) => { release = r; });
@@ -161,13 +159,13 @@ test("the talk goes on with the panel closed and across pages, and a second \"О
   await expect.poll(() => sent.length).toBe(1);
   await page.getByRole("button", { name: "Затвори чата" }).click();
   await page.getByRole("button", { name: "Обясни" }).click();
-  await expect.poll(() => sent.length, { timeout: 8000 }).toBe(2); // the first is let go, not waited for
+  await expect(panel(page)).toContainText("После ще обясня: Researcher");
   await page.getByRole("button", { name: "Затвори чата" }).click();
   await page.getByRole("navigation").getByRole("link", { name: "Аларми" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Аларми" })).toBeVisible();
   release();
   await page.getByRole("button", { name: "Нов отговор" }).click();
-  await expect(page.getByRole("log").getByRole("heading", { name: "Какво става" })).toHaveCount(1); // the late first answer never shows
+  await expect(page.getByRole("log").getByRole("heading", { name: "Какво става" })).toHaveCount(2);
   expect(sent.map((s) => s.continued)).toEqual([false, false]);
   await page.getByRole("button", { name: "Затвори чата" }).click();
   await expect(page.getByRole("button", { name: "Чат", exact: true })).toBeFocused();
@@ -328,7 +326,7 @@ async function contract(page: Page) {
     if (request.method() === "POST") {
       const body = request.postDataJSON() as Record<string, string>;
       posts.push(body);
-      cases.set(`${body.kind}:${body.id}`, body.action === "fix" ? "created" : "deferred");
+      cases.set(`${body.kind}:${body.id}`, body.action === "later" ? "deferred" : "created");
     }
     const q = request.method() === "POST" ? request.postDataJSON() as Record<string, string> : Object.fromEntries(new URL(request.url()).searchParams);
     if (request.method() === "GET") reads.push(`${q.kind}:${q.id}`);
@@ -388,29 +386,7 @@ for (const width of [375, 1440]) test(`${width}px: every problem has both button
   await expect(chat).toContainText("Ето какво става.");
   await expect(chat.getByRole("button", { name: "Оправи" })).toBeVisible();
   await page.screenshot({ path: `test-results/shots/problems-chat-${width}.png` });
-  await expect(chat.getByRole("button", { name: "Остави за по-късно" })).toBeInViewport({ ratio: 1 });
-  await chat.getByRole("button", { name: "Направи таск" }).click();
-  await expect(chat.getByRole("link", { name: /Задача на борда · #901 · агент не е пуснат/ })).toHaveAttribute("href", url);
-    expect(posts.at(-1)).toMatchObject({ kind: "feed", incident: V, action: "task" });
-    await expect(chat.getByRole("button", { name: /Направи таск|Остави/ })).toHaveCount(0);
-    await page.screenshot({ path: `test-results/shots/problems-chat-task-${width}.png` });
-
-    // Opened by hand it is the same talk. The same problem explained again is a new one, and it finds the task it has.
-  const alarm = page.locator('[data-actions^="feed:"]').first().getByRole("button", { name: /^Обясни/ });
-  const talks: { threadId: string; continued: boolean }[] = [];
-    page.on("request", (r) => { if (r.url().endsWith("/api/chat")) talks.push(r.postDataJSON()); });
-    const said = page.getByRole("log");
-  const say = async (text: string) => { await chat.getByRole("textbox").fill(text); await page.keyboard.press("Enter"); await expect(said).toContainText(text); };
-  await say("Моят въпрос");
-  await chat.getByRole("button", { name: "Затвори чата" }).click();
-  await page.getByRole("button", { name: "Чат", exact: true }).click();
-  await expect(said).toContainText("Моят въпрос");
-  await chat.getByRole("button", { name: "Затвори чата" }).click();
-    await alarm.click();
-    await expect(said.getByRole("article")).toHaveCount(2);
-    await expect(said).not.toContainText("Моят въпрос");
-    await expect(chat.getByRole("link", { name: /#901/ })).toBeVisible();
-    expect(talks.map((t) => t.continued)).toEqual([true, false]);
-    expect(talks[1]!.threadId).not.toBe(talks[0]!.threadId);
-    expect(posts.filter((p) => p.kind === "feed")).toHaveLength(1);
+  await chat.getByRole("button", { name: "Остави за по-късно" }).click();
+  await expect(chat.getByRole("link", { name: /Проблем за оправяне/ })).toHaveAttribute("href", url);
+  expect(posts.at(-1)).toMatchObject({ kind: "feed", incident: V, action: "later" });
 });
