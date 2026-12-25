@@ -1,8 +1,8 @@
+import { machineBackups } from "./backups.mts";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { History, type HistoryMemory } from "./history.mts";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import { readAudit } from "./audit.mts";
-import { machineBackups } from "./backups.mts";
 import { Certificates, readFacts } from "./facts.mts";
 import { readBoard, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
@@ -131,8 +131,7 @@ export class Collector {
     // A failed quality report cannot turn a healthy system red. No audit data in state.json.
     const target = this.config.audit;
     const audit = target ? readAudit(target, target.view, target.datesView).catch(() => null) : undefined;
-    const supplies = this.supplies(now);
-    const backups = this.backups(now);
+    const supplies = this.facts(now);
     await Promise.all(this.sources.map(async (source) => {
       const before = this.of(source);
       try {
@@ -146,7 +145,7 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
-    this.publish(startedAt, await audit, await supplies, await backups);
+    this.publish(startedAt, await audit, await supplies);
     this.save();
   }
 
@@ -154,11 +153,6 @@ export class Collector {
   private async supplies(now: number) {
     const [{ state, rows }, certificates] = await Promise.all([readFacts(this.config.factsDir, "supplies"), this.certificates.read(now)]);
     return { file: state, rows: [...certificates, ...rows] };
-  }
-
-  private async backups(now: number) {
-    const [file, machine] = await Promise.all([readFacts(this.config.factsDir, "backups"), this.machines(now)]);
-    return { file: file.state, machine: machine.state, rows: [...machine.rows, ...file.rows], covered: [...new Set([...this.config.guests.values()].flat())] };
   }
 
   private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
@@ -249,7 +243,17 @@ export class Collector {
     }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
   }
 
-  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, supplies: object, backups: object): void {
+  private async facts(now: number) {
+    const [supplies, backups] = await Promise.all([this.supplies(now), this.backups(now)]);
+    return { supplies, backups };
+  }
+
+  private async backups(now: number) {
+    const [file, machine] = await Promise.all([readFacts(this.config.factsDir, "backups"), this.machines(now)]);
+    return { file: file.state, machine: machine.state, rows: [...machine.rows, ...file.rows], covered: [...new Set([...this.config.guests.values()].flat())] };
+  }
+
+  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups }: { supplies: object; backups: object }): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
