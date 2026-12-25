@@ -1,11 +1,17 @@
-/** Manual operator check on the configured server, never on boot or during a build.
+/** --tools lists what the agent may use and sends nothing.
+ * Manual operator check on the configured server, never on boot or during a build.
  * One neutral request, no dashboard data. Outputs counts/timing only, never messages, IDs or config.
  */
-import { askWorkers, RoutingError, workersSettings } from "../src/server/chat/workers.mts";
+import { agentTools, askWorkers, RoutingError, workersSettings } from "../src/server/chat/workers.mts";
 
 const settings = workersSettings(process.env);
-if (!settings || process.argv[2] !== "--send-one") {
-  console.error("No request sent. Configure the dedicated Workers agent and explicitly pass --send-one.");
+if (settings && process.argv[2] === "--tools") {
+  await agentTools(settings).then((t) => console.log(JSON.stringify(t, null, 2)), () => {
+    console.error("The agent could not be read. No request sent.");
+    process.exitCode = 1;
+  });
+} else if (!settings || process.argv[2] !== "--send-one") {
+  console.error("No request sent. Configure the dedicated Workers agent and explicitly pass --tools or --send-one.");
   process.exitCode = 2;
 } else {
   try {

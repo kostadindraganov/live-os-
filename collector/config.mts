@@ -13,6 +13,8 @@ export interface Config {
   /** Ids stopped on purpose. While stopped they are left out, so a planned stop is not an alarm. */
   quiet: Set<string>;
   notifyTools: { status: string; events: string };
+  /** Events of Notify that are not messages for him, by id. */
+  notifyIgnore: Set<string>;
   /** Read the systemd timers of this machine. */
   scripts: boolean;
   /** The read-only Archestra gateway the pillar counts are read through. */
@@ -110,6 +112,7 @@ export function readConfig(env: Env): Config {
     host, port, readKey, targets, audit, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
+    notifyIgnore: new Set((env.NOTIFY_IGNORE_EVENTS ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },
     gatewaySlug: /^[a-z0-9][a-z0-9-]{0,79}$/.test(env.ARCHESTRA_GATEWAY_SLUG ?? "") ? env.ARCHESTRA_GATEWAY_SLUG! : "live-os-collector-2",
   };

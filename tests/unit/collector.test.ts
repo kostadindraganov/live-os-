@@ -622,6 +622,15 @@ describe("collector: Notify events", () => {
     expect(() => readEvents({ events: [{ id: "a4", ts: T0 / 1000, type: "mystery", title: "?" }] })).toThrow("another shape");
   });
 
+  it("test events are left out by their capitals or by id, real reports and alarms stay", () => {
+    const e = (id: number, title: string, extra: object = {}) => ({ id, ts: T0 / 1000, type: "info", source: "Ops", title, ...extra });
+    const kept = readEvents([
+      e(1, "TEST: канал"), e(2, "[ТЕСТ] доклад"), e(3, "Notify", { body: "TEST доклад: проба" }), e(4, "Нещо друго"),
+      e(5, "Тестовете минаха"), e(6, "Test run finished"), e(7, "Диск", { type: "alarm", body: "TEST диск е пълен" }),
+    ], new Set(["4"])).map((i) => i.id);
+    expect(kept.sort()).toEqual(["notify/5", "notify/6", "notify/7"]);
+  });
+
   it("probe TEST messages are not shown as reports", () => {
     const items = readEvents({ events: [
       { id: "t1", ts: T0 / 1000, type: "info", source: "Ops", title: "TEST", body: "TEST доклад: проба" },
