@@ -43,6 +43,15 @@ export function openDb(path: string): DatabaseSync {
     ) STRICT;
     CREATE TRIGGER IF NOT EXISTS decisions_never_change BEFORE UPDATE ON approval_decisions
       BEGIN SELECT RAISE(ABORT, 'a decision is written once'); END;
+    CREATE TABLE IF NOT EXISTS key_drop (
+      id         INTEGER PRIMARY KEY CHECK (id = 1),
+      secret     TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS key_drop_state (
+      id      INTEGER PRIMARY KEY CHECK (id = 1),
+      done_at INTEGER NOT NULL
+    ) STRICT;
     CREATE TRIGGER IF NOT EXISTS decisions_never_go BEFORE DELETE ON approval_decisions
       BEGIN SELECT RAISE(ABORT, 'a decision is written once'); END;
   `);

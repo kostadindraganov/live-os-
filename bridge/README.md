@@ -64,3 +64,14 @@ Known limits, honestly:
 **Off:** `BRIDGE_ENABLED=0`, or `systemctl disable --now live-os-bridge.timer`.
 Grants already given are then taken away by hand in Archestra, or by one last
 run with the bridge on after their hard end.
+
+## Getting the Archestra key in, once
+
+The Archestra UI shows a service-account key only once, so it moves through
+Live OS over HTTPS, never through chat: set `LIVEOS_KEY_DROP_TOKEN_HASH`
+(sha256 hex of a random token) in Coolify, open
+`https://live.kokimoto.net/key-drop/<token>`, paste the key once. Then on
+ops-scripts as root: `node /opt/live-os/bridge/claim-key.mts`. It claims the
+key with the decisions key, checks Archestra answers with it, writes
+`/etc/live-os-bridge/archestra-key` mode 600, and the Live OS record is
+deleted. The receiver then stays off; remove the Coolify hash afterwards.

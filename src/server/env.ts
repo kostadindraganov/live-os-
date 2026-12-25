@@ -45,6 +45,7 @@ const schema = z
       }
       return new Set(list) as ReadonlySet<string>;
     }),
+    LIVEOS_KEY_DROP_TOKEN_HASH: optional.refine((value) => !value || /^[0-9a-f]{64}$/.test(value), { message: "must be a sha256 hex hash" }),
     LIVEOS_DECISIONS_KEY: optional.refine((value) => !value || value.length >= 32, { message: "must be at least 32 characters" }),
   })
   .superRefine((v, context) => {
