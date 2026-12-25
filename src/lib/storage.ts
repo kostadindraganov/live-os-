@@ -1,0 +1,43 @@
+/** Metadata for the open detail panel only. Never include this in the map or a model briefing. */
+export const STORAGE_ROOTS = ["baalda", "corpus", "register", "brain", "omnigraph", "vault", "proxmox", "coolify"] as const;
+export type StorageRoot = typeof STORAGE_ROOTS[number];
+export type StorageStatus = "ok" | "partial" | "unreadable" | "stale";
+export const STORAGE_GAPS = ["denied", "unreachable", "unreadable", "limited", "hidden", "unavailable", "collections", "banks", "volumes"] as const;
+export type StorageGap = typeof STORAGE_GAPS[number];
+
+export interface StorageItem {
+  name: string;
+  category?: string;
+  nodeId?: string;
+  count?: number;
+  countUnit?: "rows" | "nodes" | "facts" | "documents";
+  sizeBytes?: number;
+  capacityBytes?: number;
+  updatedAt?: string;
+  availability?: "online" | "offline" | "unknown";
+}
+export interface StorageList {
+  name: string;
+  nodeId?: string;
+  /** null: no verified total. A short page is not a total. */
+  count: number | null;
+  gap?: StorageGap;
+  items: StorageItem[];
+}
+export interface StorageReading { groups: StorageList[]; gap?: StorageGap }
+export type StorageSnapshot = Partial<Record<StorageRoot, StorageReading & { checkedAt: string }>>;
+
+export interface StorageView {
+  nodeId: string;
+  mode: "live" | "mock";
+  serverNow: string;
+  summary: {
+    status: StorageStatus; reason: string | null; about: string; source: string; checkedAt: string | null;
+    count: number | null; unit: string; sizeBytes: number | null; capacityBytes: number | null; updatedAt: string | null;
+    missing: Partial<Record<"count" | "sizeBytes" | "capacityBytes" | "updatedAt", string>>;
+  };
+  groups: (Omit<StorageList, "gap"> & {
+    status: StorageStatus; reason: string | null;
+    categories: { name: string; count: number }[];
+  })[];
+}

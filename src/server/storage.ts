@@ -1,0 +1,122 @@
+import { z } from "zod";
+import type { DataMode, SourceHealth } from "@/lib/contract";
+import { MAX_CLOCK_SKEW_MS, STALE_AFTER_MS } from "@/lib/state";
+import { STORAGE_GAPS, STORAGE_ROOTS, type StorageGap, type StorageList, type StorageRoot,
+  type StorageSnapshot, type StorageStatus, type StorageView } from "@/lib/storage";
+import { storageName } from "./storage-name";
+import { scrub } from "./scrub";
+
+// Only known map IDs. These values are never interpolated into an upstream request.
+const prefixes = ["baalda/vault", "register/base", "corpus/table", "omnigraph/graph", "proxmox/host", "coolify/app"];
+export function storageRoot(id: string): StorageRoot | undefined {
+  const [root, kind, key, ...extra] = id.split("/");
+  if (kind !== undefined && (extra.length || !prefixes.includes(`${root}/${kind}`) || !key ||
+      !/^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(key) || scrub(key) !== key)) return;
+  return STORAGE_ROOTS.find(r => r === root);
+}
+
+const label = z.string().refine(s => storageName(s) === s);
+const number = z.int().nonnegative();
+const timestamp = z.iso.datetime({ offset: true });
+const item = z.object({ name: label, category: label.optional(), nodeId: z.string().optional(), count: number.optional(),
+  countUnit: z.enum(["rows", "nodes", "facts", "documents"]).optional(), sizeBytes: number.optional(), capacityBytes: number.optional(),
+  updatedAt: timestamp.optional(), availability: z.enum(["online", "offline", "unknown"]).optional() });
+const list = z.object({ name: label, nodeId: z.string().optional(), count: number.nullable(), gap: z.enum(STORAGE_GAPS).optional(),
+  items: z.array(item).max(240) });
+const inventory = z.object({ checkedAt: timestamp, groups: z.array(list).max(32), gap: z.enum(STORAGE_GAPS).optional() });
+
+/** An invalid inventory cannot break the map or affect a different storage service. */
+export function readStorage(raw: unknown, latest: number): StorageSnapshot {
+  const out: StorageSnapshot = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
+  for (const root of STORAGE_ROOTS) {
+    const parsed = inventory.safeParse((raw as Record<string, unknown>)[root]);
+    if (!parsed.success || Date.parse(parsed.data.checkedAt) > latest + MAX_CLOCK_SKEW_MS) continue;
+    const { groups, gap } = parsed.data;
+    const checked = Math.min(latest, Date.parse(parsed.data.checkedAt));
+    if (groups.flatMap(g => g.items).length > 240 || groups.some(g => (g.nodeId && storageRoot(g.nodeId) !== root) ||
+        (g.count !== null && g.count < g.items.length) || (!g.gap && g.count !== g.items.length) ||
+        g.items.some(i => (i.nodeId && storageRoot(i.nodeId) !== root) || (i.updatedAt && Date.parse(i.updatedAt) > checked + MAX_CLOCK_SKEW_MS)))) continue;
+    if (root === "vault") {
+      // Deliberately narrower than other catalogues, even for an over-generous or older collector.
+      if (groups.length > 1 || (!groups.length && !gap) || groups.some(g => g.name !== "Сейф" || g.nodeId ||
+          g.items.some(i => !i.category || !/^[a-z][a-z0-9_-]{0,31}$/.test(i.category)))) continue;
+      for (const g of groups) g.items = g.items.map(({ name, category }) => ({ name, category }));
+    }
+    out[root] = { checkedAt: new Date(checked).toISOString(), groups, gap };
+  }
+  return out;
+}
+
+const INFO: Record<StorageRoot, [string, string, string]> = {
+  baalda: ["Baalda · Archestra", "бележки", "Бележките са подредени по хранилища и папки. Виждаш само имената, без текста на бележките."],
+  register: ["Register · NocoDB", "таблици", "Всяка база съдържа таблици. Виждаш структурата им, без записи от редовете."],
+  corpus: ["DuckDB / Corpus", "колекции", "Колекциите обединяват документи. Таблиците са структурата на DuckDB и се броят отделно."],
+  brain: ["Brain · Hindsight", "банки", "Всяка банка пази отделна памет. Списъкът не включва спомени или инструкции."],
+  omnigraph: ["OmniGraph", "графове", "Всеки граф описва връзките между обекти. Не се извлича съдържанието на възлите."],
+  vault: ["Сейф · Archestra", "записи", "Показват се само имена на записи и категории. Стойностите не се четат."],
+  proxmox: ["Proxmox · ресурси", "хранилища", "Локалните дискове са по машини. Споделеното хранилище се брои веднъж за целия клъстер."],
+  coolify: ["Coolify · постоянни томове", "томове по приложения", "Томовете пазят данните на приложенията при обновяване. Не се показват файлове или пътища."],
+};
+const WHY: Record<StorageGap, string> = {
+  denied: "Не се чете: източникът отказа достъп.", unreachable: "Не се чете: източникът не отговори.",
+  unreadable: "Не се чете: липсва разпознаваем списък.", limited: "Списъкът е частичен. Не всички имена са заредени.",
+  hidden: "Някои имена липсват или не са безопасни за показване.", unavailable: "Не се чете: липсват данни за това хранилище.",
+  collections: "Колекциите не се четат през този достъп до Corpus.", banks: "Списъкът с банки не е достъпен през този вход на Hindsight.",
+  volumes: "Не се четат томове. Нужен е достъп само до метаданните в Coolify.",
+};
+const status = (gap: StorageGap | undefined, readable: boolean): StorageStatus => !gap ? "ok" : readable ? "partial" : "unreadable";
+const usable = (g: StorageList) => g.count !== null || !!g.items.length;
+const sum = (values: (number | null | undefined)[]) => {
+  if (!values.length || values.some(n => n == null)) return null;
+  const total = values.reduce<number>((n, v) => n + v!, 0);
+  return Number.isSafeInteger(total) ? total : null;
+};
+
+export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode, health: SourceHealth, now: number): StorageView {
+  const root = storageRoot(nodeId)!;
+  const [source, unit, about] = INFO[root];
+  const read = all[root];
+  const checkedAt = read?.checkedAt ?? null;
+  const summary: StorageView["summary"] = { source, unit, about, status: "unreadable", reason: WHY.unavailable, checkedAt,
+    count: null, sizeBytes: null, capacityBytes: null, updatedAt: null, missing: {} };
+  const result: StorageView = { nodeId, mode, serverNow: new Date(now).toISOString(), summary, groups: [] };
+  if (!read || !checkedAt || !health.generatedAt) return result;
+  if (health.state !== "ok" || now - Date.parse(checkedAt) > STALE_AFTER_MS || now - Date.parse(health.generatedAt) > STALE_AFTER_MS) {
+    summary.status = "stale"; summary.reason = "Няма свежи данни за хранилището."; return result;
+  }
+  let groups = read.groups;
+  let selectedItem = false;
+  if (nodeId !== root) {
+    const own = groups.find(g => g.nodeId === nodeId);
+    const item = groups.flatMap(g => g.items).find(i => i.nodeId === nodeId);
+    if (own) groups = [own];
+    else if (item) {
+      selectedItem = true;
+      groups = [{ name: item.name, count: 1, items: [item] }];
+      summary.unit = root === "corpus" ? "редове" : "възли";
+      summary.count = item.count ?? null;
+    } else { summary.reason = WHY[read.gap ?? "unavailable"]; return result; }
+  }
+  result.groups = groups.map(({ gap, ...group }) => ({ ...group, status: status(gap, usable(group)), reason: gap ? WHY[gap] : null,
+    categories: [...Map.groupBy(group.items.filter(i => i.category), i => i.category!)].map(([name, members]) => ({ name, count: members.length })),
+  }));
+  // A table list is useful but is not evidence of how many logical collections exist.
+  const primary = root === "corpus" && nodeId === root ? groups.slice(0, 1) : groups;
+  const groupGap = groups.find(g => g.gap)?.gap;
+  const gap = nodeId !== root ? groupGap : groups.some(usable) ? read.gap ?? groupGap : groupGap ?? read.gap;
+  if (!selectedItem && !(nodeId === root && read.gap)) summary.count = primary.length ? sum(primary.map(g => g.count)) : 0;
+  summary.status = status(gap, groups.some(usable));
+  summary.reason = gap ? WHY[gap] : summary.count === null ? "Източникът не подава брой." : null;
+  const items = primary.flatMap(g => g.items);
+  if (!gap && items.length) {
+    summary.sizeBytes = sum(items.map(i => i.sizeBytes));
+    summary.capacityBytes = sum(items.map(i => i.capacityBytes));
+    if (items.every(i => i.updatedAt)) summary.updatedAt = new Date(Math.max(...items.map(i => Date.parse(i.updatedAt!)))).toISOString();
+  }
+  if (summary.count === null) summary.missing.count = summary.reason ?? "Източникът не подава брой.";
+  if (summary.sizeBytes === null) summary.missing.sizeBytes = "Няма измерен размер за целия списък.";
+  if (summary.capacityBytes === null) summary.missing.capacityBytes = "Източникът не дава пълен капацитет.";
+  if (summary.updatedAt === null) summary.missing.updatedAt = "Няма потвърдена последна промяна.";
+  return result;
+}

@@ -64,7 +64,8 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 - **Scripts** (`kind: "script"`) are also listed in Скриптове. Exit code 10 means the script worked and found a problem:
   send `state: "ok"` with `issues: 1`. Any other failure is `blocked`. Without `lastUsedAt` a script is "Неизвестно": send it only
   after a finished run.
-- **Vault:** send health only. Everything else about it, and everything under it, is dropped. This row is complete:
+- **Storage details:** the optional `storage` section is separate from `nodes`. Only the signed-in, on-demand [storage endpoint](STORAGE.md) returns its names. Never send contents, paths, secret values or raw tool responses.
+- **Vault map node:** health and the numeric count only. Everything under it is dropped from the map and chat. This row is complete:
 
   ```json
   { "id": "vault", "state": "ok", "observedAt": "2026-12-25T09:59:52Z" }
