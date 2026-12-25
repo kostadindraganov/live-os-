@@ -11,6 +11,8 @@ const TICK_MS = 5_000;
 interface Live {
   status: StatusView;
   csrfToken: string;
+  /** The snapshot whose traffic pulse has already been shown. */
+  pulsed: string | null;
   /** Server time as seen by this browser. The device clock may be wrong. */
   now: number;
   /** false: this browser cannot reach Live OS. Data on screen keeps ageing. */
@@ -48,7 +50,7 @@ export function usePolling(refresh: () => Promise<void>) {
 
 export function LiveProvider({ initial, csrfToken, children }: { initial: StatusView; csrfToken: string; children: React.ReactNode }) {
   const [store] = useState(() =>
-    createStore<Live>(() => ({ status: initial, csrfToken, now: Date.parse(initial.serverNow), online: true })),
+    createStore<Live>(() => ({ status: initial, csrfToken, pulsed: null, now: Date.parse(initial.serverNow), online: true })),
   );
 
   const [refresh] = useState(() => async () => {
@@ -82,6 +84,12 @@ export function useLive<T>(selector: (live: Live) => T): T {
   const store = useContext(Context);
   if (!store) throw new Error("useLive needs LiveProvider");
   return useStore(store, selector);
+}
+
+export function useLiveStore() {
+  const store = useContext(Context);
+  if (!store) throw new Error("useLiveStore needs LiveProvider");
+  return store;
 }
 
 export function useTree() {

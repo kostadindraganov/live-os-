@@ -3,7 +3,8 @@
 Not done yet. Written for whoever does it after review.
 
 1. New application from this repository, build pack **Dockerfile**, port `3000`, health check `/api/health`.
-2. Persistent volume on `/data`. It holds sessions and login attempts. Losing it only signs you out.
+2. Persistent volume on `/data`, writable by user `node` (1000). If it cannot be opened, the server stops at start, so
+   the health check fails and a rolling deploy does not switch to it. It holds sessions and login attempts. Losing it only signs you out.
 3. One instance only. Sessions and the login limit live in one SQLite file.
 4. Settings, in the Coolify environment only (see `.env.example`):
    - `LIVEOS_ORIGIN=https://live.kokimoto.net`. If it does not match the address in the browser, login answers 403.

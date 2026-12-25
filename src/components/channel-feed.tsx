@@ -4,9 +4,10 @@ import { Info, OctagonX, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { ChannelId, ChannelView } from "@/lib/contract";
-import { ageText } from "@/lib/state";
+import { sourceProblem } from "@/lib/state";
 import { leaveToLogin, useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
+import { SampleNotice } from "./sample-notice";
 
 const COPY: Record<ChannelId, { title: string; about: string; empty: string }> = {
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
@@ -43,18 +44,26 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   });
   usePolling(refresh);
 
-  const age = source.lastSuccessAt ? ` Последно обновено ${ageText(source.lastSuccessAt, now)}.` : "";
-  const trouble = failed ? `Няма връзка с Live OS.${age}` : source.state === "failing" ? `Източникът не отговаря.${age}` : null;
+  const problem = sourceProblem(source, now);
+  const trouble = failed ? "Няма връзка с Live OS. Съобщенията може да са стари." : problem;
+  // "No alarms" is a claim. Make it only when the whole list is fresh and readable.
+  const complete = !trouble && source.rejected === 0;
 
   return (
     <div className="max-w-3xl">
+      {view.mode === "mock" && <SampleNotice className="mb-5 rounded-lg" />}
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
       {trouble && <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">{trouble}</p>}
+      {source.rejected > 0 && (
+        <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">
+          Има съобщения, които не се четат: {source.rejected}. Списъкът може да не е пълен.
+        </p>
+      )}
       {source.state === "not_configured" ? (
         <p className="mt-8 text-xl">Каналът още не е свързан. Съобщенията ще се появят тук сами.</p>
-      ) : items.length === 0 && !trouble ? (
-        <p className="mt-8 text-xl">{copy.empty}</p>
+      ) : items.length === 0 ? (
+        complete && <p className="mt-8 text-xl">{copy.empty}</p>
       ) : (
         <ol className="mt-6 divide-y divide-edge border-y border-edge">
           {items.map((item) => {

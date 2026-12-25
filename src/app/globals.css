@@ -71,9 +71,14 @@
 /* ---------- Map ---------- */
 .map { container-type: inline-size; position: relative; isolation: isolate; }
 .map > svg { pointer-events: none; }
-.map-node { --w: 26cqw; position: absolute; width: max-content; transform: translateX(-50%); }
+.map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
 .map-node[data-core="true"] { --w: 37cqw; }
 .map-node .bld { width: var(--w); height: auto; margin-top: calc(var(--w) * -110 / 180); }
+/* Names come from outside. Two lines at most, inside the building's own cell. The panel shows the rest. */
+.map-label {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
+}
 .map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
 /* A paths-stop-at-the-letters outline, as on printed maps. */
 .halo {
@@ -89,7 +94,7 @@
   .map { aspect-ratio: 1 / var(--ratio-wide); }
   .map-layer-wide { display: block; }
   .map-layer-narrow { display: none; }
-  .map-node { --w: 13.4cqw; left: var(--wx); top: var(--wy); }
+  .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
   .map-node[data-core="true"] { --w: 25cqw; }
 }
 

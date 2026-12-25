@@ -27,7 +27,7 @@ ops-scripts ──JSON, read-only key──> Live OS server ──checked fields
 | `src/lib/contract.ts` | The data contract. Everything that crosses a boundary is defined here. |
 | `src/lib/state.ts` | Working / stopped / unknown / not connected, and the wording. |
 | `src/lib/pillars.ts`, `layout.ts` | The 13 known systems and where they stand on the map. |
-| `src/server/` | Login, sessions, sources. Never reaches the browser. |
+| `src/server/` | Login, sessions, sources, and the keepers that hold the last good state. Never reaches the browser. |
 | `src/components/building.tsx` | The isometric buildings, one silhouette per system. |
 
 The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
@@ -36,8 +36,8 @@ The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deploy
 
 - **Every page and route handler checks the session itself.** `proxy.ts` only sets the Content Security Policy. A test finds all routes on disk and fails if one answers without a session.
 - **Old data is never shown as healthy.** After 3 minutes without a report a system becomes "Неизвестно", with its age.
-- **A failed source never empties the map.** The last state stays and ages. A part disappears only after 3 good snapshots without it. The 13 known systems never disappear.
+- **A failed source never empties the map.** The last state stays and ages. A part disappears only after 3 good snapshots without it, and an unreadable row is not an absence. The 13 known systems never disappear.
 - **Red means stopped.** Small errors are a grey count. Form errors are not red either.
-- **Movement means traffic.** A path pulses once when a new snapshot reports activity. Nothing moves on its own.
+- **Movement means traffic.** A path pulses once per new snapshot that reports activity. Asking again for the same one does not count. Nothing moves on its own.
 - **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.
 - **No secrets in this repository.** Settings live in the server environment only.

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { MAX_EXTRA, WIDE } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, type NodeState, summarize, topAncestor, verdict } from "@/lib/state";
 import { LiveMap } from "./live-map";
@@ -20,13 +21,39 @@ const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
 export function Overview() {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
+  const unreadable = useLive((s) => s.status.source.rejected);
   const tree = useTree();
   const selectedId = useSearchParams().get("node");
   const select = (id: string | null) =>
     window.history.pushState(null, "", id ? `/?node=${encodeURIComponent(id)}` : "/");
 
+  /** The control that opened the panel. Moving around inside the panel does not change it. */
+  const opener = useRef<string | null>(null);
+  const openFrom = (kind: "node" | "row") => (id: string) => {
+    opener.current = `[data-${kind}="${CSS.escape(id)}"]`;
+    select(id);
+  };
+  const openTopId = selectedId ? topAncestor(tree, selectedId)?.id : undefined;
+  const wasOpen = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const closed = wasOpen.current;
+    wasOpen.current = openTopId;
+    if (closed === undefined || openTopId !== undefined) return;
+    const find = (selector: string | null) => (selector ? document.querySelector<HTMLElement>(selector) : null);
+    const heading = find("#attention-title");
+    if (selectedId === null) {
+      // Closed by button or by Back: go back to where it was opened, else to its building, else to the list.
+      (find(opener.current) ?? find(`[data-node="${CSS.escape(closed)}"]`) ?? heading)?.focus();
+      opener.current = null;
+    } else if (document.activeElement === document.body) {
+      // The open part was removed by a refresh and took the focus with it.
+      heading?.focus();
+    }
+  }, [openTopId, selectedId]);
+
   const { unknown, notConnected, blocked } = summarize(nodes, now);
   const rest = [
+    unreadable > 0 && `Непрочетени записи: ${unreadable}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
@@ -35,10 +62,10 @@ export function Overview() {
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-x-12">
       <div className="lg:sticky lg:top-4 lg:self-start">
-        <h1 className="relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl" data-testid="verdict">{verdict(nodes, now)}</h1>
+        <h1 className="relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl" data-testid="verdict">{verdict(nodes, now, unreadable)}</h1>
         {rest.length > 0 && <p className="relative z-10 mt-2 text-lg text-soft">{rest.join(" ")}</p>}
         <div className="mt-6 sm:mt-2">
-          <LiveMap selectedTopId={selectedId ? topAncestor(tree, selectedId)?.id : undefined} onSelect={select} />
+          <LiveMap selectedTopId={openTopId} onSelect={openFrom("node")} />
         </div>
         {hidden > 0 && (
           <p className="mt-3">
@@ -47,14 +74,14 @@ export function Overview() {
             </Link>
           </p>
         )}
-        <ul aria-label="Какво означават знаците" className="mt-5 flex flex-wrap gap-x-6 gap-y-2 text-soft">
+        <ul aria-label="Какво означават знаците" className="mt-12 flex flex-wrap gap-x-6 gap-y-2 text-soft">
           {LEGEND.map((item) => (
             <li key={item.label} className="flex items-center gap-2"><StateMark {...item} /> {item.label}</li>
           ))}
         </ul>
       </div>
       <aside className="mt-10 lg:mt-3" aria-label="Подробности">
-        <NodePanel selectedId={selectedId} onSelect={select} />
+        <NodePanel selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
       </aside>
     </div>
   );

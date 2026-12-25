@@ -5,7 +5,7 @@ import type { NodeView } from "@/lib/contract";
 import { NARROW, type Plan, WIDE, place } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, isActive, stateOf } from "@/lib/state";
 import { Building, type Peg } from "./building";
-import { useLive, useTree } from "./live-store";
+import { useLive, useLiveStore, useTree } from "./live-store";
 
 const RANK = { blocked: 0, unknown: 1, ok: 2, not_connected: 3 } as const;
 
@@ -38,7 +38,9 @@ function Terrain({ height }: { height: number }) {
 function Ground({ plan, ids, className }: { plan: Plan; ids: string[]; className: string }) {
   const links = useLive((s) => s.status.links);
   const now = useLive((s) => s.now);
-  const stamp = useLive((s) => s.status.source.lastSuccessAt);
+  const generation = useLive((s) => s.status.source.generatedAt);
+  const pulsed = useLive((s) => s.pulsed);
+  const store = useLiveStore();
   const { byId } = useTree();
   const { rows, spots } = place(plan, ids);
   const height = rows * plan.rowRatio * 100;
@@ -67,7 +69,16 @@ function Ground({ plan, ids, className }: { plan: Plan; ids: string[]; className
             <path className="path-top" d={d} strokeWidth={1.05 * scale} />
             {stale && <path className="path-stale" d={d} strokeWidth={0.22 * scale} />}
             {live && <path className="path-live" d={d} strokeWidth={0.42 * scale} />}
-            {live && <path key={stamp} className="path-pulse" d={d} pathLength={100} strokeWidth={0.42 * scale} />}
+            {live && generation !== pulsed && (
+              <path
+                key={generation}
+                className="path-pulse"
+                d={d}
+                pathLength={100}
+                strokeWidth={0.42 * scale}
+                onAnimationEnd={() => store.setState({ pulsed: generation })}
+              />
+            )}
           </g>
         );
       })}
@@ -123,8 +134,8 @@ function MapNode({ node, narrow, wide, pressed, onSelect }: {
           </span>
         ) : null}
       </span>
-      <span className="halo mt-0.5 text-[0.95rem] leading-tight font-bold sm:text-[1.05rem]">{node.label}</span>
-      <span className={`halo text-[0.82rem] leading-tight sm:text-[0.95rem] ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
+      <span className="map-label halo mt-0.5 text-[0.95rem] leading-tight font-bold sm:text-[1.05rem]">{node.label}</span>
+      <span className={`map-label halo text-[0.82rem] leading-tight sm:text-[0.95rem] ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>
     </button>

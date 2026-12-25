@@ -34,7 +34,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 |---|---|---|
 | `id` | yes | Stable for the life of the item. Letters, digits and `. _ : / -`, up to 120. |
 | `parentId` | no | The item it sits under. Missing or unknown puts it at the top level of the map. |
-| `label` | yes | Shown name, up to 60 characters. The 13 known systems keep their own names. |
+| `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 13 known systems: they keep their own names. |
 | `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store`. Anything else shows as "Друго". |
 | `state` | yes | `ok` or `blocked`. Never send "unknown": Live OS works it out from `observedAt`. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
@@ -47,10 +47,18 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 `ops-scripts` `coolify` `proxmox` `vault`. They are always on the map, and show "Не е свързано" until first reported.
 
 - **New items appear by themselves.** Send them once and they are on the map. The map has 2 free places for new top-level systems. Any others are in the list, with a link under the map.
-- **`generatedAt` must grow** with every snapshot. An equal or older one is ignored.
+- **`generatedAt` must grow** with every snapshot. An equal or older one is ignored, and does not count as fresh data.
+- **Times ahead of the server clock** by more than 2 minutes are refused: the whole document for `generatedAt`,
+  one row for `observedAt`. The last good state stays and ages. Keep NTP running on ops-scripts.
 - **Removed items** disappear after 3 newer snapshots without them.
-- **One bad row** is refused and logged as a count. The rest is used. A bad envelope keeps the previous state.
-- **Vault:** send only `state` and `observedAt`. Everything else about it, and everything under it, is dropped.
+- **One bad row** is refused, and the site says how many. The rest is used. If the row has a usable `id`, that item
+  keeps its last good state and ages. A bad row never counts as a removal. Send no `null`: leave the field out.
+- **Nothing readable**, or a bad envelope, keeps the previous state and shows "Данните от източника не се четат".
+- **Vault:** send health only. Everything else about it, and everything under it, is dropped. This row is complete:
+
+  ```json
+  { "id": "vault", "state": "ok", "observedAt": "2026-12-25T09:59:52Z" }
+  ```
 
 ## Channel feed
 
@@ -74,9 +82,13 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 | `body` | no | Plain text, up to 4000 characters. Line breaks are kept. No HTML or Markdown. |
 | `nodeId` | no | Adds a link to that item on the map. |
 
+The same rules hold for `generatedAt`: only a newer list replaces the shown one, so an empty list clears a channel only
+if it is newer. Rebuild the document at least every 3 minutes, even without new messages, or the channel says that no
+new data is coming.
+
 Send the newest items. Each channel shows its latest 100, from at most 1000 in the document.
 
 ## Secrets
 
-Do not send any. As a last defence Live OS drops every field not listed here and hides text that looks like a key,
+Do not send any, not even inside an `id`. As a last defence Live OS drops every field not listed here and hides text that looks like a key,
 token or password. That filter catches common shapes only, so it is not a reason to send unchecked logs.

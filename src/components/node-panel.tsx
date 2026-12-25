@@ -10,7 +10,7 @@ import { StateMark } from "./state-mark";
 
 type Select = (id: string | null) => void;
 
-function NodeRow({ node, note, onSelect }: { node: NodeView; note?: string; onSelect: Select }) {
+function NodeRow({ node, note, opener, onSelect }: { node: NodeView; note?: string; opener?: boolean; onSelect: (id: string) => void }) {
   const now = useLive((s) => s.now);
   const state = stateOf(node, now);
   const active = isActive(node, now);
@@ -18,6 +18,7 @@ function NodeRow({ node, note, onSelect }: { node: NodeView; note?: string; onSe
     <li>
       <button
         type="button"
+        data-row={opener ? node.id : undefined}
         onClick={() => onSelect(node.id)}
         className="-mx-3 flex min-h-12 w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white"
       >
@@ -32,7 +33,7 @@ function NodeRow({ node, note, onSelect }: { node: NodeView; note?: string; onSe
   );
 }
 
-function Attention({ onSelect }: { onSelect: Select }) {
+function Attention({ onOpen }: { onOpen: (id: string) => void }) {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
@@ -45,7 +46,7 @@ function Attention({ onSelect }: { onSelect: Select }) {
 
   return (
     <section aria-labelledby="attention-title">
-      <h2 id="attention-title" className="text-2xl font-bold">Иска внимание</h2>
+      <h2 id="attention-title" tabIndex={-1} className="text-2xl font-bold outline-none">Иска внимание</h2>
       {empty ? (
         <p className="mt-3 text-lg text-soft">
           {notConnected.length === nodes.length
@@ -55,13 +56,13 @@ function Attention({ onSelect }: { onSelect: Select }) {
       ) : (
         <ul className="mt-3 divide-y divide-edge">
           {blocked.map((n) => (
-            <NodeRow key={n.id} node={n} onSelect={onSelect} note={`${parent(n)}${n.blockedReason ?? "Спряно, без посочена причина."}`} />
+            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}${n.blockedReason ?? "Спряно, без посочена причина."}`} />
           ))}
           {unknown.map((n) => (
-            <NodeRow key={n.id} node={n} onSelect={onSelect} note={`${parent(n)}Последни данни ${n.observedAt ? ageText(n.observedAt, now) : ""}.`} />
+            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}Последни данни ${n.observedAt ? ageText(n.observedAt, now) : ""}.`} />
           ))}
           {withIssues.map((n) => (
-            <NodeRow key={n.id} node={n} onSelect={onSelect} note={`${parent(n)}Работи, но има дребни грешки: ${n.issues}.`} />
+            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}Работи, но има дребни грешки: ${n.issues}.`} />
           ))}
         </ul>
       )}
@@ -177,14 +178,18 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
   );
 }
 
-export function NodePanel({ selectedId, onSelect }: { selectedId: string | null; onSelect: Select }) {
+export function NodePanel({ selectedId, onSelect, onOpen }: {
+  selectedId: string | null;
+  onSelect: Select;
+  onOpen: (id: string) => void;
+}) {
   const tree = useTree();
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
   if (node) return <Details node={node} onSelect={onSelect} />;
   return (
     <>
       {selectedId && <p role="status" className="mb-5 rounded-lg bg-white px-4 py-3 text-lg">Тази част вече не е на картата.</p>}
-      <Attention onSelect={onSelect} />
+      <Attention onOpen={onOpen} />
     </>
   );
 }

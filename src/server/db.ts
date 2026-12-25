@@ -23,6 +23,8 @@ export function openDb(path: string): DatabaseSync {
       window_start INTEGER NOT NULL
     ) STRICT;
   `);
+  // A real write: a read-only volume must fail here, not at the first login.
+  db.exec("PRAGMA user_version = 1");
   return db;
 }
 

@@ -1,11 +1,11 @@
-import type { NodeKind, NodeView } from "./contract";
+import type { NodeKind, NodeView, SourceHealth } from "./contract";
 
 export type NodeState = "ok" | "blocked" | "unknown" | "not_connected";
 
 /** Discovery runs every 30-60 s. Three missed rounds and we no longer claim to know. */
 export const STALE_AFTER_MS = 3 * 60 * 1000;
-/** A report "from the future" means a wrong clock, so its age cannot be trusted. */
-const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
+/** The server refuses anything further ahead than this, so waiting can never make a bad time look fresh. */
+export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
 export function stateOf(node: Pick<NodeView, "observedAt" | "state">, now: number): NodeState {
   if (node.observedAt === null) return "not_connected";
@@ -101,13 +101,27 @@ export function summarize(nodes: NodeView[], now: number): Summary {
   };
 }
 
+const isStale = (iso: string, now: number) => now - Date.parse(iso) > STALE_AFTER_MS;
+
+/** What is wrong with a source, or null when its data is fresh and complete enough to trust. */
+export function sourceProblem(source: SourceHealth, now: number): string | null {
+  const last = source.generatedAt ? `Последни данни ${ageText(source.generatedAt, now)}.` : "Още няма данни.";
+  if (source.state === "failing") return `Източникът не отговаря. ${last}`;
+  if (source.state === "invalid") return `Данните от източника не се четат. ${last}`;
+  if (source.state === "ok" && source.generatedAt && isStale(source.generatedAt, now)) {
+    return `Източникът не праща нови данни. ${last}`;
+  }
+  return null;
+}
+
 /** One sentence that answers "is everything fine?". It never says yes without fresh data. */
-export function verdict(nodes: NodeView[], now: number): string {
+export function verdict(nodes: NodeView[], now: number, unreadable = 0): string {
   const { blocked, unknown, notConnected } = summarize(nodes, now);
-  if (notConnected.length === nodes.length) return "Още няма свързани системи";
+  if (notConnected.length === nodes.length && unreadable === 0) return "Още няма свързани системи";
   if (blocked.length > 0) return blocked.length === 1 ? "1 нещо е спряно" : `${blocked.length} неща са спрени`;
   if (unknown.length > 0) {
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }
+  if (unreadable > 0) return "Част от данните не се четат";
   return notConnected.length > 0 ? "Всичко свързано работи" : "Всичко работи";
 }

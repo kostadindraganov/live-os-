@@ -4,9 +4,10 @@ import { BellRing, FileText, GraduationCap, LayoutList, LogOut, Map as MapIcon, 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import { ageText } from "@/lib/state";
+import { ageText, sourceProblem } from "@/lib/state";
 import { BuildingDefs } from "./building";
-import { leaveToLogin, useLive } from "./live-store";
+import { useLive, useLiveStore } from "./live-store";
+import { SampleNotice } from "./sample-notice";
 
 const NAV = [
   { href: "/", label: "Карта", Icon: MapIcon },
@@ -24,20 +25,34 @@ function Freshness() {
     return <span className="flex items-center gap-2 font-semibold"><WifiOff aria-hidden="true" className="size-5" /> Няма връзка с Live OS</span>;
   }
   if (source.state === "not_configured") return <span>Източникът не е свързан</span>;
-  const last = source.lastSuccessAt ? `Обновено ${ageText(source.lastSuccessAt, now)}` : "Още няма данни";
-  return <span>{source.state === "failing" ? `Източникът не отговаря. ${last}` : last}</span>;
+  const problem = sourceProblem(source, now);
+  if (problem) return <span>{problem}</span>;
+  return <span>{source.generatedAt ? `Обновено ${ageText(source.generatedAt, now)}` : "Още няма данни"}</span>;
 }
 
 function Logout() {
-  const csrfToken = useLive((s) => s.csrfToken);
+  const store = useLiveStore();
   const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
+  const send = () =>
+    fetch("/api/auth/logout", { method: "POST", headers: { "x-liveos-csrf": store.getState().csrfToken } });
+
   const logout = async () => {
     setState("busy");
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST", headers: { "x-liveos-csrf": csrfToken } });
+      let response = await send();
+      if (response.status === 403) {
+        // Another tab signed in again, so this tab holds the token of an ended session. Take the new one, try once more.
+        const session = await fetch("/api/auth/session", { cache: "no-store" });
+        if (session.ok) {
+          store.setState({ csrfToken: ((await session.json()) as { csrfToken: string }).csrfToken });
+          response = await send();
+        } else {
+          response = session;
+        }
+      }
+      // 401: already signed out, which is what was asked for.
       if (response.ok || response.status === 401) return window.location.replace("/login");
-      if (response.status === 403) return leaveToLogin();
-      throw new Error();
+      setState("failed");
     } catch {
       setState("failed");
     }
@@ -58,11 +73,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <BuildingDefs />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Към съдържанието</a>
       <header>
-      {mode === "mock" && (
-        <p className="bg-ink px-5 py-2 text-center font-semibold text-white" data-testid="mock-notice">
-          Примерни данни. Нищо тук не идва от истинската фабрика.
-        </p>
-      )}
+      {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}
         <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-5 pt-3 lg:gap-x-8 sm:px-8">
         <span className="text-xl font-extrabold tracking-tight">Live OS</span>
         <nav

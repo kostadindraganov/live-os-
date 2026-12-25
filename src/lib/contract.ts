@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PILLARS, isPillar } from "./pillars";
 
 /**
  * The shapes that cross a boundary. "Source" schemas describe what the factory
@@ -6,7 +7,7 @@ import { z } from "zod";
  * Zod drops every field that is not listed, so nothing extra can leak through.
  */
 
-const Id = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/i, "letters, digits and . _ : / - only");
+export const Id = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/i, "letters, digits and . _ : / - only");
 const Time = z.iso.datetime({ offset: true });
 const Text = (max: number) => z.string().trim().min(1).max(max);
 
@@ -16,7 +17,7 @@ export const NODE_KINDS = [
 export const NodeKind = z.enum(NODE_KINDS);
 export type NodeKind = z.output<typeof NodeKind>;
 
-export const SourceNode = z.object({
+const SourceNodeShape = z.object({
   id: Id,
   parentId: Id.nullable().default(null),
   /** A kind this version does not know is shown as "other", never dropped. */
@@ -32,6 +33,11 @@ export const SourceNode = z.object({
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
 });
+/** Known systems have a fixed name, so their rows may leave the label out. */
+export const SourceNode = z.preprocess((raw) => {
+  const id = (raw as { id?: unknown } | null)?.id;
+  return typeof id === "string" && isPillar(id) ? { ...(raw as object), label: PILLARS[id].label } : raw;
+}, SourceNodeShape);
 export type SourceNode = z.output<typeof SourceNode>;
 
 export const SourceLink = z.object({
@@ -74,10 +80,11 @@ export const FeedEnvelope = z.object({
 export type DataMode = "live" | "mock";
 
 export interface SourceHealth {
-  state: "ok" | "failing" | "not_configured";
-  /** When this server last got a valid answer. */
-  lastSuccessAt: string | null;
-  /** Rows refused because they did not match the contract. */
+  /** failing: no answer. invalid: it answered, but nothing in the answer can be used. */
+  state: "ok" | "failing" | "invalid" | "not_configured";
+  /** When the data on screen was made. Asking again does not change it, only a newer document does. */
+  generatedAt: string | null;
+  /** Rows of that document that could not be read. */
   rejected: number;
 }
 

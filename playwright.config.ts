@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-/** Three servers from one production build: sample data, a fake live source, and nothing connected. */
+/** Several servers from one production build: sample data, fake live sources, and nothing connected. */
 const PASSWORD = "e2e-only-not-a-real-password";
 process.env.E2E_PASSWORD = PASSWORD;
 
@@ -32,6 +32,12 @@ export default defineConfig({
       ARCHESTRA_READ_KEY: "e2e-read-key",
       NOTIFY_FEED_URL: "http://localhost:3190/feed",
       NOTIFY_READ_KEY: "e2e-read-key",
+    }),
+    { command: "node tests/e2e/fake-source.mjs 3191 long", url: "http://localhost:3191/ready", reuseExistingServer: false },
+    app(3104, {
+      LIVEOS_DATA_MODE: "live",
+      ARCHESTRA_STATUS_URL: "http://localhost:3191/status",
+      ARCHESTRA_READ_KEY: "e2e-read-key",
     }),
     app(3103, { LIVEOS_DATA_MODE: "live" }),
   ],
