@@ -351,8 +351,9 @@ for (const width of [375, 1440]) test(`${width}px: every problem has both button
   await login(page, base);
   await openProfile(page); await page.getByRole("button", { name: "Обнови сега" }).click(); await page.keyboard.press("Escape");
   const row = page.locator('[data-critical] [data-actions="node:archestra/agent/researcher"]');
+  await page.locator("[data-critical]").scrollIntoViewIfNeeded(); // the buttons come when the list is on the screen
   await expect(row.getByRole("button", { name: /^Обясни/ })).toBeVisible();
-  await row.scrollIntoViewIfNeeded(); // a row asks the server only when it is on the screen
+  await row.scrollIntoViewIfNeeded();
   await row.getByRole("button", { name: /^Оправи/ }).click();
   await expect(row.getByRole("link", { name: /Задача създадена/ })).toHaveAttribute("href", url);
   expect(posts).toEqual([{ kind: "node", id: "archestra/agent/researcher", incident: V, action: "fix" }]);

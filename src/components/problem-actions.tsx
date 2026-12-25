@@ -1,6 +1,6 @@
 "use client";
 
-import { MessageCircleQuestion } from "lucide-react";
+import { MessagesSquare } from "lucide-react";
 import { Repair } from "./repair";
 import { OPENED, type Topic, useChat, useChatStore } from "./chat/chat-store";
 
@@ -17,7 +17,7 @@ export function ProblemActions({ kind, id, label, row = false, explain = true, f
     <div className={`flex flex-wrap items-center gap-2 ${row ? "pt-1 pb-3" : "mt-4 empty:hidden"}`} data-actions={`${kind}:${id}`}>
       {ready && explain && <button type="button" onClick={() => store.setState({ ...OPENED, asked: { kind, id, label } })} aria-label={row ? `Обясни: ${label}` : undefined}
         className={row ? "btn btn-plain !min-h-11 !px-4 !text-base" : "btn btn-ask flex-1"}>
-        <MessageCircleQuestion aria-hidden="true" className={row ? "size-5 text-ask" : "size-5.5"} /> Обясни
+        <MessagesSquare aria-hidden="true" className={row ? "size-5 text-ask" : "size-5.5"} /> Обясни
       </button>}
       {fix && <Repair kind={kind} id={id} active={active} row={row} name={row ? label : undefined} />}
     </div>

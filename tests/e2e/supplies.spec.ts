@@ -7,6 +7,7 @@ for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     await login(page);
     const line = page.locator("#supplies-open");
+    await line.scrollIntoViewIfNeeded();
     await expect(line).toContainText("Примерен бонус");
     await expect(line).toContainText("Остават 8 дни");
     await line.click();
@@ -33,6 +34,7 @@ for (const [width, height] of [[375, 812], [1440, 900]] as const) {
 
 test("an older collector is said plainly, and nothing is called fine", async ({ page }) => {
   await login(page, "http://localhost:3105");
+  await page.locator("#supplies-open").scrollIntoViewIfNeeded();
   await expect(page.locator("#supplies-open")).toContainText("Не се чете");
   await page.locator("#supplies-open").click();
   await expect(page.getByTestId("supplies")).toContainText("Трябва новата му версия");

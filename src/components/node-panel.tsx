@@ -3,9 +3,11 @@
 import Link from "next/link";
 import { summarize } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
+import { Loading } from "./loading";
 import { NodeRow } from "./node-row";
 import { blockedNote } from "@/lib/incident-note";
 import { useChunk } from "./use-chunk";
+import { useSeen } from "./use-seen";
 
 const loadActions = () => import("./problem-actions").then((m) => m.ProblemActions);
 const loadDetails = () => import("./node-details").then((m) => m.Details);
@@ -16,7 +18,8 @@ const SHOWN = 6;
 
 /** Only what is stopped. Everything else that is not perfect waits in Диагностика. */
 function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string) => void }) {
-  const { part: Actions } = useChunk(loadActions, true);
+  const { ref, seen } = useSeen<HTMLElement>();
+  const { part: Actions } = useChunk(loadActions, seen);
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
@@ -24,7 +27,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const rest = snoozed.length + unknown.length + withIssues.length;
 
   return (
-    <section aria-labelledby="attention-title" data-critical={blocked.length} className="sheet p-6">
+    <section ref={ref} aria-labelledby="attention-title" data-critical={blocked.length} className="sheet p-6">
       <h2 id="attention-title" tabIndex={-1} className="flex scroll-mt-4 items-center gap-3 text-2xl font-bold outline-none">
         <span>Критични грешки {blocked.length > 0 && <span className="num ml-1 inline-grid min-w-8 place-items-center rounded-full bg-blocked px-2 text-white">{blocked.length}</span>}</span>
       </h2>
@@ -59,8 +62,7 @@ export function NodePanel({ doubt, selectedId, onSelect, onOpen }: {
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
   const { part: Details, failed, retry } = useChunk(loadDetails, !!node);
   if (node && Details) return <Details node={node} onSelect={onSelect} />;
-  if (node) return <div role="status">{failed ? <button type="button" className="min-h-12 underline" onClick={retry}>Зареди отново</button> : "Зареждам…"}
-    <button type="button" className="ml-4 min-h-12 underline" onClick={() => onSelect(null)}>Затвори</button></div>;
+  if (node) return <Loading failed={failed} retry={retry} close={() => onSelect(null)} />;
   return (
     <>
       {selectedId && <p role="status" className="mb-6 rounded-lg bg-white px-4 py-4 text-lg">Тази част вече не е на картата.</p>}
