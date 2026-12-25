@@ -89,7 +89,9 @@ describe("approvals: one answer to one request", () => {
     book.ingest(doc(0, ...bad), T0);
     expect(book.rejected).toBe(6); // an exact copy is one request, not an unreadable one
     expect(book.list(T0).map((i) => i.id)).toEqual(["request-good"]);
-    expect(() => book.ingest(doc(1000, { id: "x" }), T0 + 1000)).toThrow("no readable requests");
+    // Only unreadable requests: still an answer, counted, not "unknown".
+    expect(book.ingest(doc(1000, { id: "x" }), T0 + 1000)).toBe(true);
+    expect(book.rejected).toBe(1);
   });
 });
 
@@ -131,12 +133,11 @@ describe("approvals: two versions of one request", () => {
     ["only its id", { id: "request-1" }], ["no task", ask("1", { task: undefined })], ["hidden characters", ask("1", { reason: "Чете\u200Bне" })], ["a time ahead of ours", ask("1", { requestedAt: at(HOUR) })],
   ])("an unreadable first version is remembered until the readable one comes: %s", (_name, first) => {
     for (const restart of [false, true]) {
-      for (const alone of [false, true]) { // alone: the whole document is unreadable and is refused
+      for (const alone of [false, true]) { // alone: the whole document is unreadable, still counted
         const path = join(mkdtempSync(join(tmpdir(), "liveos-")), "x.db");
         book = open(path);
         const before = () => book.ingest(doc(0, first, ...(alone ? [] : [ask("2")])), T0);
-        if (alone) expect(before).toThrow("no readable requests");
-        else expect(before()).toBe(true);
+        expect(before()).toBe(true);
         if (restart) book = open(path);
         book.ingest(doc(1000, one, ask("2")), T0 + 1000);
         book.ingest(doc(2000, one, { ...one }, ask("2")), T0 + 2000); // copies do not wash it off

@@ -193,7 +193,15 @@ export class Collector {
     const nodes = [...byId.values()].slice(0, 3000);
     // The rest is what we last knew, kept for the map to age. It is no news.
     this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);
-    const own: (Item | Change)[] = [...this.notices(startedAt), ...this.changes.items];
+    // One happening, one message: the same change is not shown in both Скриптове and Диагностика.
+    const seenChange = new Set<string>();
+    const changes = this.changes.items.filter((i) => {
+      const key = `${i.title}|${i.occurredAt}`;
+      if (seenChange.has(key)) return false;
+      seenChange.add(key);
+      return true;
+    });
+    const own: (Item | Change)[] = [...this.notices(startedAt), ...changes];
     this.documents = {
       status: JSON.stringify({ ...envelope, nodes: nodes.map((n) => ({ ...n, unproven: undefined })), links: this.links() }),
       feed: JSON.stringify({ ...envelope, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),

@@ -427,6 +427,14 @@ describe("collector: Notify events", () => {
     expect(() => readEvents({ events: [{ id: "a4", ts: T0 / 1000, type: "mystery", title: "?" }] })).toThrow("another shape");
   });
 
+  it("probe TEST messages are not shown as reports", () => {
+    const items = readEvents({ events: [
+      { id: "t1", ts: T0 / 1000, type: "info", source: "Ops", title: "TEST", body: "TEST доклад: проба" },
+      { id: "t2", ts: T0 / 1000, type: "info", source: "Ops", title: "Доклад", body: "Готово" },
+    ] });
+    expect(items.map((i) => i.id)).toEqual(["notify/t2"]);
+  });
+
   it("never drops an event in silence", () => {
     for (const broken of [{}, event(1, { created_at: "yesterday" }), event(1, { channel: "new-channel", level: "info" }), event(1, { id: "" }), null]) {
       expect(() => readEvents([event(2), broken]), JSON.stringify(broken)).toThrow("another shape");

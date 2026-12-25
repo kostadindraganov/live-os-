@@ -251,7 +251,9 @@ export function ApprovalsList() {
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">Одобрения</h1>
       <p className="mt-2 text-lg text-soft">Агент иска инструмент, който няма. Разрешението е за една задача. Без отговор до <span className="num">24</span> часа е отказ.</p>
       {doubt && (
-        <p role="status" className="mt-6 text-lg"><strong>Неизвестно дали има {waiting.length > 0 ? "и други" : "нови"} заявки.</strong> <Num>{doubt}</Num></p>
+        <p role="status" className="mt-6 text-lg"><strong>{source.state === "ok" && source.rejected > 0
+          ? "Има заявки, които не се четат."
+          : `Неизвестно дали има ${waiting.length > 0 ? "и други" : "нови"} заявки.`}</strong> <Num>{doubt}</Num></p>
       )}
       {source.state === "not_configured" ? <p className="mt-8 text-xl">Одобренията още не са свързани.</p>
         : waiting.length === 0 ? !doubt && <p className="mt-8 text-xl">Няма заявки, които чакат.</p>

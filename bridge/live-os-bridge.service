@@ -1,0 +1,31 @@
+[Unit]
+Description=Live OS approvals bridge (gives an approved tool once, then takes it away)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /opt/live-os/bridge/bridge.mts
+EnvironmentFile=/etc/live-os-bridge/settings.env
+# Keys stay in root-only files. systemd hands them to this service alone.
+LoadCredential=collector-read-key:/etc/live-os-bridge/collector-read-key
+LoadCredential=decisions-key:/etc/live-os-bridge/decisions-key
+LoadCredential=archestra-key:/etc/live-os-bridge/archestra-key
+LoadCredential=public-key:/etc/live-os-bridge/public-key.txt
+Environment=COLLECTOR_READ_KEY_FILE=%d/collector-read-key LIVEOS_DECISIONS_KEY_FILE=%d/decisions-key
+Environment=ARCHESTRA_KEY_FILE=%d/archestra-key BRIDGE_PUBLIC_KEY_FILE=%d/public-key.txt
+User=live-os-bridge
+Group=live-os-bridge
+RemoveIPC=yes
+RestrictSUIDSGID=yes
+StateDirectory=live-os-bridge
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=

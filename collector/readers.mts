@@ -336,7 +336,12 @@ const eventList = (answer: unknown) =>
 export function readEvents(answer: unknown): Item[] {
   const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
-  const items = raw.map((e): Item => {
+  // Probe messages from wiring the channel up ("TEST", "TEST доклад: ...") are not reports.
+  const real = raw.filter((e) => {
+    const title = isObject(e) ? String(e.title ?? e.subject ?? "").trim() : "";
+    return !/^TEST(\s|:|$)/.test(title);
+  });
+  const items = real.map((e): Item => {
     const event = isObject(e) ? e : {};
     const id = idPart(eventId(event));
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);

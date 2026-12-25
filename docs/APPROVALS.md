@@ -1,7 +1,7 @@
 # Approvals
 
 An agent lacks a tool. **Notify** tells Kostadin. **Live OS** shows the request, takes his answer and signs it. **Whoever gives
-the tool** (the bridge at Archestra, not part of this repository) reads the signed answer and checks it. Live OS itself
+the tool** (the bridge in [`bridge/`](../bridge/README.md), on ops-scripts) reads the signed answer and checks it. Live OS itself
 gives nothing and calls nobody.
 
 ```
@@ -62,7 +62,7 @@ The request id becomes `notify-<event id>`. Never use an event id twice.
 1. Verify the signature with its own copy of the public key. Ignore `status`, trust only the token.
 2. Check `iss`, `decision == "approve"`, `exp`, and that `jti`, `agent`, `tool`, `access` and `task` are those of the request it holds.
 3. Record `jti` as used in the same step that gives the tool, and refuse it the second time. Live OS cannot do this part.
-4. Take the tool away when the task ends.
+4. Take the tool away when the task ends, or at a hard time end. The bridge uses a hard end (default 4 hours).
 
 ```js
 import { createPublicKey, verify } from "node:crypto";
