@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { NodeView } from "@/lib/contract";
+import { logProblems } from "@/components/archestra-log";
+import type { ActionEvent, NodeView } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
 import { PILLAR_IDS } from "@/lib/pillars";
 import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, verdict } from "@/lib/state";
@@ -111,6 +112,15 @@ describe("state", () => {
     expect(verdict([view({}), view({ observedAt: null })], T0, null)).toBe("Всичко свързано работи");
     expect(verdict([view({})], T0 + STALE_AFTER_MS + 1, null)).toBe("За 1 нещо няма свежи данни");
     expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 проблема");
+  });
+
+  it("counts only the last 24 hours in Observability without hiding old problems", () => {
+    const day = 86_400_000;
+    const event = (result: ActionEvent["result"], age = 0): ActionEvent => ({ id: result, result, from: "guardrails", what: "Проверка", at: iso(T0 - age) });
+    const bad = [event("blocked"), event("suspicious", day - 1), event("failed", day)];
+    const events = [...bad, event("allowed"), event("unclear")];
+    expect(logProblems(events, T0)).toEqual({ bad, recent: 2, old: 1 });
+    expect(logProblems(events, T0 + day)).toEqual({ bad, recent: 0, old: 3 });
   });
 
   it("writes ages in Bulgarian", () => {
