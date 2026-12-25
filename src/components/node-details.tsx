@@ -154,7 +154,6 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}
       </dl>
 
-      {node.kind === "system" && <WayBack key={`back ${node.id}`} id={node.id} />}
       {agent && node.toolNames?.length ? <section className="mt-4">
         <h3 className="font-bold">Достъпни инструменти</h3>
         <ul className="mt-2 space-y-1 text-soft">{node.toolNames.map((name) => <li key={name} className="wrap-anywhere">{name}</li>)}</ul>
@@ -169,6 +168,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         </div>
       )}
 
+      {node.kind === "system" && <WayBack key={`back ${node.id}`} id={node.id} />}
       {hosts.length > 0 && (
         <div className="mt-8">
           <h3 className="text-xl font-bold">{KIND_LABEL.host[1]} <span className="num font-medium text-soft">{hosts.length}</span></h3>
