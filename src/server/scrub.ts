@@ -8,8 +8,8 @@ const PATTERNS: RegExp[] = [
   /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g,
   /\bBearer\s+[A-Za-z0-9._~+/=-]{12,}/gi,
   /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/g,
-  // A capital or a digit is required, so plain names such as "archestra-agent-summarizer" stay readable.
-  /\b(?:sk|pk|rk|gh[pousr]|github_pat|glpat|xox[abprs]|hf|re|archestra)[-_](?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{16,}/g,
+  // Broad on purpose: it also hides plain names such as "archestra-agent-summarizer". Better than missing a key.
+  /\b(?:sk|pk|rk|gh[pousr]|github_pat|glpat|xox[abprs]|hf|re|archestra)[-_][A-Za-z0-9_-]{16,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g,
   /\bAIza[0-9A-Za-z_-]{30,}/g,
   /(\b[a-z][a-z0-9+.-]*:\/\/)[^\s/:@]+:[^\s/@]+@/gi,

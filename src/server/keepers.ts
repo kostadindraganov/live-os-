@@ -19,27 +19,51 @@ export class UnusablePayload extends Error {
   override name = "UnusablePayload";
 }
 
+/** A bounded memory. What keeps coming back stays, what is no longer seen is forgotten first. */
+class Recent<V> {
+  private map = new Map<string, V>();
+  constructor(private readonly limit = 10_000) {}
+
+  get = (key: string) => this.map.get(key);
+
+  set(key: string, value: V): void {
+    this.map.delete(key);
+    this.map.set(key, value);
+    if (this.map.size > this.limit) this.map.delete(this.map.keys().next().value!);
+  }
+}
+
 /** Remembers which document was accepted last. Older, repeated and future ones change nothing. */
 abstract class Keeper {
   private highWater = -Infinity;
+  private firstSeen = new Recent<number>();
   /** When the accepted document was made. Not when we last asked for it. */
   generatedAt: string | null = null;
   /** Rows of the accepted document that could not be read. */
   rejected = 0;
 
-  abstract ingest(payload: unknown, now?: number): void;
+  /** true: a new document was accepted. false: it was old or repeated, so nothing was learned. */
+  abstract ingest(payload: unknown, now?: number): boolean;
 
-  /** false: already seen. Throws on a time ahead of ours, which would lock out later, correct documents. */
-  protected isNew(generatedAt: string, now: number): boolean {
+  /**
+   * When this document first reached us, or null if it is not newer than the accepted one.
+   * Judging it by that moment every time means that asking again can never make a bad time valid.
+   * Throws on a time ahead of ours, which would lock out later, correct documents.
+   */
+  protected receive(generatedAt: string, now: number): number | null {
     const time = Date.parse(generatedAt);
-    if (time > now + MAX_CLOCK_SKEW_MS) throw new UnusablePayload("document is from the future");
-    return time > this.highWater;
+    if (time <= this.highWater) return null;
+    const received = this.firstSeen.get(String(time)) ?? now;
+    this.firstSeen.set(String(time), received);
+    if (time > received + MAX_CLOCK_SKEW_MS) throw new UnusablePayload("document is from the future");
+    return received;
   }
 
-  protected accept(generatedAt: string, now: number, rejected: number): void {
+  protected accept(generatedAt: string, received: number, rejected: number): true {
     this.highWater = Date.parse(generatedAt);
-    this.generatedAt = new Date(Math.min(this.highWater, now)).toISOString();
+    this.generatedAt = new Date(Math.min(this.highWater, received)).toISOString();
     this.rejected = rejected;
+    return true;
   }
 }
 
@@ -56,11 +80,16 @@ function idOf(raw: unknown): string | null {
 export class SnapshotKeeper extends Keeper {
   private nodes = new Map<string, { node: SourceNode; misses: number }>();
   private links: SourceLink[] = [];
+  /** Observations refused for a future time. A later document may repeat one, but it stays refused. */
+  private refused = new Recent<true>();
 
   /** Throws when nothing in the document can be used. The previous state then stays. */
-  ingest(payload: unknown, now = Date.now()): void {
+  ingest(payload: unknown, now = Date.now()): boolean {
     const envelope = SnapshotEnvelope.parse(payload);
-    if (!this.isNew(envelope.generatedAt, now)) return;
+    const received = this.receive(envelope.generatedAt, now);
+    if (received === null) return false;
+    // Nothing can be observed after the document that reports it was made.
+    const latest = Math.min(Date.parse(envelope.generatedAt), received);
 
     const valid = new Map<string, SourceNode>();
     /** Mentioned in this snapshot, readable or not. An unreadable row is not a removal. */
@@ -72,12 +101,12 @@ export class SnapshotKeeper extends Keeper {
       const id = idOf(raw);
       if (id) present.add(id);
       else everyRowNamed = false;
-      if (!parsed.success || !id || valid.has(id) || Date.parse(parsed.data.observedAt) > now + MAX_CLOCK_SKEW_MS) {
+      if (!parsed.success || !id || valid.has(id) || !this.isPlausible(id, parsed.data.observedAt, latest)) {
         rejected++;
         continue;
       }
       // A clock slightly ahead is tolerated, but must not make the data look fresh for longer.
-      const observedAt = new Date(Math.min(Date.parse(parsed.data.observedAt), now)).toISOString();
+      const observedAt = new Date(Math.min(Date.parse(parsed.data.observedAt), latest)).toISOString();
       valid.set(id, scrubDeep({ ...parsed.data, observedAt }));
     }
     if (envelope.nodes.length > 0 && valid.size === 0) throw new UnusablePayload("no readable nodes");
@@ -97,7 +126,15 @@ export class SnapshotKeeper extends Keeper {
       if (parsed.success) this.links.push(scrubDeep(parsed.data));
       else rejected++;
     }
-    this.accept(envelope.generatedAt, now, rejected);
+    return this.accept(envelope.generatedAt, received, rejected);
+  }
+
+  private isPlausible(id: string, observedAt: string, latest: number): boolean {
+    const time = Date.parse(observedAt);
+    const key = `${time} ${id}`;
+    if (time <= latest + MAX_CLOCK_SKEW_MS && !this.refused.get(key)) return true;
+    this.refused.set(key, true);
+    return false;
   }
 
   view(): { nodes: NodeView[]; links: SourceLink[] } {
@@ -153,9 +190,10 @@ function vaultView(node: NodeView): NodeView {
 export class FeedKeeper extends Keeper {
   items: FeedItem[] = [];
 
-  ingest(payload: unknown, now = Date.now()): void {
+  ingest(payload: unknown, now = Date.now()): boolean {
     const envelope = FeedEnvelope.parse(payload);
-    if (!this.isNew(envelope.generatedAt, now)) return;
+    const received = this.receive(envelope.generatedAt, now);
+    if (received === null) return false;
 
     const previous = new Map(this.items.map((item) => [item.id, item]));
     const next = new Map<string, FeedItem>();
@@ -178,6 +216,6 @@ export class FeedKeeper extends Keeper {
     this.items = [...new Map([...kept, ...next]).values()].sort(
       (a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt),
     );
-    this.accept(envelope.generatedAt, now, rejected);
+    return this.accept(envelope.generatedAt, received, rejected);
   }
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { type CSSProperties, useEffect, useState } from "react";
 import type { NodeView } from "@/lib/contract";
 import { NARROW, type Plan, WIDE, place } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, isActive, stateOf } from "@/lib/state";
@@ -35,12 +35,30 @@ function Terrain({ height }: { height: number }) {
   ));
 }
 
-function Ground({ plan, ids, className }: { plan: Plan; ids: string[]; className: string }) {
+/**
+ * The snapshot whose traffic pulse is playing here, if any. The shared store records the start and
+ * which map started it. So leaving halfway and coming back, as a new map, does not play it again.
+ */
+function usePulse(): [playing: string | null, finish: () => void] {
+  const store = useLiveStore();
+  const [map] = useState(() => Symbol("map"));
+  const generation = useLive((s) => s.status.source.generatedAt);
+  const playing = useLive((s) => (s.pulse.map === map ? s.pulse.generation : null));
+  useEffect(() => {
+    if (generation !== store.getState().pulse.generation) store.setState({ pulse: { generation, map } });
+  }, [generation, map, store]);
+  return [playing, () => store.setState({ pulse: { generation, map: null } })];
+}
+
+function Ground({ plan, ids, className, pulse, onPulseEnd }: {
+  plan: Plan;
+  ids: string[];
+  className: string;
+  pulse: string | null;
+  onPulseEnd: () => void;
+}) {
   const links = useLive((s) => s.status.links);
   const now = useLive((s) => s.now);
-  const generation = useLive((s) => s.status.source.generatedAt);
-  const pulsed = useLive((s) => s.pulsed);
-  const store = useLiveStore();
   const { byId } = useTree();
   const { rows, spots } = place(plan, ids);
   const height = rows * plan.rowRatio * 100;
@@ -69,14 +87,14 @@ function Ground({ plan, ids, className }: { plan: Plan; ids: string[]; className
             <path className="path-top" d={d} strokeWidth={1.05 * scale} />
             {stale && <path className="path-stale" d={d} strokeWidth={0.22 * scale} />}
             {live && <path className="path-live" d={d} strokeWidth={0.42 * scale} />}
-            {live && generation !== pulsed && (
+            {live && pulse && (
               <path
-                key={generation}
+                key={pulse}
                 className="path-pulse"
                 d={d}
                 pathLength={100}
                 strokeWidth={0.42 * scale}
-                onAnimationEnd={() => store.setState({ pulsed: generation })}
+                onAnimationEnd={onPulseEnd}
               />
             )}
           </g>
@@ -145,6 +163,7 @@ function MapNode({ node, narrow, wide, pressed, onSelect }: {
 export function LiveMap({ selectedTopId, onSelect }: { selectedTopId: string | undefined; onSelect: (id: string) => void }) {
   const { top } = useTree();
   const ids = top.map((n) => n.id);
+  const [pulse, endPulse] = usePulse();
   const narrow = place(NARROW, ids);
   const wide = place(WIDE, ids);
   return (
@@ -152,8 +171,8 @@ export function LiveMap({ selectedTopId, onSelect }: { selectedTopId: string | u
       className="map"
       style={{ "--ratio-narrow": narrow.rows * NARROW.rowRatio, "--ratio-wide": wide.rows * WIDE.rowRatio } as CSSProperties}
     >
-      <Ground plan={NARROW} ids={ids} className="map-layer-narrow" />
-      <Ground plan={WIDE} ids={ids} className="map-layer-wide" />
+      <Ground plan={NARROW} ids={ids} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
+      <Ground plan={WIDE} ids={ids} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
       {top.map((node) => {
         const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
         if (!n || !w) return null;

@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ChannelId, ChannelView } from "@/lib/contract";
 import { sourceProblem } from "@/lib/state";
-import { leaveToLogin, useLive, usePolling, useTree } from "./live-store";
+import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
 import { SampleNotice } from "./sample-notice";
 
@@ -31,18 +31,10 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const { channel, items, source } = view;
   const copy = COPY[channel];
 
-  const [refresh] = useState(() => async () => {
-    try {
-      const response = await fetch(`/api/channels/${channel}`, { cache: "no-store", signal: AbortSignal.timeout(15_000) });
-      if (response.status === 401) return leaveToLogin();
-      if (!response.ok) throw new Error();
-      setView((await response.json()) as ChannelView);
-      setFailed(false);
-    } catch {
-      setFailed(true);
-    }
+  usePolling<ChannelView>(`/api/channels/${channel}`, (next) => {
+    if (next) setView(next);
+    setFailed(next === null);
   });
-  usePolling(refresh);
 
   const problem = sourceProblem(source, now);
   const trouble = failed ? "Няма връзка с Live OS. Съобщенията може да са стари." : problem;

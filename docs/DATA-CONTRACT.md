@@ -49,7 +49,9 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 - **New items appear by themselves.** Send them once and they are on the map. The map has 2 free places for new top-level systems. Any others are in the list, with a link under the map.
 - **`generatedAt` must grow** with every snapshot. An equal or older one is ignored, and does not count as fresh data.
 - **Times ahead of the server clock** by more than 2 minutes are refused: the whole document for `generatedAt`,
-  one row for `observedAt`. The last good state stays and ages. Keep NTP running on ops-scripts.
+  one row for `observedAt`. The same goes for an `observedAt` more than 2 minutes after its own `generatedAt`. What was
+  refused stays refused, however often it is sent again: send a new check with a correct time. The last good state stays
+  and ages. Keep NTP running on ops-scripts.
 - **Removed items** disappear after 3 newer snapshots without them.
 - **One bad row** is refused, and the site says how many. The rest is used. If the row has a usable `id`, that item
   keeps its last good state and ages. A bad row never counts as a removal. Send no `null`: leave the field out.
@@ -91,4 +93,5 @@ Send the newest items. Each channel shows its latest 100, from at most 1000 in t
 ## Secrets
 
 Do not send any, not even inside an `id`. As a last defence Live OS drops every field not listed here and hides text that looks like a key,
-token or password. That filter catches common shapes only, so it is not a reason to send unchecked logs.
+token or password. It is deliberately broad: a name of 16 or more characters after
+`archestra-`, `re-`, `sk-` and similar prefixes is hidden too, so give agents a readable `label`. The filter catches common shapes only, so it is not a reason to send unchecked logs.

@@ -33,7 +33,7 @@ function NodeRow({ node, note, opener, onSelect }: { node: NodeView; note?: stri
   );
 }
 
-function Attention({ onOpen }: { onOpen: (id: string) => void }) {
+function Attention({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string) => void }) {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
@@ -49,7 +49,9 @@ function Attention({ onOpen }: { onOpen: (id: string) => void }) {
       <h2 id="attention-title" tabIndex={-1} className="text-2xl font-bold outline-none">Иска внимание</h2>
       {empty ? (
         <p className="mt-3 text-lg text-soft">
-          {notConnected.length === nodes.length
+          {doubt
+            ? `${doubt}. Не знаем дали нещо чака.`
+            : notConnected.length === nodes.length
             ? "Няма откъде да знаем. Никоя система още не изпраща данни."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
@@ -178,7 +180,8 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
   );
 }
 
-export function NodePanel({ selectedId, onSelect, onOpen }: {
+export function NodePanel({ doubt, selectedId, onSelect, onOpen }: {
+  doubt: string | null;
   selectedId: string | null;
   onSelect: Select;
   onOpen: (id: string) => void;
@@ -189,7 +192,7 @@ export function NodePanel({ selectedId, onSelect, onOpen }: {
   return (
     <>
       {selectedId && <p role="status" className="mb-5 rounded-lg bg-white px-4 py-3 text-lg">Тази част вече не е на картата.</p>}
-      <Attention onOpen={onOpen} />
+      <Attention doubt={doubt} onOpen={onOpen} />
     </>
   );
 }

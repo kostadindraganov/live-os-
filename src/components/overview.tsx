@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { MAX_EXTRA, WIDE } from "@/lib/layout";
-import { ACTIVE_LABEL, STATE_LABEL, type NodeState, summarize, topAncestor, verdict } from "@/lib/state";
+import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, summarize, topAncestor, verdict } from "@/lib/state";
 import { LiveMap } from "./live-map";
 import { useLive, useTree } from "./live-store";
 import { NodePanel } from "./node-panel";
@@ -21,7 +21,9 @@ const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
 export function Overview() {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
-  const unreadable = useLive((s) => s.status.source.rejected);
+  const source = useLive((s) => s.status.source);
+  const online = useLive((s) => s.online);
+  const doubt = doubtAbout(source, now, online);
   const tree = useTree();
   const selectedId = useSearchParams().get("node");
   const select = (id: string | null) =>
@@ -53,7 +55,7 @@ export function Overview() {
 
   const { unknown, notConnected, blocked } = summarize(nodes, now);
   const rest = [
-    unreadable > 0 && `Непрочетени записи: ${unreadable}.`,
+    source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
@@ -62,7 +64,7 @@ export function Overview() {
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-x-12">
       <div className="lg:sticky lg:top-4 lg:self-start">
-        <h1 className="relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl" data-testid="verdict">{verdict(nodes, now, unreadable)}</h1>
+        <h1 className="relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl" data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
         {rest.length > 0 && <p className="relative z-10 mt-2 text-lg text-soft">{rest.join(" ")}</p>}
         <div className="mt-6 sm:mt-2">
           <LiveMap selectedTopId={openTopId} onSelect={openFrom("node")} />
@@ -81,7 +83,7 @@ export function Overview() {
         </ul>
       </div>
       <aside className="mt-10 lg:mt-3" aria-label="Подробности">
-        <NodePanel selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
+        <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
       </aside>
     </div>
   );

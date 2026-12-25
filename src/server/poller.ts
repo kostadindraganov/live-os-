@@ -8,7 +8,8 @@ export const CACHE_MS = 20_000;
 interface Sink {
   generatedAt: string | null;
   rejected: number;
-  ingest(payload: unknown): void;
+  /** true only when a new document was accepted. */
+  ingest(payload: unknown): boolean;
 }
 
 /** One upstream document: cached, never requested twice in parallel, last good answer kept. */
@@ -16,6 +17,8 @@ export class Poller {
   private checkedAt = -Infinity;
   private inFlight: Promise<void> | null = null;
   private state: SourceHealth["state"];
+  /** The newest thing the source said was unusable. Only a new, usable document clears this. */
+  private unusable = false;
 
   constructor(
     private readonly name: string,
@@ -37,13 +40,16 @@ export class Poller {
 
   private async run(load: () => Promise<unknown>): Promise<void> {
     try {
-      this.sink.ingest(await load());
-      this.state = "ok";
+      // A repeat of an older document proves contact, not that the unreadable one after it is resolved.
+      if (this.sink.ingest(await load())) this.unusable = false;
+      this.state = this.unusable ? "invalid" : "ok";
       if (this.sink.rejected > 0) {
         console.warn(`[live-os] ${this.name}: ${this.sink.rejected} rows do not match the contract`);
       }
     } catch (error) {
-      this.state = error instanceof UnusablePayload || error instanceof ZodError ? "invalid" : "failing";
+      const answered = error instanceof UnusablePayload || error instanceof ZodError;
+      if (answered) this.unusable = true;
+      this.state = answered ? "invalid" : "failing";
       // The error name only: messages may quote the address or the payload.
       console.error(`[live-os] ${this.name}: refresh failed (${error instanceof Error ? error.name : "unknown"})`);
     } finally {

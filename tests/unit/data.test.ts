@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NodeView } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
 import { PILLAR_IDS } from "@/lib/pillars";
-import { STALE_AFTER_MS, ageText, sourceProblem, stateOf, verdict } from "@/lib/state";
+import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, verdict } from "@/lib/state";
 import { scrub } from "@/server/scrub";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
 import { CACHE_MS, Poller } from "@/server/poller";
@@ -31,7 +31,7 @@ describe("snapshot keeper", () => {
     const { nodes } = new SnapshotKeeper().view();
     expect(nodes.map((n) => n.id)).toEqual([...PILLAR_IDS]);
     expect(nodes.every((n) => stateOf(n, T0) === "not_connected")).toBe(true);
-    expect(verdict(nodes, T0)).toBe("Още няма свързани системи");
+    expect(verdict(nodes, T0, null)).toBe("Още няма свързани системи");
   });
 
   it("adds a newly installed MCP server without any code change", () => {
@@ -106,10 +106,10 @@ describe("state", () => {
   });
 
   it("never claims that all is well without fresh data", () => {
-    expect(verdict([view({})], T0)).toBe("Всичко работи");
-    expect(verdict([view({}), view({ observedAt: null })], T0)).toBe("Всичко свързано работи");
-    expect(verdict([view({})], T0 + STALE_AFTER_MS + 1)).toBe("За 1 нещо няма свежи данни");
-    expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0)).toBe("2 неща са спрени");
+    expect(verdict([view({})], T0, null)).toBe("Всичко работи");
+    expect(verdict([view({}), view({ observedAt: null })], T0, null)).toBe("Всичко свързано работи");
+    expect(verdict([view({})], T0 + STALE_AFTER_MS + 1, null)).toBe("За 1 нещо няма свежи данни");
+    expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 неща са спрени");
   });
 
   it("writes ages in Bulgarian", () => {
@@ -175,7 +175,7 @@ describe("review: an unreadable row is not a removal", () => {
     for (const m of [0.5, 1, 1.5]) put(k, snap(m, [node("archestra", { observedAt: iso(T0 + m * 60_000) }), { ...child, toolsCount: null }]));
     const now = T0 + 90_000;
     expect(get(k, "child")?.observedAt).toBe(iso(T0));
-    expect(verdict(k.view().nodes, now, k.rejected)).toBe("1 нещо е спряно");
+    expect(verdict(k.view().nodes, now, doubtAbout({ state: "ok", generatedAt: k.generatedAt, rejected: k.rejected }, now, true))).toBe("1 нещо е спряно");
     expect(stateOf(get(k, "child")!, T0 + STALE_AFTER_MS + 1)).toBe("unknown");
   });
 
@@ -189,7 +189,7 @@ describe("review: an unreadable row is not a removal", () => {
   it("does not claim that all is well while rows are unreadable", () => {
     const k = new SnapshotKeeper();
     put(k, snap(0, [node("archestra"), { id: "new", state: "blocked" }]));
-    expect(verdict(k.view().nodes, T0, k.rejected)).toBe("Част от данните не се четат");
+    expect(verdict(k.view().nodes, T0, doubtAbout({ state: "ok", generatedAt: k.generatedAt, rejected: k.rejected }, T0, true))).toBe("Част от данните не се четат");
   });
 });
 
@@ -335,5 +335,147 @@ describe("review: the documented examples", () => {
     const k = new SnapshotKeeper();
     put(k, snap(0, [node("archestra"), { id: "someone", state: "ok", observedAt: iso(T0) }]));
     expect(k.rejected).toBe(1);
+  });
+});
+
+/** Drives the real poller and keeper on a fake clock, the way the server does. */
+function harness(keeper: SnapshotKeeper | FeedKeeper) {
+  vi.useFakeTimers({ now: T0 });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+  let answer: () => unknown = () => null;
+  const poller = new Poller("test", async () => answer(), keeper);
+  return {
+    async pollAt(ms: number, next?: unknown) {
+      if (next instanceof Error) answer = () => { throw next; };
+      else if (next !== undefined) answer = () => next;
+      vi.setSystemTime(T0 + ms);
+      await poller.refresh();
+      return poller.health;
+    },
+  };
+}
+const headline = (k: SnapshotKeeper, health: Parameters<typeof doubtAbout>[0]) =>
+  verdict(k.view().nodes, Date.now(), doubtAbout(health, Date.now(), true));
+
+describe("second review: no all-clear on unreadable data", () => {
+  it("clean, then everything unreadable, then valid again", async () => {
+    const k = new SnapshotKeeper();
+    const { pollAt } = harness(k);
+    const well = (m: number) => snap(m, [node("archestra", { observedAt: iso(T0 + m * 60_000) })]);
+    expect(headline(k, await pollAt(0, well(0)))).toBe("Всичко свързано работи");
+    expect(headline(k, await pollAt(30_000, snap(0.5, [{ id: "archestra", state: "ok" }, { id: "x" }])))).toBe("Данните от източника не се четат");
+    expect(stateOf(get(k, "archestra")!, Date.now())).toBe("ok"); // the cached data stays
+    expect(headline(k, await pollAt(60_000, well(1)))).toBe("Всичко свързано работи");
+  });
+
+  it("gives no all-clear while the source is silent, repeats itself or is out of reach", () => {
+    const now = T0 + STALE_AFTER_MS + 1;
+    const fresh: NodeView = { id: "n", parentId: null, kind: "system", label: "N", state: "ok", observedAt: iso(now), active: false, issues: 0 };
+    const says = (state: "ok" | "failing", generated: number, online = true) =>
+      verdict([fresh], now, doubtAbout({ state, generatedAt: iso(generated), rejected: 0 }, now, online));
+    expect(says("ok", now)).toBe("Всичко работи");
+    expect(says("failing", now)).toBe("Източникът не отговаря");
+    expect(says("ok", T0)).toBe("Източникът не праща нови данни");
+    expect(says("ok", now, false)).toBe("Няма връзка с Live OS");
+    // A known stop still comes first.
+    expect(verdict([{ ...fresh, state: "blocked" }], now, "x")).toBe("1 нещо е спряно");
+  });
+});
+
+describe("second review: a replay does not heal an unreadable source", () => {
+  it("empty feed at T, unreadable at T+30, the original again at T+60", async () => {
+    const { pollAt } = harness(new FeedKeeper());
+    const original = messages(0, []);
+    expect((await pollAt(0, original)).state).toBe("ok");
+    expect((await pollAt(30_000, messages(0.5, [{ id: "alarm" }]))).state).toBe("invalid");
+    expect((await pollAt(60_000, original)).state).toBe("invalid");
+    // Not even with an outage in between.
+    expect((await pollAt(90_000, new Error("down"))).state).toBe("failing");
+    expect((await pollAt(120_000, original)).state).toBe("invalid");
+    expect(await pollAt(150_000, messages(2.5, []))).toEqual({ state: "ok", generatedAt: iso(T0 + 150_000), rejected: 0 });
+  });
+
+  it("an ordinary outage does end with the same document", async () => {
+    const { pollAt } = harness(new FeedKeeper());
+    await pollAt(0, messages(0, []));
+    expect((await pollAt(30_000, new Error("down"))).state).toBe("failing");
+    expect((await pollAt(60_000, messages(0, []))).state).toBe("ok");
+  });
+});
+
+describe("second review: a refused time stays refused", () => {
+  const TEN = 10 * 60_000;
+  const start = async () => {
+    const k = new SnapshotKeeper();
+    const h = harness(k);
+    await h.pollAt(-30_000, snap(-0.5, [node("a", { state: "blocked", observedAt: iso(T0 - 30_000) })]));
+    const watch = async (polls: number, doc: (i: number) => unknown) => {
+      const seen: string[] = [];
+      for (let i = 0; i < polls; i++) {
+        await h.pollAt(i * 30_000, doc(i));
+        seen.push(stateOf(get(k, "a")!, Date.now()));
+      }
+      return seen;
+    };
+    return { k, h, watch };
+  };
+  const ahead = node("a", { observedAt: iso(T0 + TEN) });
+
+  it("the identical document, 25 polls at 30 s", async () => {
+    const { k, h, watch } = await start();
+    const doc = snap(0, [ahead]);
+    const seen = await watch(25, () => doc);
+    expect(seen).not.toContain("ok");
+    expect(seen.at(-1)).toBe("unknown");
+    const at = 25 * 30_000;
+    await h.pollAt(at, snap(12.5, [node("a", { observedAt: iso(T0 + at) })]));
+    expect(stateOf(get(k, "a")!, Date.now())).toBe("ok");
+  });
+
+  it("the same observation inside ever newer documents", async () => {
+    const { watch } = await start();
+    const seen = await watch(40, (i) => snap(i / 2, [ahead, node("other", { observedAt: iso(T0 + i * 30_000) })]));
+    expect(seen).not.toContain("ok");
+  });
+
+  it("a whole document from the future, repeated until its time comes", async () => {
+    const { watch } = await start();
+    const doc = snap(10, [ahead]);
+    expect(await watch(40, () => doc)).not.toContain("ok");
+  });
+
+  it("after a restart too: an observation cannot be later than its own document", () => {
+    const k = new SnapshotKeeper();
+    expect(() => k.ingest(snap(0, [ahead]), T0 + 9 * 60_000)).toThrow("readable");
+    k.ingest(snap(0.5, [node("a", { observedAt: iso(T0 + 60_000) })]), T0 + 9 * 60_000);
+    expect(get(k, "a")?.observedAt).toBe(iso(T0 + 30_000));
+  });
+});
+
+describe("second review: redaction covers what it covered before", () => {
+  const lower = "abcdefgh".repeat(3);
+  const prefixes = ["sk-", "pk-", "rk-", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xoxa-", "xoxb-", "xoxp-", "xoxr-", "xoxs-", "hf_", "re_", "archestra_", "archestra-"];
+
+  it("hides letters-only values for every provider, in every text field", () => {
+    for (const prefix of prefixes) {
+      const text = `Грешка: ${prefix}${lower} край`;
+      const k = new SnapshotKeeper();
+      put(k, snap(0, [node("a", { label: text, about: text, blockedReason: text, scope: text })]));
+      const f = new FeedKeeper();
+      put(f, messages(0, [message("m", { title: text, body: text, source: text })]));
+      expect([k.rejected, f.rejected], prefix).toEqual([0, 0]);
+      expect(JSON.stringify([k.view(), f.items]), prefix).not.toContain(lower);
+      expect(get(k, "a")?.label, prefix).toBe("Грешка: [скрито] край");
+    }
+  });
+
+  it("and still tells two such ids apart", () => {
+    const k = new SnapshotKeeper();
+    put(k, snap(0, prefixes.map((p) => node(p + lower, { label: "Част" })), prefixes.map((p) => ({ from: p + lower, to: "brain" }))));
+    const { nodes, links } = k.view();
+    expect(new Set(nodes.map((n) => n.id)).size).toBe(PILLAR_IDS.length + prefixes.length);
+    expect(links).toHaveLength(prefixes.length);
+    expect(JSON.stringify([nodes, links])).not.toContain(lower);
   });
 });

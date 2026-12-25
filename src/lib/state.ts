@@ -103,25 +103,36 @@ export function summarize(nodes: NodeView[], now: number): Summary {
 
 const isStale = (iso: string, now: number) => now - Date.parse(iso) > STALE_AFTER_MS;
 
-/** What is wrong with a source, or null when its data is fresh and complete enough to trust. */
-export function sourceProblem(source: SourceHealth, now: number): string | null {
-  const last = source.generatedAt ? `Последни данни ${ageText(source.generatedAt, now)}.` : "Още няма данни.";
-  if (source.state === "failing") return `Източникът не отговаря. ${last}`;
-  if (source.state === "invalid") return `Данните от източника не се четат. ${last}`;
+function sourceTrouble(source: SourceHealth, now: number): string | null {
+  if (source.state === "failing") return "Източникът не отговаря";
+  if (source.state === "invalid") return "Данните от източника не се четат";
   if (source.state === "ok" && source.generatedAt && isStale(source.generatedAt, now)) {
-    return `Източникът не праща нови данни. ${last}`;
+    return "Източникът не праща нови данни";
   }
   return null;
 }
 
-/** One sentence that answers "is everything fine?". It never says yes without fresh data. */
-export function verdict(nodes: NodeView[], now: number, unreadable = 0): string {
+/** What is wrong with a source and how old its last good data is, or null when nothing is. */
+export function sourceProblem(source: SourceHealth, now: number): string | null {
+  const trouble = sourceTrouble(source, now);
+  const last = source.generatedAt ? `Последни данни ${ageText(source.generatedAt, now)}.` : "Още няма данни.";
+  return trouble && `${trouble}. ${last}`;
+}
+
+/** Why the page may not say that all is well, or null when it may. */
+export function doubtAbout(source: SourceHealth, now: number, online: boolean): string | null {
+  if (!online) return "Няма връзка с Live OS";
+  return sourceTrouble(source, now) ?? (source.rejected > 0 ? "Част от данните не се четат" : null);
+}
+
+/** One sentence that answers "is everything fine?". It never says yes without fresh, complete data. */
+export function verdict(nodes: NodeView[], now: number, doubt: string | null): string {
   const { blocked, unknown, notConnected } = summarize(nodes, now);
-  if (notConnected.length === nodes.length && unreadable === 0) return "Още няма свързани системи";
+  if (notConnected.length === nodes.length) return doubt ?? "Още няма свързани системи";
   if (blocked.length > 0) return blocked.length === 1 ? "1 нещо е спряно" : `${blocked.length} неща са спрени`;
   if (unknown.length > 0) {
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }
-  if (unreadable > 0) return "Част от данните не се четат";
+  if (doubt) return doubt;
   return notConnected.length > 0 ? "Всичко свързано работи" : "Всичко работи";
 }

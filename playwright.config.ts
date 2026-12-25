@@ -39,6 +39,14 @@ export default defineConfig({
       ARCHESTRA_STATUS_URL: "http://localhost:3191/status",
       ARCHESTRA_READ_KEY: "e2e-read-key",
     }),
+    { command: "node tests/e2e/fake-source.mjs 3192", url: "http://localhost:3192/ready", reuseExistingServer: false },
+    app(3105, {
+      LIVEOS_DATA_MODE: "live",
+      ARCHESTRA_STATUS_URL: "http://localhost:3192/status",
+      ARCHESTRA_READ_KEY: "e2e-read-key",
+      NOTIFY_FEED_URL: "http://localhost:3192/feed",
+      NOTIFY_READ_KEY: "e2e-read-key",
+    }),
     app(3103, { LIVEOS_DATA_MODE: "live" }),
   ],
 });
