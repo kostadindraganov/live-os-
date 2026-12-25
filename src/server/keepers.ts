@@ -11,7 +11,9 @@ import {
 } from "@/lib/contract";
 import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
-import { publicId, scrubDeep } from "./scrub";
+import { publicId, scrub, scrubDeep } from "./scrub";
+import { readRatings } from "./audit";
+import { readWork, type Work } from "./work";
 
 /** A missing system is dropped only after this many good snapshots in a row without it. */
 export const MISSES_BEFORE_REMOVAL = 3;
@@ -80,6 +82,9 @@ function idOf(raw: unknown): string | null {
  * a system, the system stays on the map and ages into "unknown".
  */
 export class SnapshotKeeper extends Keeper {
+  audit: ReturnType<typeof readRatings>;
+  private lastAudit = -Infinity;
+  private retired = new Set<string>();
   private nodes = new Map<string, { node: SourceNode; misses: number }>();
   private links: SourceLink[] = [];
   /** null: this source does not send it. */
@@ -111,17 +116,37 @@ export class SnapshotKeeper extends Keeper {
       }
       // A clock slightly ahead is tolerated, but must not make the data look fresh for longer.
       const observedAt = new Date(Math.min(Date.parse(parsed.data.observedAt), latest)).toISOString();
-      valid.set(id, scrubDeep({ ...parsed.data, observedAt }));
+      const prior = this.nodes.get(id)?.node;
+      const start = parsed.data.stoppedSince;
+      const stoppedSince = parsed.data.state !== "stopped" ? undefined
+        : start && Date.parse(start) <= Date.parse(observedAt) ? start
+        : prior?.state === "stopped" ? prior.stoppedSince ?? prior.observedAt : observedAt;
+      const problem = parsed.data.problemSince;
+      const problemSince = parsed.data.state !== "blocked" ? undefined
+        : problem && Date.parse(problem) <= Date.parse(observedAt) ? problem
+        : prior?.state === "blocked" ? prior.problemSince ?? prior.observedAt : observedAt;
+      valid.set(id, scrubDeep({ ...parsed.data, observedAt, stoppedSince, problemSince,
+        toolNames: parsed.data.kind === "agent" ? parsed.data.toolNames?.map(scrub) : undefined }));
     }
     if (envelope.nodes.length > 0 && valid.size === 0) throw new UnusablePayload("no readable nodes");
 
-    for (const [id, node] of valid) this.nodes.set(id, { node, misses: 0 });
+    for (const id of envelope.removed ?? []) {
+      const safe = publicId(id);
+      if (present.has(safe)) continue;
+      this.nodes.delete(safe);
+      if (isPillar(safe)) this.retired.add(safe);
+    }
+    for (const [id, node] of valid) {
+      this.retired.delete(id);
+      this.nodes.set(id, { node, misses: 0 });
+    }
     for (const [id, entry] of this.nodes) {
       if (present.has(id)) entry.misses = 0;
       // With a nameless row in the list, anything "missing" may be that row.
       else if (everyRowNamed) entry.misses++;
       // Known pillars never vanish: they keep their last report and its age.
-      if (entry.misses >= MISSES_BEFORE_REMOVAL && !isPillar(id)) this.nodes.delete(id);
+      if (!isPillar(id) && (entry.misses >= MISSES_BEFORE_REMOVAL ||
+        (entry.node.state === "stopped" && entry.misses && !rejected))) this.nodes.delete(id);
     }
 
     this.links = [];
@@ -130,6 +155,9 @@ export class SnapshotKeeper extends Keeper {
       if (parsed.success) this.links.push(scrubDeep(parsed.data));
       else rejected++;
     }
+    const audit = readRatings(envelope.audit, latest);
+    this.audit = audit && Date.parse(audit.auditedAt) < this.lastAudit ? null : audit;
+    if (this.audit) this.lastAudit = Date.parse(this.audit.auditedAt);
     this.activity = readActivity(envelope.sights, envelope.events ?? [], latest);
     return this.accept(envelope.generatedAt, received, rejected);
   }
@@ -144,7 +172,7 @@ export class SnapshotKeeper extends Keeper {
 
   view(): { nodes: NodeView[]; links: SourceLink[] } {
     const reported = new Map([...this.nodes].map(([id, entry]) => [id, entry.node]));
-    const pillars = PILLAR_IDS.map((id): NodeView => {
+    const pillars = PILLAR_IDS.filter((id) => !this.retired.has(id)).map((id): NodeView => {
       const node = reported.get(id);
       const known = PILLARS[id];
       if (node) return { ...node, parentId: null, kind: "system", label: known.label, about: known.about };
@@ -208,11 +236,15 @@ function vaultView(node: NodeView): NodeView {
   return {
     id: node.id, parentId: null, kind: node.kind, label: node.label, about: node.about,
     state: node.state, observedAt: node.observedAt, active: false, issues: 0, stats: node.stats,
+    problemSince: node.problemSince,
+    // Health metadata only. Never disclose an entry name or an arbitrary identifier from the vault.
+    blockedBy: node.blockedBy && isPillar(node.blockedBy) ? node.blockedBy : undefined,
   };
 }
 
 /** The last usable list of messages. Only a newer, readable list may replace it, even with an empty one. */
 export class FeedKeeper extends Keeper {
+  work: Work = null;
   items: FeedItem[] = [];
 
   ingest(payload: unknown, now = Date.now()): boolean {
@@ -238,6 +270,7 @@ export class FeedKeeper extends Keeper {
     }
     if (envelope.items.length > 0 && next.size === 0) throw new UnusablePayload("no readable messages");
 
+    this.work = readWork(envelope.work, Math.min(received, Date.parse(envelope.generatedAt)));
     this.items = [...new Map([...kept, ...next]).values()].sort(
       (a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt),
     );

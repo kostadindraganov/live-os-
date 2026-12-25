@@ -3,7 +3,7 @@ import { glazeOf } from "../building";
 import type { Site } from "./plan";
 
 const PORCELAIN = 0xffffff, STEEL = 0x7186a8, COBALT = 0x0047ab, BLOCKED = 0xd92d20;
-const PEG = { active: COBALT, blocked: BLOCKED, stopped: STEEL, ok: 0x9baec9, unknown: STEEL, not_connected: 0xd5dfed };
+const PEG = { affected: STEEL, active: COBALT, blocked: BLOCKED, stopped: STEEL, ok: 0x9baec9, unknown: STEEL, not_connected: 0xd5dfed };
 const circle = Math.PI * 2;
 
 export type Shape = "block" | "trim" | "drum" | "dome" | "slope" | "ring" | "peg";

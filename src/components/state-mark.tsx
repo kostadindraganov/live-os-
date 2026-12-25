@@ -1,7 +1,7 @@
-import { CircleCheck, CircleDashed, CircleHelp, CirclePause, OctagonX } from "lucide-react";
+import { CornerDownRight, CircleCheck, CircleDashed, CircleHelp, CirclePause, OctagonX } from "lucide-react";
 import type { NodeState } from "@/lib/state";
 
-const ICONS = { ok: CircleCheck, blocked: OctagonX, stopped: CirclePause, unknown: CircleHelp, not_connected: CircleDashed };
+const ICONS = { affected: CornerDownRight, ok: CircleCheck, blocked: OctagonX, stopped: CirclePause, unknown: CircleHelp, not_connected: CircleDashed };
 
 /** Shape and colour together, so the state survives colour blindness and greyscale. */
 export function StateMark({ state, active = false, className = "size-5" }: { state: NodeState; active?: boolean; className?: string }) {
@@ -12,7 +12,7 @@ export function StateMark({ state, active = false, className = "size-5" }: { sta
 
 const PILL: Record<NodeState, string> = {
   ok: "bg-[#def3e7] text-[#0a4f32]", blocked: "bg-blocked-wash text-blocked-deep", stopped: "bg-hollow text-ink",
-  unknown: "bg-hollow text-ink", not_connected: "bg-hollow text-ink",
+  affected: "bg-hollow text-ink", unknown: "bg-hollow text-ink", not_connected: "bg-hollow text-ink",
 };
 
 /** The state of the open part: the first thing to read in its panel. */

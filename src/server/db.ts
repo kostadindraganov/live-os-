@@ -17,6 +17,17 @@ export function openDb(path: string): DatabaseSync {
       created_at   INTEGER NOT NULL,
       last_seen_at INTEGER NOT NULL
     ) STRICT;
+    -- A single user's two most recent entrances. No cookie or personal data is persisted here.
+    CREATE TABLE IF NOT EXISTS repair_orders (
+      incident TEXT PRIMARY KEY, kind TEXT NOT NULL, target TEXT NOT NULL, started INTEGER NOT NULL,
+      confirmed INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE INDEX IF NOT EXISTS repair_targets ON repair_orders(kind, target, started);
+    CREATE TABLE IF NOT EXISTS visits (
+      mode TEXT PRIMARY KEY,
+      previous_at INTEGER,
+      opened_at INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS login_attempts (
       client       TEXT PRIMARY KEY,
       count        INTEGER NOT NULL,

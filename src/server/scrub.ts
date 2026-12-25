@@ -34,7 +34,7 @@ export function publicId(id: string): string {
   return scrub(id) === id ? id : `hidden-${createHash("sha256").update(id).digest("hex").slice(0, 24)}`;
 }
 
-const ID_FIELDS = new Set(["id", "parentId", "nodeId", "from", "to"]);
+const ID_FIELDS = new Set(["id", "parentId", "blockedBy", "causeId", "nodeId", "from", "to"]);
 
 export function scrubDeep<T extends object>(value: T): T {
   return Object.fromEntries(

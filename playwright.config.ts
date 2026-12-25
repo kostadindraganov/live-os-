@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from "node:crypto";
+import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
 /** Several servers from one production build: sample data, fake live sources, and nothing connected. */
@@ -11,6 +11,8 @@ if (!process.env.E2E_SIGNING_KEY) {
   process.env.E2E_PUBLIC_KEY = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
 }
 
+const workRead = randomUUID();
+const repairRead = randomUUID();
 const SHARED_DB = `./test-results/db-approvals-${Date.now()}.db`;
 const app = (port: number, extra: Record<string, string>) => ({
   command: `node tests/e2e/serve.mjs ${port}`,
@@ -58,6 +60,18 @@ export default defineConfig({
     }),
     app(3103, { LIVEOS_DATA_MODE: "live" }),
     { command: "node tests/e2e/fake-source.mjs 3193", url: "http://localhost:3193/ready", reuseExistingServer: false },
+    // A separate read-only fixture: planted events must never depend on other specs or a live service.
+    { command: "node tests/e2e/fake-source.mjs 3194", url: "http://localhost:3194/ready", env: { E2E_WORK_READ: workRead, E2E_REPAIR: repairRead }, reuseExistingServer: false },
+    app(3108, {
+      LIVEOS_DATA_MODE: "live",
+      LIVEOS_REPAIR_URL: "http://localhost:3194/repairs", LIVEOS_REPAIR_KEY: repairRead, LIVEOS_BOARD_ORIGIN: "https://board.invalid",
+      ARCHESTRA_WORKERS_URL: `http://localhost:3194/v2/a2a/${randomUUID()}`,
+      ARCHESTRA_WORKERS_MODEL_ID: randomUUID(), ARCHESTRA_WORKERS_KEY: randomUUID(),
+      ARCHESTRA_STATUS_URL: "http://localhost:3194/status", ARCHESTRA_READ_KEY: workRead,
+      NOTIFY_FEED_URL: "http://localhost:3194/feed", NOTIFY_READ_KEY: workRead,
+      APPROVALS_URL: "http://localhost:3194/approvals", APPROVALS_READ_KEY: workRead,
+      LIVEOS_SIGNING_KEY: process.env.E2E_SIGNING_KEY!, LIVEOS_DECISIONS_KEY: randomUUID(),
+    }),
     // Two processes on one database file, as during a rolling deploy.
     ...[3106, 3107].map((port) => app(port, {
       LIVEOS_DATA_MODE: "live",

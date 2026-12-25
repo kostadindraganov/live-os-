@@ -135,10 +135,13 @@ export class ApprovalBook extends Keeper {
     return { status: statusOf(row, now), token: row.token };
   }
 
-  /** What waits comes first, then the newest. */
+  /** The presentation limit applies to history, never to a still-live request linked from a chat. */
   list(now = Date.now()): ApprovalView[] {
-    const rows = this.db.prepare(`${SELECT} ORDER BY (d.decision IS NULL AND a.expires_at > ?) DESC, a.requested_at DESC, a.id LIMIT 100`)
-      .all(now) as unknown as Row[];
+    const rows = this.db.prepare(`${SELECT}
+      WHERE (d.decision IS NULL AND a.expires_at > ?)
+         OR a.id IN (SELECT id FROM approval_requests ORDER BY requested_at DESC, id LIMIT 100)
+      ORDER BY (d.decision IS NULL AND a.expires_at > ?) DESC, a.requested_at DESC, a.id`)
+      .all(now, now) as unknown as Row[];
     return rows.map((row) => {
       const r = JSON.parse(row.request) as ApprovalRequest;
       return {

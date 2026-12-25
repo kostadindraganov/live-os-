@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 
 /** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
 export interface Target { url: string; key: string }
-export type TargetName = "archestra" | "ninerouter" | "coolify" | "trueforge" | "notify" | "proxmox";
+export type TargetName = "archestra" | "ninerouter" | "coolify" | "trueforge" | "notify" | "proxmox" | "board";
 
 export interface Config {
   host: string;
@@ -18,6 +18,7 @@ export interface Config {
   /** The read-only Archestra gateway the pillar counts are read through. */
   gatewaySlug: string;
   targets: Partial<Record<TargetName, Target>>;
+  audit?: Target & { view?: string; datesView?: string };
 }
 
 /** Keys travel in a header, so plain http is only for this machine, the home network and Tailscale. */
@@ -35,6 +36,7 @@ const NAMES: [TargetName, prefix: string, keyNeeded: boolean][] = [
   ["trueforge", "TRUEFORGE", false],
   ["notify", "NOTIFY", false],
   ["proxmox", "PROXMOX", true],
+  ["board", "BOARD_TASKS", true],
 ];
 
 type Env = Record<string, string | undefined>;
@@ -73,8 +75,23 @@ export function readConfig(env: Env): Config {
     if (key && key === readKey) throw new Error(`${prefix}_KEY must differ from COLLECTOR_READ_KEY`);
     targets[name] = { url: url.href.replace(/\/$/, ""), key };
   }
+  let audit: Config["audit"];
+  const raw = env.AUDIT_SCORES_URL?.trim();
+  if (raw) {
+    const url = new URL(raw);
+    const view = env.AUDIT_SCORES_VIEW?.trim() || undefined;
+    const key = readKeyFrom(env, "AUDIT_SCORES_KEY");
+    if (url.username || url.password || url.search || url.hash || (url.protocol !== "https:" && !(url.protocol === "http:" && isPrivateHost(url.hostname)))) {
+      throw new Error("AUDIT_SCORES_URL must be a private or HTTPS endpoint without credentials or query");
+    }
+    if (!key || key === readKey || Object.values(targets).some((t) => t.key === key)) throw new Error("Audit needs a separate read-only credential");
+    if (view && !/^[a-z0-9_-]{1,80}$/i.test(view)) throw new Error("Invalid audit view");
+    const datesView = env.AUDIT_SCORES_DATES_VIEW?.trim() || undefined;
+    if (datesView && (!view || !/^[a-z0-9_-]{1,80}$/i.test(datesView))) throw new Error("Invalid audit dates view");
+    audit = { url: url.href, key, view, datesView };
+  }
   return {
-    host, port, readKey, targets, scripts: scripts === "systemd",
+    host, port, readKey, targets, audit, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },

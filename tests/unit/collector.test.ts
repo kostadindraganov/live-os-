@@ -602,3 +602,37 @@ describe("collector: address and access", () => {
     expect(c.problems).toEqual([{ name: "coolify", trouble: "unreadable" }]);
   });
 });
+
+it("explicit deletion retires a blocked agent and its removed MCP from the very next map", async () => {
+  const { c } = start();const keeper = new SnapshotKeeper();
+  const agentId = `archestra/agent/${uuid(1)}`;const mcpId = `archestra/mcp/${uuid(1)}`;
+  const agents = (flags: object) => () => ({ body: { data: [agent(1, "Pilot", flags)], pagination: { hasNext: false } } });
+  routes["/arch/api/agents"] = agents({ status: "blocked", resolvedLlmModelName: "Lab model" });
+  await c.cycle();keeper.ingest(status(c));
+  expect(find(c, agentId)).toMatchObject({ state: "blocked", modelName: "Lab model" });
+  expect(find(c, mcpId)).toBeDefined();
+  later(1);routes["/arch/api/agents"] = agents({ status: "deleted" });
+  routes["/arch/api/internal_mcp_catalog"] = () => ({ body: [catalog(1, "A", { deletedAt: ago(0) })] });
+  await c.cycle();keeper.ingest(status(c));
+  expect(keeper.view().nodes.some((n) => n.id === agentId || n.id === mcpId)).toBe(false);
+});
+it("a single offline physical host is the measured root of the cluster alarm", async () => {
+  const { c } = start(); routes["/prox/api2/json/cluster/resources"] = () => ({ body: { data: [{ type: "node", node: "host1", status: "offline" }] } });
+  await c.cycle();expect(find(c, "proxmox")).toMatchObject({ blockedBy: "proxmox/host/host1" });
+});
+it("publishes the observed gateway dependency of an unreadable pillar", async () => {
+  const { c } = start();const old = gatewayTools.hindsight__list_documents;
+  try {
+    gatewayTools.hindsight__list_documents = "unavailable";await c.cycle();
+    expect(find(c, "brain")).toMatchObject({ state: "blocked", blockedBy: "archestra" });
+  } finally { gatewayTools.hindsight__list_documents = old; }
+});
+it("a repeated unreachable outage after recovery gets a new stable incident onset", async () => {
+  const { c } = start();const path = "/forge/api/v1/agents"; const ok = routes[path]!;
+  const failed = () => ({ status: 502 });const at: unknown[] = [];
+  for (let i = 0; i < 9; i++) {
+    routes[path] = i === 0 || i === 5 ? ok : failed;later(i);await c.cycle();
+    const r = find(c, "trueforge"); if (r?.state === "blocked") at.push(r.problemSince);
+  }
+  expect(at).toEqual([ago(-1), ago(-1), ago(-6)]);
+});

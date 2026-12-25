@@ -43,7 +43,7 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
   const Scope = node.scope === "org" ? Building2 : node.scope === "personal" ? User : Users;
   return (
     <button
-      type="button" data-node={node.id} data-state={state} aria-pressed={node.id === selectedId}
+      type="button" data-node={node.id} data-state={state} data-root={state === "affected" ? node.cause?.root : undefined} aria-pressed={node.id === selectedId}
       onClick={() => onSelect(node.id)}
       className="group absolute flex min-h-11 scroll-mb-20 flex-col items-center text-center"
       style={{ left: x - width / 2, top, width }}

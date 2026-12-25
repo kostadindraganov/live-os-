@@ -23,14 +23,14 @@ export interface Site {
 
 export interface Road { from: Site; to: Site; active: boolean; stale: boolean }
 export type Plan3D = ReturnType<typeof plan3D>;
-const RANK = { blocked: 0, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
+const RANK = { blocked: 0, affected: 1, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
 
 /** A unit stands on its own. Neither its faults nor those of its children also belong on the hub. */
 function contents(tree: Tree, now: number, fresh: boolean, after: number) {
   const inside = new Map<string, NodeView[]>();
   for (const child of tree.byId.values()) {
     const parent = mapAncestor(tree, child.id);
-    if (!parent || parent === child) continue;
+    if (!parent || parent === child || stateOf(child, now) === "stopped") continue;
     if (!inside.has(parent.id)) inside.set(parent.id, []);
     inside.get(parent.id)!.push(child);
   }
@@ -71,7 +71,7 @@ function routes(sites: Site[], links: SourceLink[], fresh: boolean) {
 export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: boolean, width: number, page: number, after = 0) {
   const narrow = width < 560;
   const layout = narrow ? NARROW : WIDE;
-  const placed = place(layout, tree.top.map((node) => node.id));
+  const placed = place(layout, tree.top.filter((n) => stateOf(n, now) !== "stopped").map((node) => node.id));
   const units = dockOrder(tree, now);
   const cols = narrow ? 3 : width < 800 ? 6 : 8;
   const perPage = cols * (narrow ? 3 : 2);

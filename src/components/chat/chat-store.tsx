@@ -15,6 +15,7 @@ interface Chat {
   unread: boolean;
   /** He asked for an explanation. It waits here while another answer is on its way. */
   asked: Topic | null;
+  prepared?: string;
 }
 
 const Context = createContext<StoreApi<Chat> | null>(null);

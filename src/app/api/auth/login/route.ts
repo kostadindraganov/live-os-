@@ -5,6 +5,7 @@ import { db } from "@/server/db";
 import { env } from "@/server/env";
 import { LoginLimiter, clientKey } from "@/server/rate-limit";
 import { safeEqual } from "@/server/sessions";
+import { markVisit } from "@/server/visits";
 
 const Body = z.object({ password: z.string().min(1).max(512) });
 const MAX_BODY_BYTES = 4096;
@@ -38,5 +39,6 @@ export async function POST(request: Request) {
   const previous = jar.get(SESSION_COOKIE)?.value;
   if (previous) sessions().destroy(previous);
   jar.set(SESSION_COOKIE, sessions().create(), cookieOptions);
+  markVisit(db(), env().LIVEOS_DATA_MODE, Date.now(), true);
   return apiJson({ ok: true });
 }

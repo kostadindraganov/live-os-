@@ -26,11 +26,13 @@ test("initial JS and opt-in 3D each fit 180 kB gzip; no WebGL download on the de
   const initial = await Promise.all(scripts.splice(0));
   expect(initial.length).toBeGreaterThan(0);
   expect(initial.some((file) => file.includes("THREE.WebGLRenderer"))).toBe(false);
+  console.info(`Map initial JS: ${size(initial)} bytes gzip`);
   expect(size(initial)).toBeLessThanOrEqual(180_000);
   await enter(page);
   await expect(scene(page).locator("canvas")).toBeVisible();
   const deferred = await Promise.all(scripts);
   expect(deferred.some((file) => file.includes("THREE.WebGLRenderer"))).toBe(true);
+  console.info(`Map deferred 3D: ${size(deferred)} bytes gzip`);
   expect(size(deferred)).toBeLessThanOrEqual(180_000);
   await page.getByRole("button", { name: "Към 2D карта" }).click();
   await expect(scene(page)).toHaveCount(0);

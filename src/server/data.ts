@@ -1,6 +1,7 @@
 import "server-only";
 import type { ActivityView, ChannelId, ChannelView, FeedItem, LatestView, StatusView } from "@/lib/contract";
 import { dedupe } from "@/lib/dedupe";
+import { groupFailures } from "./causes";
 import { env } from "./env";
 import { FeedKeeper, SnapshotKeeper } from "./keepers";
 import { Poller } from "./poller";
@@ -38,7 +39,10 @@ const store = () => (shared.__liveosStore ??= createStore());
 export async function getStatus(): Promise<StatusView> {
   const { mode, snapshot, statusPoller } = store();
   await statusPoller.refresh();
-  return { mode, serverNow: new Date().toISOString(), source: statusPoller.health, ...snapshot.view() };
+  const now = Date.now();
+  const view = snapshot.view();
+  return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit,
+    nodes: statusPoller.health.state === "ok" ? groupFailures(view.nodes, now) : view.nodes };
 }
 
 /** What was done in Archestra, and which parts of it the collector is allowed to see. */
@@ -84,4 +88,11 @@ export async function getLatest(): Promise<LatestView> {
     source: feedPoller.health,
     latest: { alerts: newest("alerts"), reports: newest("reports"), learning: newest("learning") },
   };
+}
+
+/** Server only: the full collector window, before the channel presentation limit. */
+export async function getVisitFeed() {
+  const { feed, feedPoller } = store();
+  await feedPoller.refresh();
+  return { items: feed.items, work: feed.work, source: feedPoller.health };
 }

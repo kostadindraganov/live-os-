@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Audit } from "./scores";
 import { PILLARS, isPillar } from "./pillars";
 
 /**
@@ -25,10 +26,18 @@ const SourceNodeShape = z.object({
   label: Text(60),
   state: z.enum(["ok", "blocked", "stopped"]),
   observedAt: Time,
+  problemSince: Time.optional().catch(undefined),
+  stoppedSince: Time.optional().catch(undefined),
   active: z.boolean().default(false),
   issues: z.number().int().min(0).max(9999).default(0),
   about: Text(400).optional(),
   blockedReason: Text(400).optional(),
+  blockedBy: Id.optional(),
+  independentFault: z.literal(true).optional(),
+  role: Text(60).optional(),
+  modelName: Text(96).optional(),
+  toolNames: z.array(Text(96)).max(24).optional(),
+  catalogOnly: z.boolean().optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
@@ -57,6 +66,8 @@ export const SnapshotEnvelope = z.object({
   version: z.literal(1),
   generatedAt: Time,
   nodes: z.array(z.unknown()).max(3000),
+  audit: z.unknown().optional(),
+  removed: z.array(Id).max(3000).optional(),
   links: z.array(z.unknown()).max(6000).default([]),
   // Both came later than the rest. A bad list here must not cost us the map, so it only counts as not sent.
   sights: z.array(z.unknown()).max(20).optional().catch(undefined),
@@ -96,12 +107,15 @@ export type ChannelId = z.output<typeof ChannelId>;
 
 export const FeedItem = z.object({
   id: Id,
+  approvalNotice: z.literal(true).optional().catch(undefined),
   channel: ChannelId,
   level: z.enum(["info", "attention", "blocked"]).default("info"),
   title: Text(200),
   body: Text(4000).optional(),
   source: Text(60),
   nodeId: Id.optional(),
+  causeId: Id.optional().catch(undefined),
+  transition: z.enum(["problem", "recovered"]).optional().catch(undefined),
   occurredAt: Time,
 });
 export type FeedItem = z.output<typeof FeedItem>;
@@ -110,6 +124,7 @@ export const FeedEnvelope = z.object({
   version: z.literal(1),
   generatedAt: Time,
   items: z.array(z.unknown()).max(1000),
+  work: z.unknown().optional(),
 });
 
 export type DataMode = "live" | "mock";
@@ -124,6 +139,7 @@ export interface SourceHealth {
 }
 
 export interface NodeView extends Omit<SourceNode, "observedAt"> {
+  cause?: { root: string; via: string; until: number };
   /** null: nothing has ever reported this system. */
   observedAt: string | null;
 }
@@ -132,6 +148,8 @@ export interface StatusView {
   mode: DataMode;
   serverNow: string;
   source: SourceHealth;
+  /** undefined: not connected; null: unreadable. No guessed ratings. */
+  audit?: Audit | null;
   nodes: NodeView[];
   links: SourceLink[];
 }

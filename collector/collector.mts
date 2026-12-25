@@ -1,5 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
+import { readAudit } from "./audit.mts";
+import { readBoard, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import {
@@ -15,9 +17,11 @@ export const FAILS = 3;
 type Seen = Row & { observedAt: string };
 interface Memory {
   rows: Seen[];
+  removed?: string[];
   links: Link[];
   items: Item[];
   requests?: Reading["requests"];
+  work?: WorkSource;
   acts?: Act[];
   facts?: Reading["facts"];
   own?: boolean;
@@ -37,7 +41,7 @@ interface Source {
 const KEEP_FLAGGED = 60;
 
 const EMPTY: Memory = { rows: [], links: [], items: [], readAt: null, fails: 0, trouble: null, failingSince: null };
-const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify", proxmox: "Proxmox" };
+const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify", proxmox: "Proxmox", board: "Борд" };
 /** The names of the systems that come without a label, for the messages. */
 const SYSTEM: Record<string, string> = {
   ...LABEL, brain: "Brain", register: "Register", corpus: "База DuckDB / Corpus", omnigraph: "OmniGraph", baalda: "Baalda",
@@ -50,7 +54,7 @@ const WHY: Record<Trouble, string> = {
 };
 
 function sources(config: Config, show?: Show): Source[] {
-  const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell, proxmox: prox } = config.targets;
+  const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell, proxmox: prox, board } = config.targets;
   const make = (name: string, target: TargetName, system: string, read: () => Promise<Reading>): Source => ({ name, target, system, label: LABEL[target], read });
   return [
     archestra && make("archestra-agents", "archestra", "archestra", () => archestraAgents(archestra)),
@@ -64,6 +68,7 @@ function sources(config: Config, show?: Show): Source[] {
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
     archestra && make("pillars", "archestra", "archestra", () => pillars(archestra, config.gatewaySlug)),
     prox && make("proxmox", "proxmox", "proxmox", () => proxmox(prox)),
+    board && make("board", "board", "ops-scripts", async () => ({ rows: [], work: await readBoard(board) })),
     config.scripts && { name: "scripts", target: "local" as const, system: "ops-scripts", label: "скриптовете", read: timers(show) },
   ].filter((s) => s !== undefined && s !== false);
 }
@@ -114,6 +119,9 @@ export class Collector {
 
   async cycle(now = Date.now()): Promise<void> {
     const startedAt = new Date(now).toISOString();
+    // A failed quality report cannot turn a healthy system red. No audit data in state.json.
+    const target = this.config.audit;
+    const audit = target ? readAudit(target, target.view, target.datesView).catch(() => null) : undefined;
     await Promise.all(this.sources.map(async (source) => {
       const before = this.of(source);
       try {
@@ -127,16 +135,20 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
-    this.publish(startedAt);
+    this.publish(startedAt, await audit);
     this.save();
   }
 
   private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
     const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
+    const blocked = new Map(before.rows.filter((r) => r.state === "blocked").map((r) => [r.id, r.problemSince ?? r.observedAt]));
+    const stopped = new Map(before.rows.filter((r) => r.state === "stopped").map((r) => [r.id, r.stoppedSince ?? r.observedAt]));
     const rows = reading.rows
       .filter((r) => !((r.state === "blocked" || r.state === "stopped") && this.config.quiet.has(r.id)))
       .map((r) => ({
         ...r, observedAt,
+        problemSince: r.state === "blocked" ? blocked.get(r.id) ?? observedAt : undefined,
+        stoppedSince: r.state === "stopped" ? stopped.get(r.id) ?? observedAt : undefined,
         // Real use since the last look. On the first look there is nothing to compare with.
         active: usedBefore.has(r.id) && r.lastUsedAt !== undefined && r.lastUsedAt > (usedBefore.get(r.id) ?? ""),
       }));
@@ -145,18 +157,19 @@ export class Collector {
     const fresh = reading.acts ?? [];
     const listed = new Set(fresh.map((a) => a.id));
     const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
-    return { rows, links, items: reading.items ?? [], requests: reading.requests, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own };
+    return { rows, removed: reading.removed, links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own };
   }
 
   /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */
   private systems(now: string): Seen[] {
     const someoneAnswers = this.sources.some((s) => s.target !== "local" && this.of(s).fails === 0);
-    const names = new Set(this.sources.filter((s) => s.target !== "notify" && s.target !== "local").map((s) => s.system));
+    const names = new Set(this.sources.filter((s) => s.target !== "notify" && s.target !== "board" && s.target !== "local").map((s) => s.system));
     const rows = [...names].flatMap((id): Seen[] => {
-      const own = this.sources.filter((s) => s.system === id && s.target !== "notify" && !s.sight).map((s) => this.of(s));
+      const own = this.sources.filter((s) => s.system === id && s.target !== "notify" && s.target !== "board" && !s.sight).map((s) => this.of(s));
       if (own.some((m) => m.fails === 0)) return [{ id, state: "ok", observedAt: now, active: own.some((m) => m.rows.some((r) => r.active)) }];
       if (someoneAnswers && own.every((m) => m.trouble === "unreachable" && m.fails >= FAILS)) {
-        return [{ id, state: "blocked", observedAt: now, blockedReason: WHY.unreachable }];
+        const problemSince = own.flatMap((m) => m.failingSince ?? []).sort().at(-1) ?? now;
+        return [{ id, state: "blocked", observedAt: now, problemSince, blockedReason: WHY.unreachable }];
       }
       const readAt = own.map((m) => m.readAt).filter((v) => v !== null).sort().at(-1);
       return readAt ? [{ id, state: "ok", observedAt: readAt }] : [];
@@ -214,7 +227,7 @@ export class Collector {
     }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
   }
 
-  private publish(startedAt: string): void {
+  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
@@ -228,20 +241,29 @@ export class Collector {
       if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
     }
     const nodes = [...byId.values()].slice(0, 3000);
+    const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
+      .filter((id) => !byId.has(id)).slice(0, 3000);
     // The rest is what we last knew, kept for the map to age. It is no news.
     this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);
     // One happening, one message: the same change is not shown in both Скриптове and Диагностика.
     const seenChange = new Set<string>();
     const changes = this.changes.items.filter((i) => {
-      const key = `${i.title}|${i.occurredAt}`;
+      const key = `${i.nodeId}|${i.title}|${i.occurredAt}`;
       if (seenChange.has(key)) return false;
       seenChange.add(key);
       return true;
     });
     const own: (Item | Change)[] = [...this.notices(startedAt), ...changes];
+    // Absence/failure is not an empty task list. Prefer the board; the Notify fallback is explicitly partial.
+    const available = (name: TargetName) => {
+      const source = this.sources.find((s) => s.target === name);
+      const memory = source && this.of(source);
+      return memory && !memory.trouble ? memory.work : undefined;
+    };
+    const work = available("board") ?? available("notify");
     this.documents = {
-      status: JSON.stringify({ ...envelope, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined })), links: this.links(), sights: this.sights, events: this.acts(nodes) }),
-      feed: JSON.stringify({ ...envelope, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
+      status: JSON.stringify({ ...envelope, audit, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined })), links: this.links(), sights: this.sights, events: this.acts(nodes) }),
+      feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
 

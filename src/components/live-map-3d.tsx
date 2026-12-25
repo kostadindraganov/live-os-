@@ -18,7 +18,7 @@ type Mode = "flat" | "loading" | "ready" | "fallback";
 
 // A server-painted control is not clickable until React has installed the handlers.
 const noSubscription = () => () => {};
-export function LiveMap(props: MapProps) {
+export function LiveMap({ garage, ...props }: MapProps & { garage?: React.ReactNode }) {
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   // Server output and the first paint are always 2D. The profile menu says what comes next.
   const preferred = usePref("map");
@@ -66,7 +66,8 @@ export function LiveMap(props: MapProps) {
   const Icon = mounted ? Layers2 : Box;
   return (
     <>
-      <div className="over-map mb-2 flex items-center justify-end gap-4 sm:gap-6">
+      <div className="over-map mb-2 flex flex-wrap items-center justify-end gap-2 sm:gap-4">
+        {garage}
         <span role="status" className="font-medium text-soft">
           {mode === "fallback" ? "Картата остава в 2D за по-лек изглед." : loading ? "Зареждам 3D…" : null}
         </span>

@@ -34,10 +34,11 @@ export function leaveToLogin() {
  * Only the newest request may report: a slower, older one is cancelled and its
  * answer or error ignored. null means that this browser got no usable answer.
  */
-export function usePolling<T>(url: string, onResult: (data: T | null) => void, atOnce = false) {
+export function usePolling<T>(url: string | null, onResult: (data: T | null) => void, atOnce = false) {
   const every = usePref("poll") * 1000;
   const report = useEffectEvent(onResult);
   useEffect(() => {
+    if (!url) return;
     let last = Date.now();
     let newest: AbortController | null = null;
 

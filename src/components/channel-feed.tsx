@@ -1,10 +1,11 @@
 "use client";
 
-import { Info, OctagonX, TriangleAlert } from "lucide-react";
+import { LEVEL } from "./channel-level";
 import Link from "next/link";
 import { useState } from "react";
 import type { ChannelId, ChannelView } from "@/lib/contract";
 import { sourceProblem } from "@/lib/state";
+import { Inbox, useApprovalNotices } from "./inbox";
 import { Diagnosis } from "./diagnosis";
 import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
@@ -18,11 +19,6 @@ const COPY: Record<ChannelId, { title: string; about: string; empty: string }> =
   diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма промени, откакто събирачът гледа." },
   learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
-export const LEVEL = {
-  blocked: { Icon: OctagonX, tone: "text-blocked", label: "Проблем" },
-  attention: { Icon: TriangleAlert, tone: "text-ink", label: "Внимание" },
-  info: { Icon: Info, tone: "text-soft", label: "Съобщение" },
-};
 const clock = new Intl.DateTimeFormat("bg-BG", {
   day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia",
 });
@@ -32,7 +28,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const [failed, setFailed] = useState(false);
   const now = useLive((s) => s.now);
   const { byId } = useTree();
-  const { channel, items, source } = view;
+  const { channel, source } = view;
+  const { known, waiting } = useApprovalNotices();
+  const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : view.items;
   const copy = COPY[channel];
   /** Two channels show the state of things first, and the messages under it. */
   const board = channel === "scripts" || channel === "diagnostics";
@@ -53,6 +51,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       {view.mode === "mock" && <SampleNotice className="mb-6 rounded-lg" />}
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
+      {channel === "alerts" && <Inbox inline />}
       {channel === "scripts" && <ScriptInventory />}
       {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
       {board && <h2 className="mt-12 text-2xl font-bold">Какво се промени</h2>}
@@ -65,7 +64,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       {source.state === "not_configured" ? (
         <p className="mt-8 text-xl">Каналът още не е свързан. Съобщенията ще се появят тук сами.</p>
       ) : items.length === 0 ? (
-        complete && <p className="mt-8 text-xl">{copy.empty}</p>
+        complete && !(channel === "alerts" && waiting) && <p className="mt-8 text-xl">{copy.empty}</p>
       ) : (
         <ol className="mt-6 divide-y divide-edge border-y border-edge">
           {items.map((item) => {

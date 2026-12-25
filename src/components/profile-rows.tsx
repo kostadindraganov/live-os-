@@ -1,5 +1,6 @@
 "use client";
 
+import { BOTS, LABELS } from "@/lib/scores";
 import { LogOut, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { StatusView } from "@/lib/contract";
@@ -94,10 +95,20 @@ function Refresh() {
 }
 
 export function ProfileRows() {
+  const bots = usePref("bots");
   return (
     <>
       <Choice name="map" title="Картата се отваря в" labels={["2D", "3D"]} />
       <Choice name="poll" title="Обновява се на всеки" labels={["30 сек", "1 мин"]} />
+      <fieldset className="px-4 py-3">
+        <legend className="float-left w-full text-lg font-semibold">Ботове в скор таблото</legend>
+        <div className="clear-both grid grid-cols-2 gap-x-2">{BOTS.map((id, i) => (
+          <label key={id} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-lg font-semibold hover:bg-ground">
+            <input type="checkbox" className="size-4 shrink-0 accent-ink" checked={!!(bots & (1 << i))} onChange={() => setPref("bots", bots ^ (1 << i))} />
+            {id === "jarvis" ? "Muse / Jarvis" : LABELS[id]}
+          </label>
+        ))}</div>
+      </fieldset>
       <Refresh />
       <Logout />
     </>
