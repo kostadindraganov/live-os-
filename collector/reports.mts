@@ -49,9 +49,16 @@ const someRows = (batch: Batch) => batch.rows.length ? batch : invalid();
 /** NocoDB v3: /api/v3/data/{baseId}/{tableId}/records. */
 const isV3 = (url: string) => /\/api\/v3\/data\/[^/]+\/[^/]+\/records$/.test(new URL(url).pathname);
 
+const sameTable = (next: unknown, ours: URL) => {
+  if (typeof next !== "string" || !URL.canParse(next)) return false;
+  const { origin, pathname, username, password } = new URL(next);
+  return origin === ours.origin && pathname === ours.pathname && !username && !password;
+};
+
 /**
- * v3 answers `{ records: [{ id, fields }], next }`. `next` is left out on the last page and there is no total.
- * It is only a sign that there is more: the page is asked for by its number, so our key never goes to an address from an answer.
+ * v3 answers `{ records: [{ id, fields }], next }` and gives no total, so only an explicit `next: null` proves the end.
+ * A missing `next` proves nothing. An address must be of this very table, and even then it only says that there is more:
+ * the page is asked for by its number at our own address, so the key never goes to an address from an answer.
  * A thousand rows a page, the usual ceiling, so that a week is one consistent answer. A smaller ceiling just makes more pages.
  */
 async function readV3(target: ReportsTarget, fields: Record<string, string>, now: number, signal: AbortSignal): Promise<Batch> {
@@ -65,7 +72,8 @@ async function readV3(target: ReportsTarget, fields: Record<string, string>, now
   for (let page = 1; page <= 20; page++) {
     url.searchParams.set("page", String(page));
     const doc = await getJson(url.href, { "xc-token": target.key }, signal);
-    if (!object(doc) || !Array.isArray(doc.records) || !(doc.next == null || (typeof doc.next === "string" && doc.next !== ""))) return invalid();
+    if (!object(doc) || !Array.isArray(doc.records) || (doc.next !== null && !sameTable(doc.next, url))) return invalid();
+    if (rows.length + doc.records.length > MAX_ROWS) return invalid();
     for (const record of doc.records) {
       // The same row twice: the rows moved between two pages, so another one may be missing.
       if (!object(record) || (typeof record.id !== "string" && typeof record.id !== "number") || ids.has(String(record.id)) ||
@@ -74,8 +82,7 @@ async function readV3(target: ReportsTarget, fields: Record<string, string>, now
       const values = record.fields ?? {};
       rows.push(Object.fromEntries(Object.entries(fields).map(([key, col]) => [key, (values as Dict)[col]])));
     }
-    if (rows.length > MAX_ROWS) return invalid();
-    if (doc.next == null) return someRows({ asOf: now, complete: true, rows });
+    if (doc.next === null) return someRows({ asOf: now, complete: true, rows });
     if (!doc.records.length) return invalid();
   }
   return invalid();

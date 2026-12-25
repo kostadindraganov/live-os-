@@ -10,7 +10,7 @@ Deployed on ops-scripts 2026-12-25.
 |---|---|---|
 | Archestra | `/api/agents`, `/api/internal_mcp_catalog`, `/api/mcp_server` | Service account with `agent:read`, `mcpGateway:read`, `mcpServerInstallation:read` |
 | Archestra: skills | `/api/skills`, without their text | the same account, `skill:read` |
-| Archestra: who did what | `/api/mcp-tool-calls`, `/api/openappa/guardrail-events`, `/api/user/permissions` | `log:read` + `log:admin`, `guardrailsLog:read` + `guardrailsLog:admin` |
+| Archestra: who did what | `/api/mcp-tool-calls`, `/api/openappa/guardrail-events`, `/api/user/permissions`, `/api/user/permission-sources`, `/api/roles/<id>` | `log:read` + `log:admin`, `guardrailsLog:read` + `guardrailsLog:admin`, and `ac:read` for the last one |
 | Archestra: limits and cost | `/api/limits`, `/api/statistics/overview`, `/api/statistics/agent-usage` | `llmLimit:read`, `usage:read`, and `member:read` for the numbers of each agent |
 | 9Router | `/v1/models` | API key. 9Router has no read-only kind, so make a separate one: whoever holds it can also call models. |
 | Coolify | `/api/v1/resources` | API token with `read` only |
@@ -37,9 +37,28 @@ reason to change credentials. After a successful log read, the collector checks 
 
 | Evidence for this resource | `state` | `scope` |
 |---|---|---|
-| Explicit `admin` | `ok` | `admin` (organization) |
+| `read` and `admin` | `ok` | `admin` (organization) |
 | `read` without `admin` | `own` | `own` (only this account) |
-| User lookup fails, e.g. a service account gets 404, or the grant is missing or malformed | `ok` | `unknown` |
+| No lookup below gives a grant we can read | `ok` | `unknown` |
+
+The grants come from `/api/user/permissions`. When that answers 404, as for a service account, from `/api/user/permission-sources`. What these two say
+about our key always wins. Only when they say nothing and `ARCHESTRA_COLLECTOR_ROLE` is set, they come from `GET /api/roles/<id>`, field `permission`.
+
+- `ARCHESTRA_COLLECTOR_ROLE` is the **id** of the role. Archestra looks custom roles up by id only: a name gives 404, so the scope stays `unknown`.
+  Find it with `GET /api/roles?kind=custom&limit=100`: the `id` of the row whose `name` is `live-os-collector`.
+- The fixed name of the role must match too: `ARCHESTRA_COLLECTOR_ROLE_NAME`, `live-os-collector` when empty. Archestra stores it in the field `role`
+  as `live_os_collector`; both spellings are accepted. Give the name the role was **created** with: a later rename does not change that field.
+- `ac:read` lets the key read roles and what they allow. It cannot change a role or give one, and it opens no log. It is needed
+  because Archestra refuses `/api/roles` without it. A role without `ac:read` cannot be the role that has just read it, and is ignored.
+- **Without `ARCHESTRA_COLLECTOR_ACCOUNT` the tie between the key and the role is a declaration of the operator, not a proof.** The id, the name and
+  `ac:read` catch a wrong copy. They cannot show that this key has this role. Change the settings when the key gets another role.
+- **With it the key identifies itself.** Set the id of its service account and give that account `read` on itself. `GET /api/service-accounts/<id>`
+  then shows the role of the account and the first 16 characters of its keys. They must match ours and the role above. If they do not, or the answer is
+  refused, the scope is `unknown`: it does not fall back to the declaration. A list of API keys (`/api/api-keys`) has no role in it, so it does not help.
+- A 403, a 404 or another shape is `unknown`. Shape taken from upstream
+  [route](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/organization-role.ts),
+  [type](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/types/role.ts) and
+  [lookup](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/models/organization-role.ts).
 
 A successful read is not proof of coverage. The site shows the events even with unknown scope and does not declare the log clear.
 `log:admin` and `guardrailsLog:admin` allow broader access to log content. Do not add them just to remove a warning.
@@ -165,5 +184,7 @@ Everything else has no marks, and the panel says so. The time of a deploy comes 
    and the content of `read-key` in both `ARCHESTRA_READ_KEY` and `NOTIFY_READ_KEY`.
 
 `GET /health` needs no key. It answers 503 when the loop has not finished for 3 minutes.
+
+Answer checks (board #199) are off until the probe proxy is installed: [`docs/RESPONSE-CHECK.md`](../docs/RESPONSE-CHECK.md).
 
 Undo: empty the two addresses in Coolify, then `systemctl disable --now live-os-collector`.
