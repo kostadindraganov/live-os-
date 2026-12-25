@@ -1,8 +1,8 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
-import { readAudit } from "./audit.mts";
+import { readAudit, readAuditGateway } from "./audit.mts";
 import { Certificates, readFacts } from "./facts.mts";
-import { readBoard, type WorkSource } from "./work.mts";
+import { readBoard, readBoardGateway, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import {
@@ -69,7 +69,8 @@ function sources(config: Config, show?: Show): Source[] {
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
     archestra && make("pillars", "archestra", "archestra", () => pillars(archestra, config.gatewaySlug)),
     prox && make("proxmox", "proxmox", "proxmox", () => proxmox(prox)),
-    board && make("board", "board", "ops-scripts", async () => ({ rows: [], work: await readBoard(board) })),
+    board ? make("board", "board", "ops-scripts", async () => ({ rows: [], work: await readBoard(board) }))
+      : archestra && { ...make("board", "archestra", "ops-scripts", async () => ({ rows: [], work: await readBoardGateway(archestra, config.gatewaySlug) })), label: "Борд" },
     config.scripts && { name: "scripts", target: "local" as const, system: "ops-scripts", label: "скриптовете", read: timers(show) },
   ].filter((s) => s !== undefined && s !== false);
 }
@@ -139,7 +140,7 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
-    this.publish(startedAt, await audit, await supplies);
+    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies);
     this.save();
   }
 
@@ -147,6 +148,21 @@ export class Collector {
   private async supplies(now: number) {
     const [{ state, rows }, certificates] = await Promise.all([readFacts(this.config.factsDir, "supplies"), this.certificates.read(now)]);
     return { file: state, rows: [...certificates, ...rows] };
+  }
+
+  /** Scores from the Register table through the gateway, when no audit endpoint is set. */
+  private async gatewayAudit() {
+    const archestra = this.config.targets.archestra;
+    if (!archestra) return undefined;
+    const alias: Record<string, string> = { ops: "ops watcher", blog: "blog agent", vault: "vault agent", audit: "audit agent", evaluation: "eval & book worker" };
+    const bySection = new Map<string, string>();
+    for (const row of this.memory.get("archestra-agents")?.rows ?? []) {
+      if (row.kind !== "agent" || !row.label) continue;
+      const slug = row.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      bySection.set(slug, row.id);
+      for (const [section, label] of Object.entries(alias)) if (row.label.toLowerCase() === label) bySection.set(section, row.id);
+    }
+    return readAuditGateway(archestra, this.config.gatewaySlug, bySection).catch(() => null);
   }
 
   private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
@@ -265,8 +281,8 @@ export class Collector {
     });
     const own: (Item | Change)[] = [...this.notices(startedAt), ...changes];
     // Absence/failure is not an empty task list. Prefer the board; the Notify fallback is explicitly partial.
-    const available = (name: TargetName) => {
-      const source = this.sources.find((s) => s.target === name);
+    const available = (name: string) => {
+      const source = this.sources.find((s) => s.name === name);
       const memory = source && this.of(source);
       return memory && !memory.trouble ? memory.work : undefined;
     };

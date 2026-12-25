@@ -1,5 +1,6 @@
 import type { Target } from "./config.mts";
 import { getJson, ReadError } from "./http.mts";
+import { callEach } from "./readers.mts";
 
 const obj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const bad = (): never => { throw new ReadError("unreadable", "not a single published audit"); };
@@ -79,4 +80,37 @@ export async function readAudit(target: Target, view?: string, datesView?: strin
   const previousAudits = datesView ? await previousDates(target, datesView, doc.auditedAt).catch(() => [])
     : Array.isArray(doc.previousAudits) ? doc.previousAudits.filter((d): d is string => typeof d === "string" && d.length <= 40).slice(0, 8) : [];
   return { version: 1, source: "audit-agent", table: "evolution_scores", auditedAt: doc.auditedAt, previousAudits, entries: doc.entries.map(project) };
+}
+
+/** The real Register table, read through the collector gateway: date + section + score.
+ * Only the newest date is one audit; older dates are previous audits, never merged in. */
+const CORE: Record<string, string> = { system: "system", brain: "brain", jarvis: "jarvis", agents_avg: "agents" };
+export async function readAuditGateway(archestra: Target, gatewaySlug: string, nodeBySection: Map<string, string>) {
+  const gateway: Target = { url: `${archestra.url}/v1/mcp/${gatewaySlug}`, key: archestra.key };
+  const [answer] = await callEach(gateway, [{
+    name: "nocodb__queryrecords",
+    args: { baseId: "prkteyt5h6vgs7w", tableId: "mgq240nx9xk8o56", fields: ["date", "section", "score"] },
+  }]);
+  if (answer instanceof Error || !obj(answer) || !Array.isArray(answer.records)) return bad();
+  const rows = answer.records.flatMap((r) => {
+    const f = obj(r) && obj(r.fields) ? r.fields : null;
+    const date = f && typeof f.date === "string" ? f.date.slice(0, 10) : "";
+    const section = f && typeof f.section === "string" ? f.section : "";
+    const score = f ? numeric(f.score) : null;
+    return /^\d{4}-\d{2}-\d{2}$/.test(date) && section && score !== null ? [{ date, section, score }] : [];
+  });
+  if (!rows.length) return bad();
+  const dates = [...new Set(rows.map((r) => r.date))].sort().reverse();
+  const latest = dates[0]!;
+  const entries = rows.filter((r) => r.date === latest).map((r) => ({
+    subject: CORE[r.section] ?? "agent",
+    nodeId: CORE[r.section] ? undefined : nodeBySection.get(r.section) ?? `archestra/agent/${r.section}`,
+    score: r.score, scriptScore: undefined, ceiling: undefined, basis: undefined, factors: undefined,
+  }));
+  return {
+    version: 1, source: "audit-agent", table: "evolution_scores",
+    auditedAt: `${latest}T12:00:00.000Z`,
+    previousAudits: dates.slice(1, 3).map((d) => `${d}T12:00:00.000Z`),
+    entries,
+  };
 }
