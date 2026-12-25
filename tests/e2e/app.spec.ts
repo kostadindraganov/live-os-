@@ -119,6 +119,7 @@ test("the list opens with a tap and leads to the map", async ({ page }) => {
 test("losing the connection is said out loud, and an ended session goes to login", async ({ page }) => {
   await page.clock.install();
   await login(page);
+  await page.waitForLoadState("networkidle"); // the clock stands still, so its timers must be there before it is moved
   await page.route("**/api/status", (route) => route.abort());
   await page.clock.runFor(35_000);
   await expect(page.getByRole("banner")).toContainText("Няма връзка с Live OS");

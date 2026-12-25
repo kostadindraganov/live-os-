@@ -62,7 +62,7 @@ export function Overview({ latest }: { latest: LatestView }) {
   // Esc closes the open panel, wherever the keyboard is.
   const close = useEffectEvent(() => { if (selectedId !== null) select(null); });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); }; // a card above the panel closes first
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);

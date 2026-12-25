@@ -32,8 +32,9 @@ export class Poller {
     return { state: this.state, generatedAt: this.sink.generatedAt, rejected: this.sink.rejected };
   }
 
-  async refresh(): Promise<void> {
-    if (!this.load || Date.now() - this.checkedAt < CACHE_MS) return;
+  /** `maxAge` 0 asks again now, for a moment when a 20 second old answer is not good enough. */
+  async refresh(maxAge = CACHE_MS): Promise<void> {
+    if (!this.load || Date.now() - this.checkedAt < maxAge) return;
     this.inFlight ??= this.run(this.load).finally(() => (this.inFlight = null));
     await this.inFlight;
   }

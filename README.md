@@ -2,8 +2,8 @@
 
 Частно табло за фабриката на Костадин. Показва всички системи на една карта, казва кое е спряно и колко стари са данните.
 
-Версия v1.1: само за четене. Канали: Аларми, Доклади, Учене, Скриптове и Диагностика.
-Няма одобрения, 3D и чат. Те идват в следващите фази.
+Чете системите и нищо не променя в тях. Единственото, което записва, е отговорът на Костадин на заявка за инструмент.
+Канали: Аларми, Доклади, Учене, Скриптове и Диагностика. Картата е 2D, а 3D се включва с бутон.
 
 ## Run it
 
@@ -32,7 +32,7 @@ ops-scripts ──JSON, read-only key──> Live OS server ──checked fields
 | `src/server/` | Login, sessions, sources, and the keepers that hold the last good state. Never reaches the browser. |
 | `src/components/building.tsx` | The isometric buildings, one silhouette per system. |
 
-The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
+Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Rules worth knowing before you change something
 
@@ -43,5 +43,6 @@ The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deploy
 - **Red means a problem that needs him. What is only stopped is a grey count. Cobalt means working now.** Links and buttons are ink. Small errors are a grey count. Form errors are not red either.
 - **A script that found a problem is not a broken script.** Exit code 10 is a grey note. Any other failure is red.
 - **Movement means traffic.** A path pulses once per new snapshot that reports activity. Asking again for the same one does not count. Nothing moves on its own.
+- **An approval is one answer to one request.** It is written once, for one task, and signed. There is no "approve all".
 - **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.
 - **No secrets in this repository.** Settings live in the server environment only.

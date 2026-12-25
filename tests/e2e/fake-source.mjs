@@ -18,6 +18,7 @@ createServer(async (req, res) => {
   }
   if (req.headers.authorization !== "Bearer e2e-read-key") return send(401, {});
   if (mode === "down") return send(500, { secret: "LEAK-CANARY" });
+  if (url.pathname === "/approvals" && !documents["/approvals"]) return send(200, { version: 1, generatedAt: new Date().toISOString(), requests: [] });
   if (documents[url.pathname]) return send(200, documents[url.pathname]);
   const now = new Date().toISOString();
   const envelope = { version: 1, generatedAt: now };

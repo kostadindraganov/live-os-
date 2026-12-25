@@ -17,7 +17,13 @@ Environment=COLLECTOR_READ_KEY_FILE=%d/read-key ARCHESTRA_KEY_FILE=%d/archestra-
 Environment=COOLIFY_KEY_FILE=%d/coolify-key NOTIFY_KEY_FILE=%d/notify-key PROXMOX_KEY_FILE=%d/proxmox-key
 # Proxmox nodes use their own CA; the public CA file sits next to the keys.
 Environment=NODE_EXTRA_CA_CERTS=/etc/live-os-proxmox-ca.pem
-DynamicUser=yes
+# Not DynamicUser: in an LXC container it cuts systemctl off from systemd ("Transport endpoint is not connected"),
+# and the scripts are then not read. The user comes from live-os-collector.sysusers.conf.
+User=live-os-collector
+Group=live-os-collector
+# DynamicUser used to switch these two on by itself.
+RemoveIPC=yes
+RestrictSUIDSGID=yes
 StateDirectory=live-os-collector
 Restart=always
 RestartSec=10

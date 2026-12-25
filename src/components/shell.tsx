@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ageText, sourceProblem } from "@/lib/state";
+import { ApprovalsBell } from "./approvals";
 import { BuildingDefs } from "./building";
 import { useLive, useLiveStore } from "./live-store";
 import { SampleNotice } from "./sample-notice";
@@ -109,7 +110,7 @@ function Logout() {
   return (
     <button type="button" onClick={logout} disabled={state === "busy"} className="-mr-2 flex min-h-12 items-center gap-2 rounded-lg px-2 font-semibold hover:bg-white">
       <LogOut aria-hidden="true" className="size-5" />
-      <span aria-live="polite">{state === "failed" ? "Не стана. Опитай пак" : "Изход"}</span>
+      <span aria-live="polite" className={state === "failed" ? "" : "lg:max-xl:sr-only"}>{state === "failed" ? "Не стана. Опитай пак" : "Изход"}</span>
     </button>
   );
 }
@@ -144,11 +145,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <More path={path} />
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-6 text-soft"><span className="hidden xl:block"><Freshness /></span><Logout /></div>
+        <div className="ml-auto flex items-center gap-2 text-soft sm:gap-4"><span className="hidden min-[88rem]:block"><Freshness /></span><ApprovalsBell /><Logout /></div>
         </div>
       </header>
       <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-32 outline-none sm:px-6 lg:pb-16">
-        <p className="mb-4 text-soft xl:hidden"><Freshness /></p>
+        <p className="mb-4 text-soft min-[88rem]:hidden"><Freshness /></p>
         {children}
       </main>
     </>
