@@ -38,7 +38,7 @@ export function BeforeProblem({ node, onSelect }: { node: NodeView; onSelect: (i
             <li key={`${t.nodeId}${t.what}${t.at}`} data-turn={t.what} className="flex items-start gap-4 py-3">
               <Tile Icon={Icon} color={color} />
               <div className="min-w-0">
-                <p className="text-lg font-semibold break-words">{TURN_LABEL[t.what]}{where && where.id !== node.id && <> на <button type="button" onClick={() => onSelect(where.id)} className="underline underline-offset-4">{where.label}</button></>}</p>
+                <p className="text-lg font-semibold break-words">{TURN_LABEL[t.what]}{where && where.id !== node.id && <> на <button type="button" onClick={() => onSelect(where.id)} className="-my-3 inline-flex min-h-12 min-w-12 items-center underline underline-offset-4">{where.label}</button></>}</p>
                 <p className="text-soft"><Num>{`${clock.format(Date.parse(t.at))}, ${lead(t, node.problemSince!)}`}</Num></p>
               </div>
             </li>
