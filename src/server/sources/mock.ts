@@ -92,7 +92,6 @@ export function mockSnapshot(now = Date.now()) {
     { from: "openmausbot", to: "archestra", active: false },
     { from: "ops-scripts", to: "archestra", active: true },
     { from: "archestra", to: "brain", active: true },
-    { from: "archestra", to: "ninerouter", active: true },
     { from: "archestra", to: "register", active: false },
     { from: "archestra", to: "corpus", active: false },
     { from: "archestra", to: "omnigraph", active: false },

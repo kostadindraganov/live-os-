@@ -49,6 +49,25 @@ To see the field names again, without any values: `node collector/main.mts --pro
 An `approval_request` can also carry the details for the approval card, see [`docs/APPROVALS.md`](../docs/APPROVALS.md).
 They are served at `/approvals`. One without details stays a plain message, and Live OS says that it cannot read it.
 
+## What moves a line
+
+A line is active for one snapshot, about a minute, and its stream plays once, for 3.2 seconds. It is active when, since the look before:
+
+| Signal | Line | Right |
+|---|---|---|
+| `lastUsedAt` of an MCP server grew | to that server, and to the system it leads to | none more |
+| `lastUsedAt` of a client's gateway grew | to that client | none more |
+| A new `tools/call` in the log of Archestra | the same as above, exact | `log:read` + `log:admin` |
+| Such a call ended in an error | the same, in red | the same |
+
+- **Our own reading is not traffic.** This program calls Hindsight, NocoDB, DuckDB, OmniGraph, Baalda and Nod through Archestra every minute, and that
+  too moves their `lastUsedAt`. A use of these servers within 10 seconds of our calls is left out, and so are the gateway of this program and
+  its calls in the log. A real use at that very moment is missed until the log can be read. Missed, never invented.
+- Archestra writes `lastUsedAt` at most every 30 seconds, so several calls are one stream.
+- An approval has no signal of its own: a request that only waits moves no data. The call to Notify that carries it counts if it goes through Archestra.
+- 9Router has no line: Archestra does not reach it through MCP.
+- Agents have no line. They work inside Archestra.
+
 ## Scripts
 
 `timers.mts` lists the timers in `/etc/systemd/system`, so a new one appears by itself. Timers of the Linux packages are left out.

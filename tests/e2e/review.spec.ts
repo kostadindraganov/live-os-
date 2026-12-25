@@ -37,7 +37,7 @@ test("one traffic pulse per snapshot, not per poll or visit", async ({ page }) =
     const w = window as unknown as { pulses: Set<number> };
     w.pulses = new Set();
     // Several paths pulse together, so starts within one second are one pulse.
-    document.addEventListener("animationstart", (e) => { if (e.animationName === "pulse") w.pulses.add(Math.round(performance.now() / 1000)); });
+    document.addEventListener("animationstart", (e) => { if (e.animationName === "flow") w.pulses.add(Math.round(performance.now() / 1000)); });
   });
   const pulses = () => page.evaluate(() => {
     const times = [...(window as unknown as { pulses: Set<number> }).pulses].sort((a, b) => a - b);
@@ -45,7 +45,7 @@ test("one traffic pulse per snapshot, not per poll or visit", async ({ page }) =
   });
   await login(page);
   await expect.poll(pulses).toBe(1);
-  await expect(page.locator(".path-pulse")).toHaveCount(0); // finished
+  await expect(page.locator(".flow-layer")).toHaveCount(0); // finished
 
   const body = (await (await page.request.get("/api/status")).json()) as StatusView;
   let generatedAt = body.source.generatedAt!;

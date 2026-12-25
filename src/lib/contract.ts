@@ -26,6 +26,8 @@ const SourceNodeShape = z.object({
   state: z.enum(["ok", "blocked", "stopped"]),
   observedAt: Time,
   active: z.boolean().default(false),
+  /** With `active`: at least one of those uses ended in an error. */
+  failed: z.boolean().optional(),
   issues: z.number().int().min(0).max(9999).default(0),
   about: Text(400).optional(),
   blockedReason: Text(400).optional(),
@@ -49,6 +51,7 @@ export const SourceLink = z.object({
   from: Id,
   to: Id,
   active: z.boolean().default(false),
+  failed: z.boolean().optional(),
 });
 export type SourceLink = z.output<typeof SourceLink>;
 

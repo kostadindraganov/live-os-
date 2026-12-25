@@ -128,7 +128,7 @@ test("a fresh traffic report makes exactly one pass; no replay on poll, resize o
   await page.setViewportSize({ width: 375, height: 812 });
   await expect(layer).toHaveAttribute("data-starts", "1");
   await page.getByRole("button", { name: "Към 2D карта" }).click();
-  await expect(page.locator(".path-pulse")).toHaveCount(0);
+  await expect(page.locator(".flow-layer")).toHaveCount(0);
 });
 
 test("a low-memory device stays on the usable flat map without fetching the 3D chunk", async ({ page }) => {

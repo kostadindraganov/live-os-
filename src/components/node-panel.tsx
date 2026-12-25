@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  ArrowLeft, ChevronDown, ChevronRight, Clock, Hash, History, Layers, type LucideIcon, OctagonX, Timer, TriangleAlert, Users, WandSparkles, Wrench, X,
+  ArrowLeft, ChevronDown, ChevronRight, Clock, History, Boxes, type LucideIcon, OctagonX, SquareTerminal, Timer, TriangleAlert, Users, WandSparkles, Wrench, X,
 } from "lucide-react";
 import Link from "next/link";
 import { type CSSProperties, useEffect, useRef } from "react";
@@ -127,11 +127,11 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
     ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
     [node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt && ageText(node.lastUsedAt, now), History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
-    ["Код от последното пускане", node.exitCode?.toString(), Hash],
+    ["Код от последното пускане", node.exitCode?.toString(), SquareTerminal],
     ["Инструменти", node.toolsCount?.toString(), Wrench],
     ["Обхват", scopeText(node.scope), Users],
     ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined, TriangleAlert],
-    ["Части вътре", inside.length > 0 ? String(inside.length) : undefined, Layers],
+    ["Части вътре", inside.length > 0 ? String(inside.length) : undefined, Boxes],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
     ["Спрени вътре", stoppedInside > 0 ? String(stoppedInside) : undefined],
     ...(node.stats ?? []).map((stat): [string, string] => [stat.label, stat.value]),
