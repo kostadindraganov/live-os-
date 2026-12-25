@@ -22,7 +22,7 @@ from pathlib import Path
 
 BASE = "prkteyt5h6vgs7w"
 TABLES = {"agent_reports": "msqw28dyvq3fyha", "rule_evals": "m3pmd0e4398su5j",
-          "agent_daily_briefs": "mm4rkx81e9f0if8"}
+          "agent_daily_briefs": "mm4rkx81e9f0if8", "feedback_stats": "mhnbct5r4au4jg7"}
 CLIENT = Path("/opt/ops-scripts/bin/mcp_client.py")
 WEIGHTS = [("rules", "Правила", 25), ("correctness", "Точност на работата", 20),
            ("freshness", "Свежи данни и доклади", 15), ("communication", "Комуникация", 15),
@@ -83,13 +83,26 @@ def compute(reg, local, now):
     since = now - timedelta(days=7)
     dims = {}
 
-    # rules: scenario evals only count while they actually run.
+    # rules: probe outcomes count only while probes actually run (a probe
+    # scheduled within the next days proves the cycle is alive; the daily
+    # cap means overdue rules clear gradually, so overdue is evidence,
+    # not a second penalty). Coverage matters: unprobed rules are not
+    # silently assumed good.
     rules = reg.get("rule_evals") or []
-    due = [parse_ts(r.get("next_due")) for r in rules]
-    fresh_rules = rules and due and max(d for d in due if d) >= now - timedelta(days=2)
-    if fresh_rules:
-        fails = sum(int(r.get("fail_count") or 0) for r in rules)
-        dims["rules"] = (clamp(10 - fails), f"{len(rules)} правила, {fails} провала")
+    due = [d for d in (parse_ts(r.get("next_due")) for r in rules) if d]
+    passes = sum(int(r.get("pass_streak") or 0) for r in rules)
+    fails = sum(int(r.get("fail_count") or 0) for r in rules)
+    checked = sum(1 for r in rules
+                  if int(r.get("stage") or 0) > 0 or int(r.get("pass_streak") or 0)
+                  or int(r.get("fail_count") or 0))
+    overdue = sum(1 for d in due if d < now - timedelta(days=1))
+    alive = bool(due) and max(due) >= now - timedelta(days=2)
+    if rules and checked and passes + fails and alive:
+        outcome = passes / (passes + fails)
+        coverage = checked / len(rules)
+        dims["rules"] = (clamp(10 * (0.7 * outcome + 0.3 * coverage)),
+                         f"{checked}/{len(rules)} правила проверени, {passes} pass / {fails} fail, "
+                         f"{overdue} просрочени се чистят по 2 на ден")
     else:
         dims["rules"] = (None, "правилата не се мерят редовно (UNKNOWN)")
 
@@ -119,8 +132,20 @@ def compute(reg, local, now):
     else:
         dims["freshness"] = (None, "няма свежи дневни доклади (UNKNOWN)")
 
-    # communication: no transcript/metric source exists today.
-    dims["communication"] = (None, "комуникацията още не се мери (UNKNOWN)")
+    # communication: Kostadin's own grades in feedback_stats, last 14 days.
+    # useful/understand = positive, noise = half, wrong/not_understand = 0.
+    grades = [r for r in reg.get("feedback_stats") or []
+              if (parse_ts(r.get("event_date")) or now - timedelta(days=99))
+              >= now - timedelta(days=14)]
+    pos = sum(1 for r in grades if r.get("button") in ("useful", "understand"))
+    noise = sum(1 for r in grades if r.get("button") == "noise")
+    neg = sum(1 for r in grades if r.get("button") in ("wrong", "not_understand"))
+    if pos + noise + neg >= 3:
+        dims["communication"] = (
+            clamp(10 * (pos + 0.5 * noise) / (pos + noise + neg)),
+            f"оценки за 14 дни: {pos} положителни / {noise} шум / {neg} грешни")
+    else:
+        dims["communication"] = (None, "няма достатъчно оценки (UNKNOWN)")
 
     sights = local.get("sights") or []
     if sights:
@@ -197,7 +222,12 @@ def local_data(root):
 
 def self_test():
     now = datetime(2026, 12, 26, tzinfo=timezone.utc)
-    reg = {"rule_evals": [{"next_due": "2026-12-20", "fail_count": 0}],
+    reg = {"rule_evals": [{"next_due": "2026-12-27", "stage": 1, "pass_streak": 3, "fail_count": 1},
+                          {"next_due": "2026-12-18", "stage": 0, "pass_streak": 0, "fail_count": 0}],
+           "feedback_stats": [{"event_date": "2026-12-25", "button": "useful"},
+                              {"event_date": "2026-12-24", "button": "useful"},
+                              {"event_date": "2026-12-24", "button": "noise"},
+                              {"event_date": "2026-12-23", "button": "wrong"}],
            "agent_reports": [{"agent": f"a{i % 25}", "status": "done" if i < 80 else "failed",
                               "finished_at": "2026-12-25T00:00:00Z"} for i in range(100)],
            "agent_daily_briefs": [{"agent": f"a{i}", "brief_date": "2026-12-25"} for i in range(20)]}
@@ -207,11 +237,15 @@ def self_test():
              "audit_history": [{"by_severity": {"RED": 0}}],
              "sights": [{"state": "ok"}] * 4 + [{"state": "denied"}]}
     r = compute(reg, local, now)
-    assert r["unknown"] == ["rules", "communication"], r
+    assert r["unknown"] == [], r
+    # rules: outcome 3/4, coverage 1/2 -> 10*(0.7*0.75+0.3*0.5)=6.75
+    assert r["factors"][0]["score"] == 6.75, r
+    # communication: (2 + 0.5) / 4 -> 6.25
+    assert r["factors"][3]["score"] == 6.25, r
     assert r["factors"][1]["score"] == 8.0 and r["factors"][7]["score"] == 8.0, r
-    # rules 5*.25 + correctness 8*.2 + freshness 10*.15 + comm 5*.15 + delegation 10*.1
-    # + ui 8*.05 + cost 9.5*.05 + memory 8*.05 = 7.375
-    assert r["ceiling"] == 7.38, r["ceiling"]
+    # rules 6.75*.25 + correctness 8*.2 + freshness 10*.15 + comm 6.25*.15
+    # + delegation 10*.1 + ui 8*.05 + cost 9.5*.05 + memory 8*.05 = 8.0
+    assert r["ceiling"] == 8.0, r["ceiling"]
     dirty = compute(reg, {**local, "bplus": [{"security": {"gate": "RED", "honey_leaks": 1}}]}, now)
     assert dirty["ceiling"] == 5.0 and not dirty["securityClean"], dirty
     empty = compute({}, {}, now)
