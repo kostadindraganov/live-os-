@@ -749,6 +749,22 @@ describe("collector: Notify events", () => {
     }
   });
 
+  it("a report or lesson published again with the same ref_id is shown once, the newest, and nothing else is merged", () => {
+    const e = (id: string, seconds: number, ref_id: unknown, extra: object = {}) =>
+      ({ id, ts: T0 / 1000 + seconds, type: "info", source: "My Assistant", title: `Доклад ${id}`, body: "", ref_id, ...extra });
+    const items = readEvents([
+      e("seq10", 0, "report-1"), e("seq11", 60, "report-1"), e("seq12", 30, "report-2"),
+      e("other", 1, "report-1", { source: "Researcher" }), e("none1", 2, undefined), e("none2", 3, null), e("none3", 4, " "),
+      e("l1", 5, "lesson", { type: "learning" }), e("l2", 6, "lesson", { type: "learning" }),
+      ...["alarm", "approval_request", "decision", "task_update"].flatMap((type) => [e(`${type}1`, 7, "same", { type }), e(`${type}2`, 8, "same", { type })]),
+    ]);
+    expect(items.map((i) => i.id.slice("notify/".length)).sort()).toEqual([
+      "alarm1", "alarm2", "approval_request1", "approval_request2", "decision1", "decision2", "l2",
+      "none1", "none2", "none3", "other", "seq11", "seq12", "task_update1", "task_update2",
+    ]);
+    expect(JSON.stringify(items)).not.toContain("ref_id");
+  });
+
   it("never drops an event in silence", () => {
     for (const broken of [{}, event(1, { created_at: "yesterday" }), event(1, { channel: "new-channel", level: "info" }), event(1, { id: "" }), null]) {
       expect(() => readEvents([event(2), broken]), JSON.stringify(broken)).toThrow("another shape");
