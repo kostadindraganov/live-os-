@@ -84,6 +84,29 @@ export function topAncestor(tree: Tree, id: string): NodeView | undefined {
   return node;
 }
 
+/** MCP servers of Archestra stand on the map themselves. Everything else is inside its system. */
+export const isUnit = (node: NodeView) => node.kind === "mcp" && node.parentId === "archestra";
+
+/** The building on the map that stands for this part. */
+export function mapAncestor(tree: Tree, id: string): NodeView | undefined {
+  let node = tree.byId.get(id);
+  while (node?.parentId && !isUnit(node)) node = tree.byId.get(node.parentId);
+  return node;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Stopped first, then used in the last day, then by name. Not by activity, or they would jump at every refresh. */
+export function dockOrder(tree: Tree, now: number): NodeView[] {
+  const rank = (n: NodeView) =>
+    stateOf(n, now) === "blocked" ? 0 : n.lastUsedAt && now - Date.parse(n.lastUsedAt) < DAY_MS ? 1 : 2;
+  return (tree.children.get("archestra") ?? []).filter(isUnit)
+    .toSorted((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg") || a.id.localeCompare(b.id));
+}
+
+export const SCOPE_LABEL: Record<string, string> = { org: "Цялата фабрика", team: "Екип", personal: "Лично" };
+export const scopeText = (scope: string | undefined) => scope && (Object.hasOwn(SCOPE_LABEL, scope) ? SCOPE_LABEL[scope] : scope);
+
 export interface Summary {
   blocked: NodeView[];
   unknown: NodeView[];

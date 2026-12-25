@@ -1,0 +1,74 @@
+import { readFileSync } from "node:fs";
+import { isIP } from "node:net";
+
+/** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
+export interface Target { url: string; key: string }
+export type TargetName = "archestra" | "ninerouter" | "coolify" | "trueforge" | "notify";
+
+export interface Config {
+  host: string;
+  port: number;
+  readKey: string;
+  stateFile: string | null;
+  /** Ids stopped on purpose. While stopped they are left out, so a planned stop is not an alarm. */
+  quiet: Set<string>;
+  notifyTools: { status: string; events: string };
+  targets: Partial<Record<TargetName, Target>>;
+}
+
+/** Keys travel in a header, so plain http is only for this machine, the home network and Tailscale. */
+export function isPrivateHost(host: string): boolean {
+  if (host === "localhost" || host === "[::1]" || host === "::1") return true;
+  if (isIP(host) !== 4) return false;
+  const [a = 0, b = 0] = host.split(".").map(Number);
+  return a === 127 || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127);
+}
+
+const NAMES: [TargetName, prefix: string, keyNeeded: boolean][] = [
+  ["archestra", "ARCHESTRA", true],
+  ["ninerouter", "NINEROUTER", true],
+  ["coolify", "COOLIFY", true],
+  ["trueforge", "TRUEFORGE", false],
+  ["notify", "NOTIFY", false],
+];
+
+type Env = Record<string, string | undefined>;
+
+/** A key comes from a file (systemd credentials), or from the environment for a quick try by hand. */
+function readKeyFrom(env: Env, name: string): string {
+  const file = env[`${name}_FILE`];
+  const value = (file ? readFileSync(file, "utf8") : env[name] ?? "").trim();
+  if (/\s/.test(value)) throw new Error(`${name} must be one line without spaces`);
+  return value;
+}
+
+export function readConfig(env: Env): Config {
+  const host = env.COLLECTOR_HOST ?? "127.0.0.1";
+  if (!isPrivateHost(host)) throw new Error("COLLECTOR_HOST must be one private or Tailscale address of this machine");
+  const port = Number(env.COLLECTOR_PORT ?? 8787);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("COLLECTOR_PORT is not a port");
+  const readKey = readKeyFrom(env, "COLLECTOR_READ_KEY");
+  if (readKey.length < 32) throw new Error("COLLECTOR_READ_KEY needs at least 32 characters");
+
+  const targets: Config["targets"] = {};
+  for (const [name, prefix, keyNeeded] of NAMES) {
+    const raw = env[`${prefix}_URL`]?.trim();
+    if (!raw) continue;
+    if (!URL.canParse(raw)) throw new Error(`${prefix}_URL is not an address`);
+    const url = new URL(raw);
+    if (url.username || url.password || url.search) throw new Error(`${prefix}_URL must not carry a key`);
+    if (url.protocol !== "https:" && !(url.protocol === "http:" && isPrivateHost(url.hostname))) {
+      throw new Error(`${prefix}_URL must be https, or http on a private or Tailscale address`);
+    }
+    const key = readKeyFrom(env, `${prefix}_KEY`);
+    if (keyNeeded && !key) throw new Error(`${prefix}_KEY is missing`);
+    if (key && key === readKey) throw new Error(`${prefix}_KEY must differ from COLLECTOR_READ_KEY`);
+    targets[name] = { url: url.href.replace(/\/$/, ""), key };
+  }
+  return {
+    host, port, readKey, targets,
+    stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
+    quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
+    notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },
+  };
+}

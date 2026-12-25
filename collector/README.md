@@ -1,0 +1,51 @@
+# Live OS collector
+
+Runs on ops-scripts. Once a minute it reads the systems and serves the two documents of
+[`docs/DATA-CONTRACT.md`](../docs/DATA-CONTRACT.md) behind one read-only key. It changes nothing anywhere.
+Node 24 is all it needs: no packages, no build.
+
+**Not deployed. Jarvis reviews it first.**
+
+| Source | Reads | Key |
+|---|---|---|
+| Archestra | `/api/agents`, `/api/internal_mcp_catalog`, `/api/mcp_server` | Service account with `agent:read`, `mcpGateway:read`, `mcpServerInstallation:read` |
+| 9Router | `/v1/models` | API key. 9Router has no read-only kind, so make a separate one: whoever holds it can also call models. |
+| Coolify | `/api/v1/resources` | API token with `read` only |
+| TrueForge | `/api/v1/agents` | None, unless login is switched on there |
+| Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
+
+What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
+None of these addresses reports whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
+
+## Notify is an assumption
+
+The real format of the Notify answers was not available. The usual field names are accepted. If they do not match, all
+three channels say "Notify не се чете" instead of looking empty. To see the real names, without any values:
+`node collector/main.mts --probe`. Then adjust `readEvents` in `readers.mts`.
+
+## When something fails
+
+- Old rows stay with their old time, so the map shows their real age. This holds over a restart too.
+- A system is "Спряно" only after 3 misses in a row **and** while another system answers. If none answers, the collector is
+  blind and says nothing is stopped.
+- A refused key or a strange answer never means "stopped". After 3 misses it becomes a message in Аларми.
+
+## Install, after review
+
+1. Node 24 on ops-scripts, and this repository in `/opt/live-os`.
+2. `/etc/live-os-collector/`, owned by root, mode 700: `settings.env` from `settings.example.env`, and one file per key:
+   `read-key` (`openssl rand -hex 32`), `archestra-key`, `ninerouter-key`, `coolify-key`, `notify-key` (empty if none).
+3. Try it once. It prints counts, no names. Exit 0: all read. Exit 1: something is not visible.
+   ```sh
+   cd /etc/live-os-collector && set -a && . ./settings.env && set +a
+   for k in read archestra ninerouter coolify notify; do export "$([ $k = read ] && echo COLLECTOR_READ || echo ${k^^})_KEY_FILE=$PWD/$k-key"; done
+   node /opt/live-os/collector/main.mts --once
+   ```
+4. Copy `live-os-collector.service` to `/etc/systemd/system/`, then `systemctl enable --now live-os-collector`.
+5. In Coolify, for Live OS. Its container must reach this address:
+   `ARCHESTRA_STATUS_URL=http://<address>:8787/status`, `NOTIFY_FEED_URL=http://<address>:8787/feed`,
+   and the content of `read-key` in both `ARCHESTRA_READ_KEY` and `NOTIFY_READ_KEY`.
+
+`GET /health` needs no key. It answers 503 when the loop has not finished for 3 minutes.
+
+Undo: empty the two addresses in Coolify, then `systemctl disable --now live-os-collector`.

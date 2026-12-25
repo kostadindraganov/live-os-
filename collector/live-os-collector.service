@@ -1,0 +1,33 @@
+[Unit]
+Description=Live OS collector (read only)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/live-os/collector/main.mts
+EnvironmentFile=/etc/live-os-collector/settings.env
+# Keys stay in root-only files. systemd hands them to this service alone.
+LoadCredential=read-key:/etc/live-os-collector/read-key
+LoadCredential=archestra-key:/etc/live-os-collector/archestra-key
+LoadCredential=ninerouter-key:/etc/live-os-collector/ninerouter-key
+LoadCredential=coolify-key:/etc/live-os-collector/coolify-key
+LoadCredential=notify-key:/etc/live-os-collector/notify-key
+Environment=COLLECTOR_READ_KEY_FILE=%d/read-key ARCHESTRA_KEY_FILE=%d/archestra-key NINEROUTER_KEY_FILE=%d/ninerouter-key
+Environment=COOLIFY_KEY_FILE=%d/coolify-key NOTIFY_KEY_FILE=%d/notify-key
+DynamicUser=yes
+StateDirectory=live-os-collector
+Restart=always
+RestartSec=10
+MemoryMax=256M
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

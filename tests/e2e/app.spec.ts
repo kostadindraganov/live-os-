@@ -56,7 +56,7 @@ for (const size of SIZES) {
 
     test("every building opens its own details", async ({ page }) => {
       await login(page);
-      const nodes = page.locator(".map-node");
+      const nodes = page.locator(".map-node:not(.map-unit)");
       await expect(nodes).toHaveCount(15);
       for (let i = 0; i < 15; i++) {
         const label = await nodes.nth(i).locator(":scope > span").nth(1).innerText();

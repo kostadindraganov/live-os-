@@ -3,7 +3,7 @@
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, stateOf, summarize, topAncestor } from "@/lib/state";
+import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf, summarize, topAncestor } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark } from "./state-mark";
@@ -103,7 +103,7 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
     ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined],
     ["Последно ползвано", node.lastUsedAt && ageText(node.lastUsedAt, now)],
     ["Инструменти", node.toolsCount?.toString()],
-    ["Обхват", node.scope],
+    ["Обхват", scopeText(node.scope)],
     ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined],
     ["Части вътре", inside.length > 0 ? String(inside.length) : undefined],
     ["Спрени вътре", blockedInside > 0 ? String(blockedInside) : undefined],

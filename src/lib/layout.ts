@@ -10,6 +10,17 @@ export interface Plan {
   /** Free places for newly discovered systems. The extra row appears only when used. */
   extra: Spot[];
   extraRows: number;
+  /** The row of small MCP units under the systems, on a road that starts at Archestra. */
+  dock: {
+    cols: number;
+    /** How many are shown before "show all". */
+    shown: number;
+    /** Heights, in rows of the main map. */
+    head: number;
+    row: number;
+    /** Where the road runs down: a gap between columns both above and in the dock. */
+    trunk: number;
+  };
 }
 
 export const WIDE: Plan = {
@@ -25,6 +36,7 @@ export const WIDE: Plan = {
   },
   extra: [{ x: 10, y: 3.5 }, { x: 50, y: 4.5 }],
   extraRows: 1,
+  dock: { cols: 8, shown: 16, head: 0.5, row: 0.72, trunk: 37.5 },
 };
 
 export const NARROW: Plan = {
@@ -39,23 +51,37 @@ export const NARROW: Plan = {
   },
   extra: [{ x: 17, y: 5.5 }, { x: 50, y: 5.5 }],
   extraRows: 1,
+  dock: { cols: 3, shown: 9, head: 0.48, row: 0.76, trunk: 33.3 },
 };
 
 export const MAX_EXTRA = 2;
 
-export function place(plan: Plan, ids: string[]): { rows: number; spots: Map<string, Spot> } {
+export interface Placed {
+  rows: number;
+  /** x and y in percent of the whole map. */
+  spots: Map<string, Spot>;
+  /** Top of the dock's sign, in percent. null without MCP units. */
+  sign: number | null;
+}
+
+export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false): Placed {
   const extras = ids.filter((id) => !plan.spots[id]).slice(0, MAX_EXTRA);
   const spots = new Map<string, Spot>();
-  const used: Spot[] = [];
   for (const id of ids) {
     const spot = plan.spots[id] ?? plan.extra[extras.indexOf(id)];
-    if (!spot) continue;
-    spots.set(id, spot);
-    used.push(spot);
+    if (spot) spots.set(id, spot);
   }
-  const rows = used.some((s) => s.y > plan.rows) ? plan.rows + plan.extraRows : plan.rows;
+  const main = [...spots.values()].some((s) => s.y > plan.rows) ? plan.rows + plan.extraRows : plan.rows;
+  const { cols, shown, head, row } = plan.dock;
+  const docked = showAll ? units : units.slice(0, shown);
+  docked.forEach((id, i) => spots.set(id, {
+    x: ((i % cols) + 0.5) * (100 / cols),
+    y: main + head + (Math.floor(i / cols) + 0.5) * row,
+  }));
+  const rows = docked.length > 0 ? main + head + Math.ceil(docked.length / cols) * row : main;
   return {
     rows,
     spots: new Map([...spots].map(([id, s]) => [id, { x: s.x, y: (s.y / rows) * 100 }])),
+    sign: docked.length > 0 ? ((main + 0.12) / rows) * 100 : null,
   };
 }
