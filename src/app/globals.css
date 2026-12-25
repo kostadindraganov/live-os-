@@ -90,7 +90,8 @@
 .peg .ps { fill: var(--side); }
 
 /* ---------- Map ---------- */
-.map { container-type: inline-size; position: relative; isolation: isolate; }
+/* The width is given: otherwise a least height would also make the map wider, through its ratio. */
+.map { container-type: inline-size; position: relative; isolation: isolate; width: 100%; }
 .map > svg { pointer-events: none; }
 .map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
 .map-node[data-core="true"] { --w: 37cqw; }
@@ -113,10 +114,10 @@
 .map-sign { position: absolute; left: 0; top: var(--ny); }
 @media (max-width: 39.99rem) { .only-wide { display: none !important; } }
 @media (min-width: 40rem) { .only-narrow { display: none !important; } }
-.map { aspect-ratio: 1 / var(--ratio-narrow); }
+.map { aspect-ratio: 1 / var(--ratio-narrow); min-height: var(--least-narrow); }
 
 @media (min-width: 40rem) {
-  .map { aspect-ratio: 1 / var(--ratio-wide); }
+  .map { aspect-ratio: 1 / var(--ratio-wide); min-height: var(--least-wide); }
   .map-layer-wide { display: block; }
   .map-layer-narrow { display: none; }
   .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
