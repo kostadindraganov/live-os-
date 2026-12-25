@@ -7,6 +7,7 @@ import { NodeRow } from "./node-row";
 import { blockedNote } from "@/lib/incident-note";
 import { useChunk } from "./use-chunk";
 
+const loadActions = () => import("./problem-actions").then((m) => m.ProblemActions);
 const loadDetails = () => import("./node-details").then((m) => m.Details);
 
 type Select = (id: string | null) => void;
@@ -15,6 +16,7 @@ const SHOWN = 6;
 
 /** Only what is stopped. Everything else that is not perfect waits in Диагностика. */
 function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string) => void }) {
+  const { part: Actions } = useChunk(loadActions, true);
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
@@ -35,7 +37,8 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
         </p>
       ) : (
         <ul className="mt-2 divide-y divide-edge">
-          {blocked.slice(0, SHOWN).map((n) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n, now)} />)}
+          {blocked.slice(0, SHOWN).map((n) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n, now)}>
+            {Actions && <Actions kind="node" id={n.id} label={n.label} row />}</NodeRow>)}
         </ul>
       )}
       <Link href="/channels/diagnostics" className="btn btn-plain mt-4 w-full">

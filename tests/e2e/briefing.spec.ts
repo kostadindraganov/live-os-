@@ -85,8 +85,6 @@ test("a missing source is not a quiet factory", async ({ page }) => {
 
 test("planted: two stalled tasks, current work excluded, Explain is an unsent support draft", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  let posts = 0;
-  page.on("request", (r) => { if (r.method() === "POST" && /\/api\/(chat|approvals)/.test(r.url())) posts++; });
   await login(page, site);
   await expect(page.getByRole("dialog")).toBeVisible(); await page.keyboard.press("Escape");
   const box = page.getByTestId("stalled");
@@ -97,9 +95,12 @@ test("planted: two stalled tasks, current work excluded, Explain is an unsent su
   await expect(first).toContainText("Agent B чака Agent A");
   await expect(first).toContainText("преди 26 часа");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  // Only the kind and the number leave the browser. What is known about the task is added by the server.
+  let asked: unknown;
+  await page.route("**/api/chat", (r) => { asked = r.request().postDataJSON(); return r.fulfill({ status: 503, json: {} }); });
   await first.getByRole("button", { name: "Обясни" }).click();
-  await expect(page.getByRole("textbox", { name: "Съобщение" })).toHaveValue(/Обясни.*\n.*813.*Провери архива.*Agent B.*Agent A/);
-  expect(posts).toBe(0);
+  await expect.poll(() => asked).toMatchObject({ explain: true, text: "", problem: { kind: "task", id: "813" } });
+  expect(JSON.stringify(asked)).not.toContain("Провери архива");
 });
 
 test("planted cascade: one cause, ten consequences and an independent blocked agent", async ({ page }) => {
@@ -177,28 +178,30 @@ for (const width of [375, 768, 1440]) test(`Archestra visible roster: ${width}px
   await page.locator('[data-node="archestra"]').click();
   const roster = page.getByTestId("agents");
   const entries = roster.locator("[data-agent]");
-  await expect(entries).toHaveCount(20);
-  await expect(roster.getByText("20 от 52")).toBeVisible();
+  await expect(entries).toHaveCount(5);
+  await expect(roster.getByText("5 от 52")).toBeVisible();
   expect(await roster.evaluate((e) => e.closest("details") === null)).toBe(true);
   await expect(entries.first()).toContainText("Проверител");
   expect(await entries.evaluateAll((rows) => rows.every((r) => r.getBoundingClientRect().height >= 44 && r.querySelector("svg")))).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await page.screenshot({ path: `test-results/shots/agents-${width}.png` });
-  await roster.getByRole("button", { name: "Покажи още" }).click();
-  await expect(entries).toHaveCount(40); await expect(entries.nth(20)).toBeFocused();
-  await roster.getByRole("button", { name: "Покажи още" }).click();await expect(entries).toHaveCount(52);
+  await roster.getByRole("button", { name: "Покажи още 47" }).click();
+  await expect(entries).toHaveCount(52); await expect(entries.nth(5)).toBeFocused();
   const field = roster.getByRole("textbox");await field.fill("несъществуващ");
   await expect(roster).toContainText("Няма съвпадения");await field.fill("архитект");
   await expect(entries).toHaveCount(1);await entries.first().press("Enter");
   const details = page.getByTestId("node-panel");
   await expect(page.locator("#node-title")).toHaveText("Агент 50");
-  for (const label of ["Преглежда решенията", "Workers combo", "Инструменти", "Изправно", "Последна активност", "Сесии за 24 часа", "Оценка от одита"]) await expect(details).toContainText(label);
-  for (const gone of ["tasks__read", "[скрито]", "Достъпни инструменти"]) await expect(details).not.toContainText(gone);
+  for (const label of ["Преглежда решенията", "Workers combo", "Изправно", "Последна активност", "Сесии за 24 часа", "Оценка от одита"]) await expect(details).toContainText(label);
+  await expect(details.locator("dt", { hasText: "Инструменти" }).locator("+ dd")).toHaveText("2");
+  await expect(details).not.toContainText(/tasks__read|reports__get|Достъпни инструменти|скрито/);
+  await details.locator("dt", { hasText: "Инструменти" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/shots/agent-count-${width}.png` });
   await expect(details.getByTestId("agent-log")).toBeVisible();
-  await page.screenshot({ path: `test-results/shots/agent-${width}.png`, fullPage: true });
   await details.getByRole("button", { name: "Към Archestra" }).click();
   await expect(roster).toBeVisible(); await roster.locator('[data-agent="agent-0"]').click();
   await expect(details).toContainText("Няма запис");
+  await expect(details).not.toContainText("Имената на инструментите");
   await expect(details).toContainText("Не се чете");
 });
 

@@ -6,6 +6,7 @@ import type { NodeView } from "@/lib/contract";
 import { type Tree, ageText, isActive, stateOf, summarize } from "@/lib/state";
 import { blockedNote, where } from "@/lib/incident-note";
 import { useLive, useTree } from "./live-store";
+import { ProblemActions } from "./problem-actions";
 import { StateMark } from "./state-mark";
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
@@ -31,6 +32,7 @@ export function TroubleGroups() {
             </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
           </Link>
+          <ProblemActions kind="node" id={node.id} label={node.label} row active={stateOf(node, now) === "blocked"} />
         </li>
       ))}
     </ul>

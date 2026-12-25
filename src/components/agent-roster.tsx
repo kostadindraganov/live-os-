@@ -22,7 +22,8 @@ const roles: [RegExp, LucideIcon][] = [
   [/network|мреж/i, Network], [/archiv|backup|архив/i, Archive],
 ];
 export const roleIcon = (role: string) => roles.find(([match]) => match.test(role))?.[1] ?? Bot;
-const PAGE = 20;
+/** The worst are first, so five are enough at a glance. */
+const PAGE = 5;
 export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now: number; onSelect: (id: string) => void }) {
   const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -34,7 +35,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
   const shown = filtered.slice(0, limit);
   const clear = () => { setSearch(""); setLimit(PAGE); field.current?.focus(); };
   const more = () => {
-    setLimit(limit + PAGE);
+    setLimit(Infinity);
     requestAnimationFrame(() => results.current?.querySelectorAll("button")[limit]?.focus());
   };
   return <section aria-labelledby="agents-title" className="mt-6" data-testid="agents">
@@ -72,7 +73,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
         })}
       </ul>
       {filtered.length > shown.length && <button type="button" onClick={more}
-        className="mt-2 min-h-12 w-full rounded-xl border border-edge bg-white px-4 font-bold hover:border-ink">Покажи още</button>}
+        className="mt-2 min-h-12 w-full rounded-xl border border-edge bg-white px-4 font-bold hover:border-ink">Покажи още {filtered.length - shown.length}</button>}
     </>}
   </section>;
 }

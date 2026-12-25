@@ -1,10 +1,11 @@
 "use client";
 
 import { createContext, useContext, useState } from "react";
+import type { Target } from "@/lib/repair";
 import { type StoreApi, createStore, useStore } from "zustand";
 
-/** The part of the map the chat is about. The name is only for the screen: the server finds the part by its id. */
-export interface Topic { id: string; label: string }
+/** The problem the chat is about. The name is only for the screen: the server finds the rest by the kind and the id. */
+export type Topic = Target & { label: string };
 interface Chat {
   /** false: the server has no settings for the chat. */
   ready: boolean;
@@ -15,7 +16,6 @@ interface Chat {
   unread: boolean;
   /** He asked for an explanation. It waits here while another answer is on its way. */
   asked: Topic | null;
-  prepared?: string;
 }
 
 const Context = createContext<StoreApi<Chat> | null>(null);

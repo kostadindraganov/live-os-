@@ -7,6 +7,7 @@ import { runText, scriptsOf, untilText } from "@/lib/scripts";
 import { ageText, doubtAbout, stateOf } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
+import { ProblemActions } from "./problem-actions";
 import { StateMark } from "./state-mark";
 
 function Script({ node }: { node: NodeView }) {
@@ -34,6 +35,7 @@ function Script({ node }: { node: NodeView }) {
         </summary>
         <div className="pb-6 pl-8 text-lg">
           {state === "blocked" && <p className="rounded-lg bg-blocked-wash px-4 py-4">{node.blockedReason ?? "Не е посочена причина."}</p>}
+          {(state === "blocked" || (state === "ok" && node.issues > 0)) && <ProblemActions kind="node" id={node.id} label={node.label} row active={state === "blocked"} />}
           {node.about && <p className="mt-2 text-soft">{node.about}</p>}
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
             {facts.map(([name, value]) => value && (

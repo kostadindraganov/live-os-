@@ -9,14 +9,13 @@ import { untilText } from "@/lib/scripts";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { Building, glazeOf } from "./building";
-import { ExplainButton } from "./chat/explain-button";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
 import { KIND, Tile } from "./tile";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
-import { Repair } from "./repair";
+import { ProblemActions } from "./problem-actions";
 import { useChunk } from "./use-chunk";
 
 const loadLog = () => import("./archestra-log");
@@ -123,9 +122,8 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
-      <div className="flex flex-wrap items-baseline gap-2">
-        {troubledNow && <ExplainButton id={node.id} label={node.label} />}
-        {!cause && <Repair key={node.id} kind="node" id={node.id} active={state === "blocked"} />}
+      <div className="empty:hidden">
+        <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
       </div>
       {(node.about || agent) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
       {hub && <AgentRoster agents={agents} now={now} onSelect={onSelect} />}

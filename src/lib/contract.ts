@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Audit } from "./scores";
+import type { ProblemStatus } from "./repair";
 import type { Supplies } from "./supplies";
 import { PILLARS, isPillar } from "./pillars";
 
@@ -82,6 +83,8 @@ export const Sight = z.object({
   id: z.enum(SIGHTS),
   /** own: it answers, but only with the reader's own rows, so silence proves nothing. pending: not read yet. */
   state: z.enum(["ok", "own", "denied", "unreachable", "unreadable", "pending"]),
+  /** Only the scope of this log read. Successful transport is not proof of organization-wide access. */
+  scope: z.enum(["admin", "own", "unknown"]).optional().catch("unknown"),
   /** The last time it was really read. */
   readAt: Time.optional(),
   facts: z.array(z.object({ label: Text(60), value: Text(60) })).max(6).optional(),
@@ -100,7 +103,8 @@ export const ActionEvent = z.object({
   result: z.enum(["blocked", "suspicious", "failed", "unclear", "allowed"]),
   why: Text(400).optional(),
 });
-export type ActionEvent = z.output<typeof ActionEvent>;
+/** The site derives status from the result; a collector-supplied UI status is never trusted. */
+export type ActionEvent = z.output<typeof ActionEvent> & { status?: ProblemStatus };
 
 export const CHANNELS = ["alerts", "reports", "scripts", "diagnostics", "learning"] as const;
 export const ChannelId = z.enum(CHANNELS);
