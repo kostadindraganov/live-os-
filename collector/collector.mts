@@ -157,7 +157,7 @@ export class Collector {
     const alias: Record<string, string> = { ops: "ops watcher", blog: "blog agent", vault: "vault agent", audit: "audit agent", evaluation: "eval & book worker" };
     const bySection = new Map<string, string>();
     for (const row of this.memory.get("archestra-agents")?.rows ?? []) {
-      if (row.kind !== "agent") continue;
+      if (row.kind !== "agent" || !row.label) continue;
       const slug = row.label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
       bySection.set(slug, row.id);
       for (const [section, label] of Object.entries(alias)) if (row.label.toLowerCase() === label) bySection.set(section, row.id);

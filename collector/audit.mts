@@ -102,9 +102,11 @@ export async function readAuditGateway(archestra: Target, gatewaySlug: string, n
   if (!rows.length) return bad();
   const dates = [...new Set(rows.map((r) => r.date))].sort().reverse();
   const latest = dates[0]!;
-  const entries = rows.filter((r) => r.date === latest).map((r) => CORE[r.section]
-    ? { subject: CORE[r.section], score: r.score }
-    : { subject: "agent", nodeId: nodeBySection.get(r.section) ?? `archestra/agent/${r.section}`, score: r.score });
+  const entries = rows.filter((r) => r.date === latest).map((r) => ({
+    subject: CORE[r.section] ?? "agent",
+    nodeId: CORE[r.section] ? undefined : nodeBySection.get(r.section) ?? `archestra/agent/${r.section}`,
+    score: r.score, scriptScore: undefined, ceiling: undefined, basis: undefined, factors: undefined,
+  }));
   return {
     version: 1, source: "audit-agent", table: "evolution_scores",
     auditedAt: `${latest}T12:00:00.000Z`,
