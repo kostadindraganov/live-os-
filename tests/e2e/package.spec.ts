@@ -416,3 +416,41 @@ for (const width of [375, 1440]) test(`${width}px: every problem has both button
     expect(talks[1]!.threadId).not.toBe(talks[0]!.threadId);
     expect(posts.filter((p) => p.kind === "feed")).toHaveLength(1);
 });
+
+test("375px: after an explanation there are buttons or a plain reason, in sight and never silence", async ({ page }) => {
+  await contract(page);
+  const problem = { kind: "node", id: "archestra/agent/researcher", source: "x", title: "x", error: "Няма потвърдени свежи данни.", at: new Date().toISOString(), severity: "blocked", status: "blocked", incident: V, owner: "Jarvis", approval: false, repairable: true };
+  let reply: object = {};
+  let gate = Promise.resolve(), answer = () => {};
+  await page.route("**/api/repairs*", async (route) => { await gate; await route.fulfill({ json: reply }); });
+  await page.setViewportSize({ width: 375, height: 667 });
+  await open(page, "archestra/agent/researcher");
+  const choices = page.locator("[data-choices]");
+  const fix = choices.getByRole("button", { name: "Оправи", exact: true });
+  const none = { ...problem, repairable: false };
+  const cases: [object, RegExp, boolean][] = [
+    [{ state: "available", problem }, /^Оправи/, true],
+    [{ state: "not_connected", problem }, /няма достъп до борда/, true],
+    [{ state: "unconfirmed", problem }, /Бордът не отговаря/, true],
+    [{ state: "not_connected", problem: { ...none, status: "success" } }, /минало успешно/, false],
+    [{ state: "not_connected", problem: { ...none, status: "unknown" } }, /Няма потвърдени свежи данни\. Докато не се потвърди/, false],
+    [{ state: "not_connected", problem: none }, /Няма свежо потвърждение/, false],
+    [{ state: "not_connected" }, /вече го няма/, false],
+    [{ state: "changed" }, /вече го няма/, false],
+  ];
+  for (const [i, [next, words, buttons]] of cases.entries()) {
+    reply = next;
+    if (i) await page.getByRole("button", { name: "Затвори чата" }).click();
+    gate = new Promise((done) => { answer = done; });
+    await page.getByRole("button", { name: "Обясни" }).click();
+    // The buttons do not wait for the board, and its answer must not move one from under his finger.
+    await expect(fix).toBeInViewport({ ratio: 1 });
+    const before = await fix.boundingBox();
+    answer();
+    await expect(choices).toContainText(words);
+    await expect(fix).toHaveCount(buttons ? 1 : 0);
+    await expect(choices).toBeInViewport({ ratio: 1 });
+    if (buttons) expect(await fix.boundingBox()).toEqual(before);
+    await page.screenshot({ path: `test-results/shots/chat-reason-${i}.png` });
+  }
+});

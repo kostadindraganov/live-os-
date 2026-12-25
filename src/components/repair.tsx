@@ -1,7 +1,7 @@
 "use client";
 import { Wrench } from "lucide-react";
 import { useRef, useState } from "react";
-import { REPAIR_LABEL, type ProblemRef, type RepairAction, type RepairRequest, type Result } from "@/lib/repair";
+import { REPAIR_LABEL, type Problem, type ProblemRef, type RepairAction, type RepairRequest, type Result } from "@/lib/repair";
 import { leaveToLogin, useLiveStore, usePolling } from "./live-store";
 import { useSeen } from "./use-seen";
 
@@ -72,6 +72,15 @@ export function Repair({ active = true, row = false, name, ...target }: ProblemR
   );
 }
 
+/** Why there is nothing to press, in plain words. Silence would look like a broken page. */
+function whyNot(p: Problem | undefined): string {
+  if (!p) return "Проверявам дали може да се оправи…";
+  if (p.status === "success") return "Това е минало успешно. Няма какво да се оправя.";
+  if (p.status !== "unknown") return "Няма свежо потвърждение, че проблемът още стои. Затова не може да се пусне за оправяне.";
+  // These two reasons are our own words from the server. The text of an event is not.
+  return `${p.kind === "sight" || p.kind === "node" ? p.error : "Не е ясно дали това е проблем."} Докато не се потвърди, няма какво да се оправя.`;
+}
+
 /**
  * What he can do after an explanation. The buttons are there at once and stay there when the board does not answer:
  * a press goes the real way and says what came of it. They go away only when there is a task already, or nothing to act on.
@@ -79,16 +88,17 @@ export function Repair({ active = true, row = false, name, ...target }: ProblemR
 export function ProblemChoices({ target, repairable, again }: { target: ProblemRef; repairable: boolean; again: () => void }) {
   const { result, pressed, asked, send } = useRepair(target, false, false);
   const receipt = result?.receipt;
-  const changed = result?.state === "changed";
+  // An answer without a problem: it was solved or became another one, also when there is no board to ask.
+  const changed = result?.state === "changed" || !!result && !result.problem && !receipt && result.state !== "unconfirmed";
   const known = repairable && result?.problem?.repairable !== false;
   // After a press without an answer only the status is read. The task may already be there.
   const unsure = result?.state === "unconfirmed" && asked;
   const fix = receipt ? receipt.status === "deferred" : known && !changed && !unsure;
   const message = receipt?.status === "deferred" ? `${asked === "task" ? "Задача на борда" : repairMessage(result!)}${asked === "task" ? ` · ${receipt.id}` : ""} · агент не е пуснат`
     : receipt ? undefined
-    : changed ? "Проблемът се промени след това обяснение."
-    : !known ? "Няма потвърдени свежи данни за този проблем, затова от него не може да се направи задача."
-    : result?.state === "not_connected" ? asked ? "Нищо не е записано: Live OS още няма достъп до борда." : "Live OS още няма достъп до борда."
+    : changed ? "Проблемът вече го няма или се е променил след това обяснение."
+    : !known ? whyNot(result?.problem)
+    : result?.state === "not_connected" ? asked ? "Нищо не е записано: Live OS още няма достъп до борда." : "Live OS още няма достъп до борда. Засега нищо няма да се запише."
     : result?.state === "unconfirmed" && !asked ? "Бордът не отговаря в момента." : undefined;
   const button = (action: RepairAction, text: string, doing: string, look: string) => (
     <button type="button" disabled={!!pressed} className={`btn ${look} !min-h-12 !px-3 !text-base`} onClick={() => void send(action)}>
