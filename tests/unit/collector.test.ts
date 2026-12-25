@@ -392,8 +392,44 @@ describe("collector: skills, the log, limits and usage", () => {
     routes[permissions] = () => ({ body: { log: ["read", "admin"] } });
     later(1);
     await c.cycle();
-    expect(sight(c, "actions")).toEqual({ id: "actions", state: "denied", readAt: ago(0) });
+    expect(sight(c, "actions")).toEqual({ id: "actions", state: "denied", readAt: ago(0), facts: [{ label: "Различни агенти", value: "2" }] });
     expect(sight(c, "guardrails")).toMatchObject({ state: "ok", scope: "unknown", readAt: ago(-1) });
+  });
+
+  it("requires current per-log grants; a service account's visible agents prove activity, not admin", async () => {
+    open();
+    const { c, log } = start();
+    routes["/arch/api/user/permissions"] = () => ({ status: 404 });
+    const sources = "/arch/api/user/permission-sources";
+    routes[sources] = () => ({ body: [] });
+    routes["/arch/api/openappa/guardrail-events"] = () => ({ body: { data: [1, 2, 2].map((agentId, i) => ({
+      type: "yell", yell: { id: uuid(4300 + i), agentId: uuid(agentId), createdAt: ago(i), resolvedAt: null },
+    })) } });
+    await c.cycle();
+    for (const id of ["actions", "guardrails"]) expect(sight(c, id)).toMatchObject({
+      state: "ok", scope: "unknown", facts: [{ label: "Различни агенти", value: "2" }],
+    });
+    expect(seen.filter((r) => r.path === sources).map((r) => r.method)).toEqual(["GET"]);
+
+    // Explicit grants, not the role's name. A removed grant or empty answer cannot inherit the previous scope.
+    routes[sources] = () => ({ body: [{ role: CANARY, team: null, permissions: { log: ["read", "admin"], guardrailsLog: ["read"] } }] });
+    later(1); await c.cycle();
+    expect(sight(c, "actions")?.scope).toBe("admin");
+    expect(sight(c, "guardrails")?.scope).toBe("own");
+    expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
+    routes[sources] = () => ({ body: [{ role: "admin", team: null, permissions: { log: ["admin"], guardrailsLog: ["read", "admin", 1] } }] });
+    routes["/arch/api/openappa/guardrail-events"] = () => ({ body: { data: [] } });
+    later(2); await c.cycle();
+    expect(sight(c, "actions")?.scope).toBe("unknown");
+    expect(sight(c, "guardrails")?.scope).toBe("unknown");
+    expect(sight(c, "guardrails")?.facts).toBeUndefined(); // retained yells are not current evidence
+    expect(doc(c).events.some((e) => e.from === "guardrails")).toBe(true);
+
+    routes["/arch/api/user/permissions"] = () => ({ status: 403 });
+    routes[sources] = () => ({ body: [{ role: "old", permissions: { log: ["read", "admin"] } }] });
+    later(3); await c.cycle();
+    expect(sight(c, "actions")?.scope).toBe("unknown");
+    expect(seen.filter((r) => r.path === sources)).toHaveLength(3);
   });
 
   it("lights up by itself when the role gets the rights, with names from the list of agents and no content of a call", async () => {
@@ -480,7 +516,12 @@ describe("collector: skills, the log, limits and usage", () => {
       { isError: true, _meta: { archestraError: { type: "auth_expired", message: detail } } },
       { error: { type: "assigned_credential_unavailable", message: detail } },
       { isError: true, error: "MCP error -32001: Request timed out" },
-      { error: { code: 123456, message: detail } },
+      { isError: true, content: [{ type: "text", text: `Validation error: unrecognized key "search" ${detail}` }] },
+      { error: { type: "validation", message: detail } },
+      { isError: true, error: { code: "not_found", message: detail } },
+      { isError: true, content: [{ type: "text", text: `Task not found: ${detail}` }] },
+      { isError: true, structuredContent: { error: "not_found", description: detail } },
+      { error: { code: 123456, message: `Unexpected ${detail} Task not found` } },
       { isError: true, __redacted: true, error: "auth_required" },
       { isError: false, content: [{ type: "text", text: "Credential not found" }] },
       { __redacted: "log_content_policy" },
@@ -490,7 +531,8 @@ describe("collector: skills, the log, limits and usage", () => {
     const logged = doc(c).events;
     expect(logged.map((e) => e.why)).toEqual([
       "Няма credential за този MCP", "Няма credential за този MCP", "Изтече времето", "Изтече времето",
-      "Достъпът до този MCP е изтекъл", "Зададеният credential за този MCP не е достъпен", "Изтече времето", generic, generic, undefined, undefined,
+      "Достъпът до този MCP е изтекъл", "Зададеният credential за този MCP не е достъпен", "Изтече времето",
+      "Грешни параметри", "Грешни параметри", "Не е намерено", "Не е намерено", "Не е намерено", generic, generic, undefined, undefined,
     ]);
     expect(logged.slice(-2).map((e) => e.result)).toEqual(["allowed", "unclear"]);
     expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
