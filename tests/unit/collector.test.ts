@@ -416,6 +416,7 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(await scopes(role({ ac: ["read"], log: "admin", guardrailsLog: [1, "admin"] }))).toEqual(unknown);
     expect(await scopes(role(undefined, { permissions: all }))).toEqual(unknown);
     expect(await scopes(role(all, { id: "other" }))).toEqual(unknown);
+    expect(await scopes(role(all, { role: "admin" }))).toEqual(unknown); // another role proves nothing about our key
     // Our key has just read it, so a role that may not read roles is not ours.
     expect(await scopes(role({ ...all, ac: [] }))).toEqual(unknown);
 
@@ -834,3 +835,4 @@ it("a repeated unreachable outage after recovery gets a new stable incident onse
   }
   expect(at).toEqual([ago(-1), ago(-1), ago(-6)]);
 });
+
