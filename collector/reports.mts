@@ -33,6 +33,19 @@ export function reportFields(v: unknown) {
   return v as Record<string,string>;
 }
 
+/**
+ * Only the period we count, so that a table that grows is not read whole. Eight days, by the day in UTC: one more than
+ * needed, because NocoDB may count the days of a column in its own time zone. `weekFrom` cuts the exact 168 hours.
+ * The "@" chooses the same filter syntax in v2 and v3. The column must be a date there, see `someRows`.
+ */
+const recentOnly = (fields: Record<string, string>, now: number) =>
+  `@(${fields.started_at},gte,exactDate,${new Date(now - WEEK - 86400_000).toISOString().slice(0, 10)})`;
+/**
+ * On a text column NocoDB does not refuse this filter, it just finds nothing. So "nothing in eight days"
+ * is not proof that nobody worked, and is said as unknown and not as zero.
+ */
+const someRows = (batch: Batch) => batch.rows.length ? batch : invalid();
+
 /** NocoDB v3: /api/v3/data/{baseId}/{tableId}/records. */
 const isV3 = (url: string) => /\/api\/v3\/data\/[^/]+\/[^/]+\/records$/.test(new URL(url).pathname);
 
@@ -45,6 +58,7 @@ async function readV3(target: ReportsTarget, fields: Record<string, string>, now
   const url = new URL(target.url);
   if (target.view) url.searchParams.set("viewId", target.view);
   url.searchParams.set("fields", Object.values(fields).join(","));
+  url.searchParams.set("where", recentOnly(fields, now));
   url.searchParams.set("pageSize", "1000");
   const ids = new Set<string>();
   const rows: unknown[] = [];
@@ -61,14 +75,14 @@ async function readV3(target: ReportsTarget, fields: Record<string, string>, now
       rows.push(Object.fromEntries(Object.entries(fields).map(([key, col]) => [key, (values as Dict)[col]])));
     }
     if (rows.length > MAX_ROWS) return invalid();
-    if (doc.next == null) return { asOf: now, complete: true, rows };
+    if (doc.next == null) return someRows({ asOf: now, complete: true, rows });
     if (!doc.records.length) return invalid();
   }
   return invalid();
 }
 
 interface Batch { asOf: number; complete: boolean; rows: unknown[] }
-/** A bounded NocoDB v2 view of the last seven days, sorted by its stable record ID. v3 has its own reader above. */
+/** A NocoDB v2 view, cut to the period and sorted by its stable record ID. v3 has its own reader above. */
 async function readRows(target: ReportsTarget, now: number): Promise<Batch> {
   const signal = AbortSignal.timeout(8000);
   const fields = target.fields ?? Object.fromEntries([...required,...optional].map((key)=>[key,key]));
@@ -81,6 +95,7 @@ async function readRows(target: ReportsTarget, now: number): Promise<Batch> {
   const url = new URL(target.url);
   url.searchParams.set("viewId",target.view);
   url.searchParams.set("fields",["Id",...Object.values(fields)].join(","));
+  url.searchParams.set("where",recentOnly(fields,now));
   url.searchParams.set("sort","Id");url.searchParams.set("limit","100");
   const ids = new Set<string>();const rows:unknown[]=[];
   let total:number|undefined;
@@ -95,7 +110,7 @@ async function readRows(target: ReportsTarget, now: number): Promise<Batch> {
       if (!object(row)||row.Id==null||ids.has(String(row.Id))) return invalid();
       ids.add(String(row.Id)); rows.push(Object.fromEntries(Object.entries(fields).map(([key,col])=>[key,row[col]])));
     }
-    if (rows.length===total && doc.pageInfo.isLastPage===true) return {asOf:now,complete:true,rows};
+    if (rows.length===total && doc.pageInfo.isLastPage===true) return someRows({asOf:now,complete:true,rows});
     if (!doc.list.length||rows.length>=total||doc.pageInfo.isLastPage!==false) return invalid();
   }
   return invalid();

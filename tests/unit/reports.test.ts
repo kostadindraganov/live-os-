@@ -43,15 +43,15 @@ it("NocoDB v3: reads every page by number and never sends the key to the address
   expect(weekly.agents).toEqual([{ nodeId: "archestra/agent/a", runs: 3, tasks: 3, done: 2, failed: 1, running: 0, blocked: 0, tokens: 15, costUsd: 0.03 }]);
   expect(asked.map(({ url }) => [url.origin + url.pathname, url.searchParams.get("page"), url.searchParams.get("viewId")])).toEqual([[v3.url, "1", "vw1"], [v3.url, "2", "vw1"]]);
   expect(asked[0]!.url.searchParams.get("fields")).toBe("run_key,agent_id,started_at,status,updated_at,task_id,tokens,cost_usd,counters,kind");
+  expect(asked.map(({ url }) => url.searchParams.get("where"))).toEqual(Array(2).fill("@(started_at,gte,exactDate,2026-12-17)"));
   expect(asked[0]!.init).toMatchObject({ headers: { "xc-token": v3.key }, redirect: "manual" });
 });
-it("NocoDB v3: no view and other column names; an empty field is unknown and an empty table is a real nothing", async () => {
+it("NocoDB v3: no view and other column names; an empty field is unknown", async () => {
   const fields = { run_key: "Run", agent_id: "Agent", started_at: "Start", status: "State" };
   const asked = nocodb([{ records: [{ id: "x1", fields: { Run: "r", Agent: "a", Start: "2026-12-25T11:00:00Z", State: "running" } }], next: null }]);
   expect((await readReports({ ...v3, fields }, asOf)).weekly.agents[0]).toMatchObject({ running: 1, tokens: null, costUsd: null, tasks: null });
+  expect(asked[0]!.url.searchParams.get("where")).toBe("@(Start,gte,exactDate,2026-12-17)");
   expect([asked[0]!.url.searchParams.has("viewId"), asked[0]!.url.searchParams.get("fields")]).toEqual([false, "Run,Agent,Start,State"]);
-  nocodb([{ records: [] }]);
-  expect((await readReports(v3, asOf)).weekly).toMatchObject({ complete: true, agents: [] });
   nocodb([{ records: [record(1), { id: 2 }] }]);
   expect((await readReports(v3, asOf)).weekly.complete).toBe(false);
 });
@@ -61,6 +61,7 @@ it("NocoDB v3: a refused, moved, endless or unknown answer is not read at all", 
   const cases: Record<string, (object | number)[]> = {
     "unknown column": [422], refused: [403], "second page fails": [{ records: [record(1)], ...more }, 500],
     "a row twice": [{ records: [record(1)], ...more }, { records: [record(1)] }], "empty page with more": [{ records: [], ...more }],
+    "nothing found, as with a text column": [{ records: [] }],
     "v2 shape": [{ list: [], pageInfo: { totalRows: 0, isLastPage: true } }], "no id": [{ records: [{ fields: {} }] }], "strange next": [{ records: [record(1)], next: 2 }],
     "over the limit": [{ records: many(0), ...more }, { records: many(1000), ...more }, { records: [record(5000)] }],
   };
@@ -68,4 +69,24 @@ it("NocoDB v3: a refused, moved, endless or unknown answer is not read at all", 
     nocodb(pages);
     await expect(readReports(v3, asOf), name).rejects.toThrow();
   }
+});
+it("NocoDB v2: every page of the view asks only for the period, by the name of the column there", async () => {
+  const v2 = { url: "https://register.invalid/api/v2/tables/table1/records", key: randomUUID(), view: "vw1" };
+  const row = (Id: number) => ({ Id, run_key: `r${Id}`, agent_id: "a", status: "done", Started: "2026-12-25T11:00:00Z" });
+  const page = (list: object[], totalRows: number, isLastPage: boolean) => ({ list, pageInfo: { totalRows, isLastPage } });
+  const fields = { run_key: "run_key", agent_id: "agent_id", started_at: "Started", status: "status" };
+  let asked = nocodb([page([row(1)], 2, false), page([row(2)], 2, true)]);
+  expect((await readReports({ ...v2, fields }, asOf)).weekly).toMatchObject({ complete: true, agents: [{ runs: 2 }] });
+  expect(asked.map(({ url }) => [url.searchParams.get("where"), url.searchParams.get("viewId"), url.searchParams.get("offset")]))
+    .toEqual([["@(Started,gte,exactDate,2026-12-17)", "vw1", "0"], ["@(Started,gte,exactDate,2026-12-17)", "vw1", "1"]]);
+  // The day is the one in UTC, also just after midnight there.
+  asked = nocodb([page([], 0, true)]);
+  await expect(readReports(v2, Date.parse("2027-01-05T00:00:01Z"))).rejects.toThrow();
+  expect(asked[0]!.url.searchParams.get("where")).toBe("@(started_at,gte,exactDate,2026-12-28)");
+});
+it("the projection without a view is asked as before, with no filter, and may be empty", async () => {
+  const asked = nocodb([{ version: 1, table: "agent_reports", generatedAt: new Date(asOf).toISOString(), complete: true, rows: [] }]);
+  const url = "https://register.invalid/agent-reports";
+  expect((await readReports({ url, key: randomUUID() }, asOf)).weekly).toMatchObject({ complete: true, agents: [] });
+  expect(asked[0]!.url.href).toBe(url);
 });
