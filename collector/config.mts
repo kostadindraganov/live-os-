@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
+import { aliases, type Plan } from "./answers.mts";
 
 /** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
 export interface Target { url: string; key: string }
@@ -18,6 +19,7 @@ export interface Config {
   /** The read-only Archestra gateway the pillar counts are read through. */
   gatewaySlug: string;
   targets: Partial<Record<TargetName, Target>>;
+  probes?: Plan;
   audit?: Target & { view?: string; datesView?: string };
 }
 
@@ -90,8 +92,19 @@ export function readConfig(env: Env): Config {
     if (datesView && (!view || !/^[a-z0-9_-]{1,80}$/i.test(datesView))) throw new Error("Invalid audit dates view");
     audit = { url: url.href, key, view, datesView };
   }
+  let probes: Plan | undefined;
+  if (env.ANSWER_PROBES_FILE) {
+    const url = new URL(env.ANSWER_PROBE_URL ?? "");
+    const key = readKeyFrom(env, "ANSWER_PROBE_KEY");
+    if (url.search || url.username || url.password || url.hash ||
+        !(url.protocol === "https:" || (url.protocol === "http:" && isPrivateHost(url.hostname)))) throw Error("Invalid answer endpoint");
+    if (!key || key === readKey || key === audit?.key || Object.values(targets).some((t) => key === t.key)) throw Error("A dedicated probe credential is required");
+    let rows: unknown;
+    try { rows = JSON.parse(readFileSync(env.ANSWER_PROBES_FILE, "utf8")); } catch { throw Error("Unreadable probe allowlist"); }
+    probes = { url: url.href, key, aliases: aliases(rows), paid: env.ANSWER_ALLOW_METERED === "yes" };
+  }
   return {
-    host, port, readKey, targets, audit, scripts: scripts === "systemd",
+    host, port, readKey, targets, audit, probes, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },

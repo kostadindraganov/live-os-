@@ -10,14 +10,16 @@ export type Trouble = "unreachable" | "denied" | "unreadable";
 /** Messages here are written by us. An answer's own text never gets in: it may hold a secret. */
 export class ReadError extends Error {
   readonly trouble: Trouble;
+  readonly status?: number;
 
-  constructor(trouble: Trouble, message: string) {
+  constructor(trouble: Trouble, message: string, status?: number) {
     super(message);
     this.trouble = trouble;
+    this.status = status;
   }
 }
 
-export async function request(url: string, headers: Record<string, string>, body?: unknown): Promise<{ text: string; headers: Headers }> {
+export async function request(url: string, headers: Record<string, string>, body?: unknown, limit = MAX_BYTES): Promise<{ text: string; headers: Headers }> {
   let response: Response;
   const chunks: Uint8Array[] = [];
   try {
@@ -31,7 +33,7 @@ export async function request(url: string, headers: Record<string, string>, body
     let size = 0;
     for await (const chunk of response.body ?? []) {
       size += chunk.byteLength;
-      if (size > MAX_BYTES) throw new ReadError("unreadable", "answer is too large");
+      if (size > limit) throw new ReadError("unreadable", "answer is too large");
       chunks.push(chunk);
     }
   } catch (error) {
@@ -40,7 +42,7 @@ export async function request(url: string, headers: Record<string, string>, body
   }
   const { status } = response;
   if (status === 401 || status === 403) throw new ReadError("denied", `answered ${status}`);
-  if (status >= 500) throw new ReadError("unreachable", `answered ${status}`);
+  if (status >= 500) throw new ReadError("unreachable", `answered ${status}`, status);
   if (!response.ok) throw new ReadError("unreadable", `answered ${status}`);
   return { text: Buffer.concat(chunks).toString("utf8"), headers: response.headers };
 }

@@ -78,6 +78,10 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Скилове", skills?.toString(), WandSparkles],
     ["Роля", agent ? node.role : undefined, Users],
     ["Модел / combo", agent ? node.modelName ?? "Не се чете" : undefined, Layers],
+    ["Проба за отговор", agent || node.kind === "model" ? !node.answerCheck ? "Не се проверява"
+      : node.answerCheck.outcome === "pending" ? "Чака проба" : state === "unknown" ? "Не се потвърждава"
+      : node.answerCheck.outcome === "answered" ? "Отговаря" : "Без потвърден отговор" : undefined, Clock],
+    ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
     ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
     [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Не се чете" : undefined, History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
@@ -118,6 +122,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       )}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
+          : node.answerCheck ? "Няма потвърден скорошен отговор. Наличието в каталога не е проверка."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}

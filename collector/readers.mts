@@ -22,6 +22,7 @@ export interface Row {
   modelName?: string;
   toolNames?: string[];
   catalogOnly?: boolean;
+  answerCheck?: import("./answers.mts").Answer;
   toolsCount?: number;
   scope?: string;
   lastUsedAt?: string;
@@ -335,13 +336,20 @@ export async function archestraUsage(t: Target): Promise<Reading> {
 /* ---------- 9Router ---------- */
 
 /** The list shows what can be asked for, not whether a model answers. The rows say so. */
-export async function ninerouter(t: Target): Promise<Reading> {
+export async function ninerouter(t: Target, probes?: Config["probes"]): Promise<Reading> {
   const answer = await getJson(`${t.url}/v1/models`, { Authorization: `Bearer ${t.key}` });
   const models = list(isObject(answer) ? answer.data : undefined, "models");
   if (models.length === 0) throw new ReadError("unreadable", "the list of models is empty");
   const rows = models.filter((m) => m.owned_by === "combo").flatMap((m) => row("ninerouter", "combo", m.id, m.id, {
     kind: "model", state: "ok", about: "Комбинация от модели. Тук се вижда, че е настроена, не дали всеки модел отговаря.",
   }));
+  // Only a selected, currently listed model gets a separate row. A provider is not a model.
+  for (const a of probes?.aliases ?? []) {
+    if (!a.node.startsWith("ninerouter/model/") || (!probes?.paid && a.cost !== "free")) continue;
+    if (models.some((m) => m.owned_by !== "combo" && m.id === a.route)) {
+      rows.push(...row("ninerouter", "model", a.node.slice("ninerouter/model/".length), a.route, { kind: "model", state: "ok" }));
+    }
+  }
   // Hundreds of single models would bury the map, so they are counted by provider.
   const providers = Map.groupBy(models.filter((m) => m.owned_by !== "combo"), (m) => String(m.owned_by ?? ""));
   for (const [name, own] of providers) {

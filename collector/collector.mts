@@ -1,5 +1,6 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
+import { AnswerChecks, type AnswerMemory } from "./answers.mts";
 import { readAudit } from "./audit.mts";
 import { readBoard, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
@@ -62,7 +63,7 @@ function sources(config: Config, show?: Show): Source[] {
     ...(archestra ? ([
       ["skills", archestraSkills], ["actions", archestraActions], ["guardrails", archestraGuardrails], ["limits", archestraLimits], ["usage", archestraUsage],
     ] as const).map(([sight, read]) => ({ ...make(`archestra-${sight}`, "archestra", "archestra", () => read(archestra)), sight })) : []),
-    router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router)),
+    router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router, config.probes)),
     cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
@@ -77,6 +78,7 @@ export class Collector {
   readonly sources: Source[];
   private readonly memory = new Map<string, Memory>();
   private readonly changes = new Changes();
+  private readonly answers = new AnswerChecks();
   private lastMade = 0;
   documents: { status: string; feed: string } | null = null;
   madeAt = 0;
@@ -135,6 +137,14 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
+    if (this.config.probes) {
+      const fresh = this.sources.flatMap((s) => {
+        const m = this.of(s);
+        return m.readAt === startedAt && !m.trouble ? m.rows : [];
+      });
+      // A read-only/--once collector can label selected rows as unproven but can never spend a slot.
+      await this.answers.tick(this.config.probes, this.config.stateFile ? fresh : [], now, () => this.save());
+    }
     this.publish(startedAt, await audit);
     this.save();
   }
@@ -240,7 +250,7 @@ export class Collector {
       // The newer report wins; on a tie the reader's own row wins over the generic one.
       if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
     }
-    const nodes = [...byId.values()].slice(0, 3000);
+    const nodes = [...byId.values()].slice(0, 3000).map((n) => this.answers.project(n, Date.parse(startedAt)));
     const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
       .filter((id) => !byId.has(id)).slice(0, 3000);
     // The rest is what we last knew, kept for the map to age. It is no news.
@@ -268,23 +278,26 @@ export class Collector {
   }
 
   /** Kept over a restart, so a system that is down at that moment does not vanish from the map. */
-  private save(): void {
-    if (!this.config.stateFile) return;
+  private save(): boolean {
+    if (!this.config.stateFile) return false;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, answers: this.answers.memory }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
+      return true;
     } catch {
       this.log("[collector] cannot save its state");
+      return false;
     }
   }
 
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory };
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; answers?: AnswerMemory };
       for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
       this.changes.restore(saved.changes);
+      if (Array.isArray(saved.answers?.results)) this.answers.memory = saved.answers;
       // A clock that was far ahead must not push our times into the future for good.
       if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;
     } catch (error) {

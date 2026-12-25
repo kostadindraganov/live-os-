@@ -38,6 +38,7 @@ const SourceNodeShape = z.object({
   modelName: Text(96).optional(),
   toolNames: z.array(Text(96)).max(24).optional(),
   catalogOnly: z.boolean().optional(),
+  answerCheck: z.object({ outcome: z.enum(["answered", "empty", "wrong", "transport", "unavailable", "pending"]), at: Time.optional() }).optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
