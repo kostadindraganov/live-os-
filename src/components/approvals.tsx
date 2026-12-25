@@ -56,6 +56,18 @@ export function ApprovalsProvider({ initial, children }: { initial: ApprovalsVie
     setOffline(next === null);
   });
 
+  // A signal carries no decision or data. Re-read from the owner-only endpoint, never trust another tab.
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel("liveos-approval-updates");
+    channel.onmessage = () => {
+      void fetch("/api/approvals", { cache: "no-store" }).then(async (response) => {
+        if (response.ok) show(await response.json() as ApprovalsView);
+      }).catch(() => setOffline(true));
+    };
+    return () => channel.close();
+  }, []);
+
   /** The answer to our question was lost, so ask what is written now. It never claims more than it saw. */
   const check = async (id: string): Promise<string> => {
     try {
@@ -113,6 +125,10 @@ export function ApprovalsProvider({ initial, children }: { initial: ApprovalsVie
   const decide = async (item: ApprovalView, decision: Decision) => {
     setNotice(null);
     const problem = await write(item, decision);
+    if (typeof BroadcastChannel !== "undefined") {
+      const signal = new BroadcastChannel("liveos-approval-updates");
+      signal.postMessage("refresh"); signal.close();
+    }
     setNotice(problem ?? `${decision === "approve" ? "Разрешено" : "Отказано"}: ${item.agent}, ${item.tool}.`);
   };
 
@@ -214,7 +230,7 @@ export function ApprovalsBell() {
     setLater(JSON.parse(sessionStorage.getItem(LATER) ?? "[]") as string[]);
   }, []);
   const waiting = view.items.filter((i) => isWaiting(i, now));
-  const next = later && path !== "/approvals" ? waiting.find((i) => !later.includes(i.id)) : undefined;
+  const next = later && path !== "/approvals" && path !== "/channels/alerts" && !path.startsWith("/inbox/") ? waiting.find((i) => !later.includes(i.id)) : undefined;
   const postpone = (id: string) => {
     const list = [...(later ?? []), id].slice(-200);
     sessionStorage.setItem(LATER, JSON.stringify(list));

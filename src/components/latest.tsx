@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import type { LatestView } from "@/lib/contract";
 import { ageText, sourceProblem } from "@/lib/state";
-import { LEVEL } from "./channel-feed";
+import { LEVEL } from "./channel-level";
 import { useLive, usePolling } from "./live-store";
 import { Num } from "./num";
 import { PROBLEM, Tile } from "./tile";

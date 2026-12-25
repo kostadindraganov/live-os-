@@ -1,4 +1,5 @@
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
+import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
 import { ReadError, getJson, parse, request } from "./http.mts";
 
@@ -12,7 +13,15 @@ export interface Row {
   active?: boolean;
   issues?: number;
   blockedReason?: string;
+  blockedBy?: string;
+  independentFault?: true;
+  stoppedSince?: string;
+  problemSince?: string;
   about?: string;
+  role?: string;
+  modelName?: string;
+  toolNames?: string[];
+  catalogOnly?: boolean;
   toolsCount?: number;
   scope?: string;
   lastUsedAt?: string;
@@ -43,8 +52,10 @@ export interface Item {
   body?: string;
   source: string;
   occurredAt: string;
+  approvalNotice?: true;
 }
-export interface Reading { rows: Row[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
+export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
+  work?: WorkSource;
   acts?: Act[];
   /** Plain numbers about this part of Archestra. */
   facts?: { label: string; value: string }[];
@@ -77,6 +88,26 @@ function row(parentId: string, group: string, id: unknown, label: unknown, rest:
 
 const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its management API takes no "Bearer"
 
+/** Keep only public profile labels. Never forward prompt, tool settings, unstructured records or account fields. */
+export function agentProfile(a: Record<string, unknown>): Partial<Row> {
+  const model = isObject(a.model) ? a.model : undefined;
+  const names = Array.isArray(a.tools) ? a.tools.flatMap((t) => {
+    const label = typeof t === "string" ? t : isObject(t) ? (isObject(t.tool) ? t.tool.name : t.name) : null;
+    return typeof label === "string" && /^[a-z0-9._:/-]{1,96}$/i.test(label) ? [label] : [];
+  }) : [];
+  const status = text(a.status, 20)?.toLowerCase();
+  const stopped = a.enabled === false || status === "disabled" || status === "stopped";
+  const blocked = status === "blocked" || status === "error";
+  return {
+    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240),
+    modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model, 96),
+    toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length === names.length ? names.length : undefined),
+    toolNames: names.length ? [...new Set(names)].slice(0, 24) : undefined,
+    state: stopped ? "stopped" : blocked ? "blocked" : "ok",
+    catalogOnly: !stopped && !blocked && !["ok", "running", "active", "ready"].includes(status ?? ""),
+  };
+}
+
 export async function archestraAgents(t: Target): Promise<Reading> {
   // A gateway named for a known client is the real line between Archestra and that client.
   const CLIENT: [RegExp, string][] = [
@@ -85,14 +116,25 @@ export async function archestraAgents(t: Target): Promise<Reading> {
   ];
   const rows: Row[] = [];
   const links: Link[] = [];
+  const removed: string[] = [];
   for (let offset = 0; offset < 2000; offset += 100) {
-    const query = `agentTypes=agent,mcp_gateway&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
+    const query = `agentTypes=agent,mcp_gateway&includeTools=true&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
     const page = await getJson(`${t.url}/api/agents?${query}`, archestraHeaders(t));
     if (!isObject(page) || !isObject(page.pagination)) throw new ReadError("unreadable", "agents page has another shape");
     for (const a of list(page.data, "agents")) {
       const gateway = a.agentType === "mcp_gateway";
       const name = text(a.name, 60);
       const known = gateway && name ? CLIENT.find(([pattern]) => pattern.test(name))?.[1] : undefined;
+      if (a.deletedAt || a.status === "deleted") {
+        const part = idPart(a.id);
+        if (!gateway && part) removed.push(`archestra/agent/${part}`);
+        else if (gateway && known && part) removed.push(`archestra/gateway/${part}`);
+        else if (gateway && name && !known) {
+          const slug = idPart(a.slug) ?? part;
+          if (slug) removed.push(`client/${slug}`);
+        }
+        continue;
+      }
       if (gateway && name && !known) {
         // A new bot/client gateway stands on the map by itself, with a line to Archestra.
         // No manual list: whatever gateway the collector can see appears here.
@@ -114,7 +156,8 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         about: gateway ? "Врата, през която клиентите стигат до инструментите." : undefined,
         toolsCount: count(a.toolsCount),
         scope: scope(a.scope),
-        lastUsedAt: time(a.lastUsedAt),
+        lastUsedAt: time(a.lastUsedAt ?? a.lastActivityAt),
+        ...(!gateway ? agentProfile(a) : {}),
         key: idPart(a.id),
       });
       rows.push(...made);
@@ -124,7 +167,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
     }
     if (page.pagination.hasNext !== true) break;
   }
-  return { rows, links };
+  return { rows, links, removed };
 }
 
 /** A tool server named after a known system is the real connection to it. */
@@ -140,10 +183,17 @@ export async function archestraMcp(t: Target): Promise<Reading> {
     getJson(`${t.url}/api/mcp_server`, archestraHeaders(t)),
   ]);
   const installs = Map.groupBy(list(installed, "installed servers"), (s) => s.catalogId);
+  const removed: string[] = [];
   const rows: Row[] = [];
   const links: Link[] = [];
   for (const item of list(catalog, "catalog")) {
-    const copies = installs.get(item.id) ?? [];
+    const allCopies = installs.get(item.id) ?? [];
+    const copies = allCopies.filter((s) => !s.deletedAt && s.status !== "deleted");
+    if (item.deletedAt || item.status === "deleted" || (allCopies.length && !copies.length && item.serverType !== "builtin")) {
+      const part = idPart(item.id);
+      if (part) removed.push(`archestra/mcp/${part}`);
+      continue;
+    }
     // In the catalog but never installed: nothing runs, so there is nothing to report.
     if (copies.length === 0 && item.serverType !== "builtin") continue;
     const failed = copies.filter((s) => s.localInstallationStatus === "error");
@@ -154,6 +204,8 @@ export async function archestraMcp(t: Target): Promise<Reading> {
     const made = row("archestra", "mcp", item.id, item.name, {
       kind: "mcp",
       state: stopped ? "blocked" : "ok",
+      // A measured installation or account failure is independent of the hub.
+      independentFault: stopped ? true : undefined,
       blockedReason: !stopped ? undefined : failed.length > 0 ? "Инсталацията завърши с грешка. Подробностите са в Archestra." : "Достъпът до услугата е изтекъл. Трябва нов вход в Archestra.",
       issues: stopped ? 0 : broken + copies.filter((s) => s.reinstallRequired === true).length,
       toolsCount: count(item.toolCount),
@@ -164,7 +216,7 @@ export async function archestraMcp(t: Target): Promise<Reading> {
     const to = LEADS_TO.find(([pattern]) => pattern.test(String(item.name).replace(/[_-]/g, " ")))?.[1];
     if (made[0] && to && !links.some((l) => l.to === to)) links.push({ from: made[0].id, to, active: false });
   }
-  return { rows, links };
+  return { rows, links, removed };
 }
 
 /* ---------- Archestra: skills, the log, limits and usage ---------- */
@@ -469,6 +521,7 @@ const EVENT_LISTS = ["events", "items", "notifications", "data", "result"];
 const NOTIFY_TYPE: Record<string, { channel: Item["channel"]; level: Item["level"] }> = {
   info: { channel: "reports", level: "info" },
   alarm: { channel: "alerts", level: "attention" },
+  task_update: { channel: "reports", level: "info" },
   bot_stuck: { channel: "alerts", level: "blocked" },
   approval_request: { channel: "alerts", level: "attention" },
   decision: { channel: "reports", level: "info" },
@@ -502,7 +555,7 @@ export function readEvents(answer: unknown): Item[] {
     const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel
       ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
     if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
-    return { id: `notify/${id}`, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    return { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
   });
   return items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 900);
 }
@@ -518,6 +571,7 @@ export async function notify(t: Target, tools: Config["notifyTools"]): Promise<R
     }],
     items,
     requests: readRequests(eventList(events)),
+    work: notifyWork(eventList(events)),
   };
 }
 
@@ -540,6 +594,7 @@ interface PillarReading {
   issues?: number;
   about?: string;
   blockedReason?: string;
+  blockedBy?: string;
   children?: Row[];
 }
 
@@ -569,6 +624,7 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
   const ok = (v: unknown): v is Json => isObject(v);
   const failed = (what: string): PillarReading => ({
     state: "blocked",
+    blockedBy: "archestra",
     blockedReason: `${what} не се чете през Archestra в момента.`,
   });
 
@@ -668,7 +724,7 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
   for (const [id, reading] of Object.entries(byPillar)) {
     rows.push({
       id, kind: "system", state: reading.state, issues: reading.issues,
-      about: reading.about, blockedReason: reading.blockedReason, stats: reading.stats,
+      about: reading.about, blockedReason: reading.blockedReason, blockedBy: reading.blockedBy, stats: reading.stats,
     });
     rows.push(...(reading.children ?? []));
     links.push({ from: "archestra", to: id, active: false });
@@ -714,6 +770,8 @@ export async function proxmox(t: Target): Promise<Reading> {
   rows.push({
     id: "proxmox", kind: "system",
     state: offline.length ? "blocked" : "ok",
+    // A single measured host outage is the cause, not a second problem with the cluster.
+    blockedBy: offline.length === 1 ? rows.find((r) => r.state === "blocked")?.id : undefined,
     blockedReason: offline.length ? `${offline.length} ${offline.length === 1 ? "машина не отговаря" : "машини не отговарят"}.` : undefined,
     stats: [
       { label: "Машини", value: String(nodes.length) },

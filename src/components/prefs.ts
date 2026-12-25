@@ -7,9 +7,9 @@ export const OPTIONS = {
   /** Seconds between two looks. The source itself is new once a minute, so more than that would only show older data. */
   poll: [30, 60],
 } as const;
-type Prefs = { [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] };
+type Prefs = { [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] } & { bots: number };
 
-const DEFAULTS: Prefs = { map: "2d", poll: 30 };
+const DEFAULTS: Prefs = { map: "2d", poll: 30, bots: 1 };
 const KEY = "liveos-prefs";
 const listeners = new Set<() => void>();
 let current: Prefs | null = null;
@@ -20,9 +20,10 @@ function read(): Prefs {
   try {
     saved = (JSON.parse(localStorage.getItem(KEY) ?? "{}") as typeof saved | null) ?? {};
   } catch { /* storage is blocked or holds something else: the defaults then */ }
-  const pick = <K extends keyof Prefs>(name: K): Prefs[K] =>
+  const pick = <K extends keyof typeof OPTIONS>(name: K): Prefs[K] =>
     (OPTIONS[name] as readonly unknown[]).includes(saved[name]) ? saved[name] as Prefs[K] : DEFAULTS[name];
-  return (current = { map: pick("map"), poll: pick("poll") });
+  const bots = typeof saved.bots === "number" && Number.isInteger(saved.bots) && saved.bots >= 0 && saved.bots <= 15 ? saved.bots : DEFAULTS.bots;
+  return (current = { map: pick("map"), poll: pick("poll"), bots });
 }
 
 export function setPref<K extends keyof Prefs>(name: K, value: Prefs[K]): void {

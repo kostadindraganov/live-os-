@@ -300,3 +300,11 @@ describe("approvals: settings and the collector", () => {
     expect(withoutRequest(`Виж в Live OS.\napproval: ${JSON.stringify(details)}`)).toBe("Виж в Live OS.");
   });
 });
+
+it("keeps pending deep links beyond the first 100 and caps history, not decisions", () => {
+  book.ingest(doc(0, ...Array.from({ length: 150 }, (_, i) => ask(String(i).padStart(3, "0")))), T0);
+  expect(book.list(T0)).toHaveLength(150);
+  expect(book.decide("request-149", "deny", digest("149"), T0)).toBe("written");
+  expect(book.list(T0).filter((i) => i.status === "pending")).toHaveLength(149);
+  expect(book.list(T0 + 25 * HOUR)).toHaveLength(100);
+});

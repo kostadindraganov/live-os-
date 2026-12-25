@@ -4,6 +4,7 @@ import { ArrowUp, MapPin, MessagesSquare, Plus, Square, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { leaveToLogin, useLiveStore } from "../live-store";
 import { Tile } from "../tile";
+import { Repair, repairMessage, submitRepair } from "../repair";
 import { Answer } from "./answer";
 import { type Topic, useChat, useChatStore } from "./chat-store";
 import type { WorkersAgent } from "./workers-agent";
@@ -46,6 +47,18 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   const [topic, setTopic] = useState<Topic | null>(null);
   const [phase, setPhase] = useState<"idle" | "sending" | "receiving">("idle");
   const busy = phase !== "idle";
+  const prepared = useChat((s) => s.prepared);
+  const fillPrepared = useEffectEvent(() => {
+    if (!prepared || busy || draft) return;
+    setTopic(null); setDraft(prepared);
+    chat.setState({ prepared: undefined });
+    box.current?.focus();
+  });
+  useEffect(() => {
+    if (!prepared || busy) return;
+    const frame = requestAnimationFrame(() => fillPrepared());
+    return () => cancelAnimationFrame(frame);
+  }, [prepared, busy]);
 
   useEffect(() => () => {
     pending.current?.agent?.abortRun();
@@ -114,8 +127,20 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       }
     }
   };
+  const [ordered, setOrdered] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const order = async (text: string) => {
+    const id = topic?.id ?? new URL(window.location.href).searchParams.get("node");
+    setDraft(""); append("Ти", text);
+    if (!id) return append("Състояние", "Отвори червения възел, за да знам кой проблем имаш предвид.");
+    setCreating(true);
+    const r = await submitRepair({ kind: "node", id }, store.getState().csrfToken);
+    setCreating(false); setOrdered(r.receipt ? id : null); append("Състояние", repairMessage(r));
+  };
   const send = () => {
     const text = draft.trim();
+    if (creating || pending.current) return;
+    if (/^оправи го[.!]?$/iu.test(text)) { void order(text); return; }
     if (text && !pending.current) void run({ text }, topic);
   };
   /** "Обясни" was pressed. It begins a new talk with the agent, and what was said before stays on the screen. */
@@ -191,6 +216,11 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       </div>
       {ready && (
         <form className="border-t border-edge bg-white px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); send(); }}>
+          {prepared && !busy && draft && (
+            <button type="button" className="min-h-12 text-left font-semibold underline" onClick={() => {
+              setTopic(null); setDraft(prepared); chat.setState({ prepared: undefined }); box.current?.focus();
+            }}>Замени черновата с въпроса за задачата</button>
+          )}
           {topic && (
             <div data-topic={topic.id}>
               <p className="flex items-center gap-2 font-semibold">
@@ -199,10 +229,10 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
                   <X aria-hidden="true" className="size-5" /><span className="sr-only">Махни темата {topic.label}</span>
                 </button>
               </p>
-              {/* No button: there is nothing behind it yet. See docs/CHAT.md. */}
-              <p className="mb-2 text-soft">Задача за поправка не може да се пусне оттук. Live OS още няма достъп до борда.</p>
+              <Repair key={`${topic.id}-${ordered}`} kind="node" id={topic.id} />
             </div>
           )}
+          {!topic && ordered && <Repair key={ordered} kind="node" id={ordered} />}
           <label className="sr-only" htmlFor="chat-input">Съобщение</label>
           <div className="flex items-end gap-2">
             <textarea ref={box} id="chat-input" rows={1} maxLength={4000} readOnly={busy} value={draft}

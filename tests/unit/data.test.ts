@@ -529,3 +529,28 @@ describe("known systems", () => {
     }
   });
 });
+
+it("one recent root keeps its ten effects when a poll fails or is unreadable, but only until it expires", async () => {
+  const { getStatus } = await import("@/server/data");
+  const { summarize } = await import("@/lib/state");
+  vi.useFakeTimers({ now: T0 });
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const snapshot = new SnapshotKeeper();
+  const children = Array.from({ length: 10 }, (_, i) => node(`mcp-${i}`, {
+    state: "blocked", parentId: "archestra", kind: "mcp", blockedBy: "archestra",
+  }));
+  const load = vi.fn().mockResolvedValueOnce(snap(0, [node("archestra", { state: "blocked", kind: "system" }), ...children]))
+    .mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
+  vi.stubGlobal("__liveosStore", { mode: "live", snapshot, statusPoller: new Poller("status", load, snapshot) });
+  for (const [age, source] of [[0, "ok"], [30_000, "failing"], [60_000, "invalid"]] as const) {
+    vi.setSystemTime(T0 + age);
+    const view = await getStatus();
+    expect(view.source.state).toBe(source);
+    expect(summarize(view.nodes, Date.now()).blocked.map((n) => n.id)).toEqual(["archestra"]);
+    expect(view.nodes.filter((v) => stateOf(v, Date.now()) === "affected")).toHaveLength(10);
+  }
+  vi.setSystemTime(T0 + STALE_AFTER_MS + 1);
+  const expired = (await getStatus()).nodes;
+  expect(expired.some((v) => v.cause)).toBe(false);
+  expect(expired.filter((v) => stateOf(v, Date.now()) === "unknown")).toHaveLength(11);
+});

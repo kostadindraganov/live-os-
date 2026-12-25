@@ -1,16 +1,27 @@
 "use client";
 
+import { Warehouse } from "lucide-react";
 import Link from "next/link";
+import { useChunk } from "./use-chunk";
+const loadGarage = () => import("./garage").then((m) => m.Garage);
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef } from "react";
+import type { Briefing } from "@/lib/briefing";
 import type { LatestView } from "@/lib/contract";
 import { MAX_EXTRA, WIDE } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, mapAncestor, summarize, verdict } from "@/lib/state";
+import { BriefButton, BriefPanel, useBriefing } from "./briefing";
+import { visibleScores } from "@/lib/scores";
+import { usePref } from "./prefs";
+import { ScoreStrip } from "./score-strip";
 import { Latest } from "./latest";
-import { LiveMap } from "./live-map";
+import { LiveMap } from "./live-map-3d";
 import { useLive, useTree } from "./live-store";
 import { NodePanel } from "./node-panel";
+import { Stalled } from "./stalled";
 import { StateMark } from "./state-mark";
+
+const loadScore = () => import("./score-panel").then((m) => m.ScorePanel);
 
 const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
   { state: "ok", active: true, label: ACTIVE_LABEL },
@@ -21,14 +32,17 @@ const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
   { state: "not_connected", label: STATE_LABEL.not_connected },
 ];
 
-export function Overview({ latest }: { latest: LatestView }) {
+export function Overview({ latest, briefing }: { latest: LatestView; briefing: Briefing | null }) {
+  const { report, offline } = useBriefing(briefing);
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const source = useLive((s) => s.status.source);
   const online = useLive((s) => s.online);
   const doubt = doubtAbout(source, now, online);
   const tree = useTree();
-  const selectedId = useSearchParams().get("node");
+  const params = useSearchParams();
+  const selectedId = params.get("node");
+  const away = !!report && !selectedId && params.get("view") === "brief";
   const select = (id: string | null) =>
     window.history.pushState(null, "", id ? `/?node=${encodeURIComponent(id)}` : "/");
 
@@ -39,11 +53,17 @@ export function Overview({ latest }: { latest: LatestView }) {
     select(id);
   };
   const openOnMapId = selectedId ? mapAncestor(tree, selectedId)?.id : undefined;
+  const parking = !selectedId && params.get("view") === "garage";
+  const { part: Garage, failed: garageFailed, retry: retryGarage } = useChunk(loadGarage, parking);
+  const scores = visibleScores(usePref("bots"));
+  const score = !selectedId && !away && !parking ? scores.find((id) => id === params.get("score")) : undefined;
+  const { part: ScorePanel, failed: scoreFailed, retry: retryScore } = useChunk(loadScore, !!score);
+  const panelKey = score ? `@${score}` : parking ? "@garage" : away ? "@brief" : openOnMapId;
   const wasOpen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const closed = wasOpen.current;
-    wasOpen.current = openOnMapId;
-    if (closed === undefined || openOnMapId !== undefined) return;
+    wasOpen.current = panelKey;
+    if (closed === undefined || panelKey !== undefined) return;
     const find = (selector: string | null) => {
       const element = selector ? document.querySelector<HTMLElement>(selector) : null;
       return element?.checkVisibility() ? element : null; // an MCP may have been folded away meanwhile
@@ -51,23 +71,23 @@ export function Overview({ latest }: { latest: LatestView }) {
     const heading = find("#attention-title");
     if (selectedId === null) {
       // Closed by button or by Back: go back to where it was opened, else to its building, else to the list.
-      (find(opener.current) ?? find(`[data-node="${CSS.escape(closed)}"]`) ?? heading)?.focus();
+      (find(opener.current) ?? (closed === "@brief" ? find("#brief-open") : null) ?? find(`[data-node="${CSS.escape(closed)}"]`) ?? heading)?.focus();
       opener.current = null;
     } else if (document.activeElement === document.body) {
       // The open part was removed by a refresh and took the focus with it.
       heading?.focus();
     }
-  }, [openOnMapId, selectedId]);
+  }, [panelKey, selectedId]);
 
   // Esc closes the open panel, wherever the keyboard is.
-  const close = useEffectEvent(() => { if (selectedId !== null) select(null); });
+  const close = useEffectEvent(() => { if (selectedId !== null || away || parking || score) select(null); });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); }; // a card above the panel closes first
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const { unknown, notConnected, blocked } = summarize(nodes, now);
+  const { unknown, notConnected, blocked, stopped } = summarize(nodes, now);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
@@ -76,7 +96,7 @@ export function Overview({ latest }: { latest: LatestView }) {
   const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id]).length - MAX_EXTRA);
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
-  const open = openOnMapId !== undefined;
+  const open = panelKey !== undefined;
 
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-8">
@@ -84,10 +104,32 @@ export function Overview({ latest }: { latest: LatestView }) {
         {/* Said to a screen reader. On the screen the sign in the header says it. */}
         <h1 className="sr-only" data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
         {rest.length > 0 && <p className="sr-only">{rest.join(" ")}</p>}
+        <div className={open ? "max-lg:hidden" : ""}>
+          <ScoreStrip ids={scores} selected={score} open={(id) => {
+            if (score === id) return select(null);
+            opener.current = `#score-${id}`;
+            window.history.pushState(null, "", `/?score=${id}`);
+          }} />
+        </div>
+        {report && <BriefButton report={report} offline={offline} open={open} onOpen={() => {
+          if (away) return select(null);
+          opener.current = "#brief-open";
+          window.history.pushState(null, "", "/?view=brief");
+        }} />}
         {/* Folded, not removed: a map that is drawn again would replay its last movements. */}
         <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open}>
-        <div>
-          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} />
+        <div className="mt-2">
+          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} garage={stopped.length > 0 && (
+            <button type="button" id="garage-open" aria-expanded={parking} title="Гараж" className="btn btn-plain mr-auto !px-3"
+              onClick={() => {
+                if (parking) return select(null);
+                opener.current = "#garage-open";
+                window.history.pushState(null, "", "/?view=garage");
+              }}>
+              <Warehouse aria-hidden="true" className="size-5 text-soft" /><span className="sr-only">Гараж, спрени: </span>
+              <span key={stopped.length} className="num reveal font-bold">{stopped.length}</span>
+            </button>
+          )} />
         </div>
         {hidden > 0 && (
           <p className="over-map mt-4">
@@ -104,9 +146,14 @@ export function Overview({ latest }: { latest: LatestView }) {
         </div>
       </div>
       <aside className={`over-map ${open ? "" : "max-lg:mt-8"}`} aria-label="Подробности">
-        <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
+        {score ? ScorePanel ? <ScorePanel id={score} close={() => select(null)} />
+          : <div role="status">{scoreFailed ? <button type="button" onClick={retryScore} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
+          : parking ? Garage ? <Garage rows={stopped} select={select} close={() => select(null)} />
+          : <div role="status">{garageFailed ? <button type="button" onClick={retryGarage} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
+          : away && report ? <BriefPanel report={report} offline={offline} select={select} close={() => select(null)} />
+          : <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />}
         {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
-        <div hidden={open}><Latest initial={latest} /></div>
+        <div hidden={open}>{report && <Stalled report={report} offline={offline} />}<Latest initial={latest} /></div>
       </aside>
     </div>
   );

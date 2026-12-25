@@ -4,7 +4,8 @@ import type { FeedItem, MessageView } from "./contract";
 export function dedupe(items: FeedItem[]): MessageView[] {
   const seen = new Map<string, MessageView>();
   for (const item of items) {
-    const key = JSON.stringify([item.channel, item.source, item.nodeId, item.level, item.title, item.body]);
+    // Equal text can describe two distinct approval IDs. Only the pending ID is replaced with a card.
+    const key = JSON.stringify([item.approvalNotice ? item.id : null, item.channel, item.source, item.nodeId, item.level, item.title, item.body]);
     const first = seen.get(key);
     if (first) first.times++;
     else seen.set(key, { ...item, times: 1 });

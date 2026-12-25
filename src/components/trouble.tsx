@@ -3,16 +3,10 @@
 import { ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
-import { type Tree, ageText, isActive, stateOf, summarize, topAncestor } from "@/lib/state";
+import { type Tree, ageText, isActive, stateOf, summarize } from "@/lib/state";
+import { blockedNote, where } from "@/lib/incident-note";
 import { useLive, useTree } from "./live-store";
 import { StateMark } from "./state-mark";
-
-const where = (tree: Tree, node: NodeView) => {
-  const top = topAncestor(tree, node.id);
-  return top && top.id !== node.id ? `${top.label}. ` : "";
-};
-
-export const blockedNote = (tree: Tree, node: NodeView) => `${where(tree, node)}${node.blockedReason ?? "Има проблем, без посочена причина."}`;
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
   const fresh = node.observedAt && stateOf({ ...node, kind: "other" }, now) !== "unknown";
@@ -50,7 +44,7 @@ export function TroubleGroups() {
       {blocked.length > 0 && (
         <div data-trouble="blocked">
           <h3 className="py-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
-          {rows(blocked, (n) => blockedNote(tree, n))}
+          {rows(blocked, (n) => blockedNote(tree, n, now))}
         </div>
       )}
       {folded.map(({ id, title, Icon, list, note }) => list.length > 0 && (

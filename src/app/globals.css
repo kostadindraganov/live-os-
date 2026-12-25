@@ -236,3 +236,71 @@
 @media (prefers-reduced-motion: reduce) {
   .map-node .bld, .bld * { transition: none !important; }
 }
+
+/* Audit scores sit in the page flow, never over the map tools. No extra scroll surface. */
+.score-strip {
+  container-type: inline-size;
+  position: relative; z-index: 10; margin-block: 1rem;
+  display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center;
+  padding: .5rem .75rem; border: 1px solid var(--color-edge); border-radius: 1rem;
+  background: linear-gradient(115deg, #fff, #f7f9fd); box-shadow: var(--shadow-sheet);
+}
+.score-heading { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: .625rem; line-height: 1.35; }
+.score-mark { width: 2.5rem; grid-row: 1 / 3; }
+.score-list { display: flex; flex: 1 1 23rem; flex-wrap: wrap; justify-content: space-evenly; gap: .25rem; }
+.score-list button {
+  display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: .375rem;
+  border-radius: .875rem; font-size: 1rem; font-weight: 650; line-height: 1.2; padding: .375rem;
+  scroll-margin-block: 6rem 10rem;
+}
+.score-list:has(button:nth-child(5)) button { flex-direction: column; }
+.score-list button:is(:hover, :focus-visible, [aria-expanded="true"]) { background: #e7edf6; }
+.score-list button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #a5b5cd; }
+.score-dial {
+  position: relative; display: grid; place-items: center; width: 3.625rem; aspect-ratio: 1;
+  border-radius: 50%; background: linear-gradient(#fff, #f0f4fa);
+  box-shadow: 0 2px 3px #253f6326, inset 0 0 0 1px #dee6ef;
+  font-size: 1.125rem; font-weight: 750; font-variant-numeric: tabular-nums; color: #263e61;
+}
+.score-dial span { color: var(--color-ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .score-dial { transition: transform .18s ease-out; }
+  .score-list button:hover .score-dial { transform: translateY(-2px); }
+}
+@container (width < 50rem) {
+  .score-list button { flex-direction: column; gap: .25rem; padding-inline: .25rem; }
+}
+@container (width < 35rem) {
+  .score-heading { width: 100%; display: flex; gap: .375rem; }
+  .score-mark { width: 1.75rem; }
+  .score-date { margin-left: auto; text-align: right; }
+  .score-list button { padding-inline: 0; flex: 1 0 22%; min-width: 0; }
+  .score-list button[data-score="openmausbot"] > span:last-child { overflow-wrap: anywhere; }
+  .score-dial { width: 3.5rem; font-size: 1rem; }
+}
+.score-strip[data-old="true"] .score-dial { color: #737c88; background: #f1f3f5; }
+.score-strip[data-old="true"] .score-dial span, .score-dial[data-empty="true"] span { color: #454d57; }
+.score-dial[data-empty="true"] { font-size: 1rem; line-height: .97; font-weight: 500; letter-spacing: -.025em; }
+/* The shared stack floats above the bottom navigation. Only the map switch needs a
+   reserved lane: the four primary dials are one row immediately below the verdict. */
+@media (width < 64rem) {
+  [data-map-switch] { margin-right: 4.25rem; scroll-margin-bottom: 10rem; }
+}
+@media (width < 40rem) {
+  .score-strip { margin-block: .75rem; padding-inline: .5rem; }
+  .score-heading { flex-wrap: wrap; }
+  .score-heading > span { white-space: nowrap; }
+  .score-list { gap: .125rem; }
+  .score-list button:nth-child(n+5) { min-width: 2.75rem; }
+  .score-list button[data-score="openmausbot"]:nth-child(n+5) { flex-basis: 39%; }
+}
+@container (width < 18rem) {
+  .score-heading { gap: .25rem; letter-spacing: -.025em; }
+  .score-mark { width: 1.375rem; }
+  .score-list button { letter-spacing: -.025em; }
+}
+@container (35rem <= width < 52rem) {
+  .score-heading:has(+ .score-list button:nth-child(5)) { width: 100%; display: flex; gap: .5rem; }
+  .score-heading:has(+ .score-list button:nth-child(5)) .score-date { margin-left: auto; }
+  .score-heading:has(+ .score-list button:nth-child(5)) .score-mark { width: 1.75rem; }
+}

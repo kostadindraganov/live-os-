@@ -1,18 +1,19 @@
 import type { NodeKind, NodeView, SourceHealth } from "./contract";
 
-export type NodeState = "ok" | "blocked" | "stopped" | "unknown" | "not_connected";
+export type NodeState = "ok" | "blocked" | "affected" | "stopped" | "unknown" | "not_connected";
 
 /** Discovery runs every 30-60 s. Three missed rounds and we no longer claim to know. */
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 /** The server refuses anything further ahead than this, so waiting can never make a bad time look fresh. */
 export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
-export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt">>, now: number): NodeState {
+export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt" | "cause">>, now: number): NodeState {
   if (node.observedAt === null) return "not_connected";
   const age = now - Date.parse(node.observedAt);
   if (age > STALE_AFTER_MS || age < -MAX_CLOCK_SKEW_MS) return "unknown";
   // A script that has never finished a run has proved nothing yet.
   if (node.kind === "script" && node.state === "ok" && !node.lastUsedAt) return "unknown";
+  if (node.state === "blocked" && node.cause && now <= node.cause.until) return "affected";
   return node.state;
 }
 
@@ -21,6 +22,7 @@ export const isActive = (node: NodeView, now: number) => node.active && stateOf(
 export const STATE_LABEL: Record<NodeState, string> = {
   ok: "Изправно",
   blocked: "Има проблем",
+  affected: "Следствие",
   stopped: "Спряно",
   unknown: "Неизвестно",
   not_connected: "Не е свързано",
@@ -105,7 +107,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function dockOrder(tree: Tree, now: number): NodeView[] {
   const rank = (n: NodeView) =>
     stateOf(n, now) === "blocked" ? 0 : stateOf(n, now) === "stopped" ? 1 : n.lastUsedAt && now - Date.parse(n.lastUsedAt) < DAY_MS ? 1 : 2;
-  return (tree.children.get("archestra") ?? []).filter(isUnit)
+  return (tree.children.get("archestra") ?? []).filter((n) => isUnit(n) && stateOf(n, now) !== "stopped")
     .toSorted((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg") || a.id.localeCompare(b.id));
 }
 
@@ -131,7 +133,7 @@ export function summarize(nodes: NodeView[], now: number): Summary {
   };
 }
 
-const isStale = (iso: string, now: number) => now - Date.parse(iso) > STALE_AFTER_MS;
+export const isStale = (iso: string, now: number) => now - Date.parse(iso) > STALE_AFTER_MS;
 
 function sourceTrouble(source: SourceHealth, now: number): string | null {
   if (source.state === "failing") return "Източникът не отговаря";
