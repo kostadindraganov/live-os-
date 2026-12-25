@@ -1,0 +1,90 @@
+import type { FeedItem, NodeKind, SourceLink, SourceNode } from "@/lib/contract";
+
+/**
+ * SAMPLE DATA. Not a measurement of anything. The interface shows a permanent
+ * "Примерни данни" notice whenever this file is the source. It covers every
+ * state on purpose: working, busy, stopped, stale and never connected.
+ */
+const MINUTE = 60_000;
+
+export function mockSnapshot(now = Date.now()) {
+  const at = (agoMs: number) => new Date(now - agoMs).toISOString();
+  const fresh = at(8_000);
+
+  const node = (id: string, parentId: string | null, kind: NodeKind, label: string, extra: Partial<SourceNode> = {}) => ({
+    id, parentId, kind, label, state: "ok" as const, observedAt: fresh, ...extra,
+  });
+  const under = (parent: string, kind: NodeKind, items: [label: string, extra?: Partial<SourceNode>][]) =>
+    items.map(([label, extra]) =>
+      node(`${parent}/${kind}/${label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`, parent, kind, label, extra),
+    );
+
+  const nodes = [
+    node("archestra", null, "system", "Archestra", { active: true }),
+    ...under("archestra", "agent", [
+      ["DevOps Agent", { active: true, about: "Прави промените по системата.", scope: "org", toolsCount: 24, lastUsedAt: at(2 * MINUTE) }],
+      ["Researcher", { state: "blocked", blockedReason: "Липсва достъп до инструмента за търсене. Чака решение от теб.", scope: "org", toolsCount: 18, lastUsedAt: at(41 * MINUTE) }],
+      ["Audit Agent", { about: "Проверява кой харчи излишно.", scope: "org", toolsCount: 16, lastUsedAt: at(6 * 60 * MINUTE) }],
+      ["UI-Designer", { about: "Рисува и проверява екрани.", scope: "org", toolsCount: 19, lastUsedAt: at(27 * MINUTE) }],
+      ["My Assistant", { scope: "org", toolsCount: 21, lastUsedAt: at(12 * MINUTE) }],
+      ["Ops Watcher", { issues: 2, scope: "org", toolsCount: 12, lastUsedAt: at(4 * MINUTE) }],
+    ]),
+    ...under("archestra", "mcp", [
+      ["GitHub", { toolsCount: 41, scope: "org", lastUsedAt: at(3 * MINUTE) }],
+      ["Kaneo", { toolsCount: 26, scope: "org", lastUsedAt: at(1 * MINUTE), active: true }],
+      ["Notify", { toolsCount: 4, scope: "org", lastUsedAt: at(9 * MINUTE) }],
+      ["Karakeep", { toolsCount: 11, scope: "org", lastUsedAt: at(95 * MINUTE) }],
+    ]),
+    node("brain", null, "system", "Brain", { active: true }),
+    ...under("brain", "store", [["Hindsight", { lastUsedAt: at(2 * MINUTE) }], ["brain_queue", { issues: 3 }]]),
+    node("ninerouter", null, "system", "9Router", { active: true }),
+    ...under("ninerouter", "model", [["Free combo", { active: true }], ["Workers combo"], ["Brain combo"], ["Voyage"]]),
+    node("register", null, "system", "Register"),
+    ...under("register", "store", [["tasks", { lastUsedAt: at(5 * MINUTE) }]]),
+    node("corpus", null, "system", "Corpus", { observedAt: at(14 * MINUTE) }),
+    node("omnigraph", null, "system", "OmniGraph"),
+    ...under("omnigraph", "store", [["engineering"], ["agent-work"], ["brain"], ["archive"]]),
+    node("openmausbot", null, "system", "OpenMausBot"),
+    ...under("openmausbot", "bot", [["BOSS"], ["DevOps"]]),
+    node("ops-scripts", null, "system", "ops-scripts", { active: true }),
+    ...under("ops-scripts", "script", [
+      ["backup-check", { lastUsedAt: at(38 * MINUTE) }],
+      ["quota-check", { lastUsedAt: at(8 * MINUTE), active: true }],
+      ["release-check", { state: "blocked", blockedReason: "Скриптът спря с код 21 при последното пускане.", lastUsedAt: at(3 * 60 * MINUTE) }],
+    ]),
+    node("coolify", null, "system", "Coolify"),
+    ...under("coolify", "service", [["Kaneo"], ["Miniflux"], ["Karakeep"], ["Baalda"]]),
+    node("proxmox", null, "system", "Proxmox"),
+    ...under("proxmox", "host", [["amd"], ["lenovoto"]]),
+    // Not a known pillar: shows how a newly discovered system lands on the map by itself.
+    node("jarvis", null, "client", "Jarvis", { active: true, about: "Главният оператор. Работи в Muse." }),
+  ];
+
+  const links: SourceLink[] = [
+    { from: "jarvis", to: "archestra", active: true },
+    { from: "openmausbot", to: "archestra", active: false },
+    { from: "ops-scripts", to: "archestra", active: true },
+    { from: "archestra", to: "brain", active: true },
+    { from: "archestra", to: "ninerouter", active: true },
+    { from: "archestra", to: "register", active: false },
+    { from: "archestra", to: "corpus", active: false },
+    { from: "archestra", to: "omnigraph", active: false },
+    { from: "archestra", to: "coolify", active: false },
+    { from: "coolify", to: "proxmox", active: false },
+  ];
+
+  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links };
+}
+
+export function mockFeed(now = Date.now()) {
+  const at = (agoMinutes: number) => new Date(now - agoMinutes * MINUTE).toISOString();
+  const items: FeedItem[] = [
+    { id: "a1", channel: "alerts", level: "blocked", title: "Researcher спря: няма достъп до търсенето", body: "Агентът поиска инструмент, който не му е даден.\nЗадачата чака. Нищо не е изтрито или загубено.", source: "Archestra", nodeId: "archestra/agent/researcher", occurredAt: at(41) },
+    { id: "a2", channel: "alerts", level: "blocked", title: "release-check спря с код 21", body: "Проверката за нови версии не завърши.\nОстаналите скриптове работят.", source: "ops-scripts", nodeId: "ops-scripts/script/release-check", occurredAt: at(180) },
+    { id: "a3", channel: "alerts", level: "attention", title: "Няма свежи данни от Corpus", body: "Последният отговор е отпреди 14 минути. Може да работи, но не знаем.", source: "ops-scripts", nodeId: "corpus", occurredAt: at(11) },
+    { id: "r1", channel: "reports", level: "info", title: "Архивите са проверени", body: "Резултат: последното копие се отваря.\nПроверено: Brain, Register и Corpus.\nОстава: пълно възстановяване на тестова машина.", source: "ops-scripts", nodeId: "ops-scripts", occurredAt: at(38) },
+    { id: "r2", channel: "reports", level: "info", title: "Дневен преглед на агентите", body: "Един агент е спрян, останалите работят.\nСледваща стъпка: решение за достъпа на Researcher.", source: "Audit Agent", nodeId: "archestra/agent/audit-agent", occurredAt: at(360) },
+    { id: "l1", channel: "learning", level: "info", title: "Дългите задачи губят отговора си", body: "Когато агент работи твърде дълго, връзката прекъсва преди отчета.\nЗатова резултатът се взима от историята, не от самата връзка.", source: "Jarvis", occurredAt: at(520) },
+  ];
+  return { version: 1 as const, generatedAt: new Date(now).toISOString(), items };
+}

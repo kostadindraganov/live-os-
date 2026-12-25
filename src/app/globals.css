@@ -1,0 +1,124 @@
+@import "tailwindcss";
+@import "@fontsource-variable/sofia-sans/index.css";
+@import "@fontsource-variable/jetbrains-mono/index.css";
+
+@theme {
+  --font-sans: "Sofia Sans Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+
+  --color-ground: #eef1f6;
+  --color-porcelain: #ffffff;
+  --color-edge: #cfd7e3;
+  --color-ink: #121a2c;
+  --color-soft: #434d63;
+  --color-cobalt: #1746c8;
+  --color-cobalt-wash: #e3eafc;
+  /* Red means stopped. Nothing else may use it. */
+  --color-blocked: #c4162a;
+  --color-blocked-wash: #fdebed;
+}
+
+@layer base {
+  html {
+    background: var(--color-ground);
+    color: var(--color-ink);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    font-feature-settings: "locl";
+    min-height: 100dvh;
+  }
+  button:not(:disabled), summary { cursor: pointer; }
+  :focus-visible {
+    outline: 3px solid var(--color-cobalt);
+    outline-offset: 3px;
+    border-radius: 6px;
+  }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@utility num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 0.92em;
+}
+
+/* ---------- Porcelain buildings ---------- */
+.bld { --top: #ffffff; --left: #e6ebf3; --right: #cbd4e2; --line: #b4c0d2; --accent: #8e9cb3; }
+.bld .t { fill: var(--top); }
+.bld .l { fill: var(--left); }
+.bld .r { fill: var(--right); }
+.bld .a { fill: var(--accent); }
+.bld .c { fill: url(#bld-round); }
+.bld .d { fill: url(#bld-dome); }
+.bld .t, .bld .l, .bld .r, .bld .c, .bld .d { stroke: var(--line); stroke-width: 0.7; stroke-linejoin: round; }
+.bld[data-active="true"] { --accent: var(--color-cobalt); }
+.bld[data-state="blocked"] { --accent: var(--color-blocked); }
+.bld[data-state="unknown"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; }
+.bld[data-state="unknown"] :is(.c, .d) { fill: var(--left); }
+.bld[data-state="not_connected"] :is(.t, .l, .r, .c, .d) {
+  fill: #f6f8fb; stroke: #8593aa; stroke-width: 1.1; stroke-dasharray: 3.5 3;
+}
+.bld[data-state="not_connected"] .a { fill: none; }
+
+.peg { --top: #ffffff; --side: #c3cddd; }
+.peg[data-state="unknown"] { --top: #97a4b9; --side: #78869d; }
+.peg[data-active="true"] { --top: #4a72e4; --side: var(--color-cobalt); }
+.peg[data-state="blocked"] { --top: #e64557; --side: var(--color-blocked); }
+.peg .pt { fill: var(--top); stroke: var(--side); stroke-width: 0.6; }
+.peg .ps { fill: var(--side); }
+
+/* ---------- Map ---------- */
+.map { container-type: inline-size; position: relative; isolation: isolate; }
+.map > svg { pointer-events: none; }
+.map-node { --w: 26cqw; position: absolute; width: max-content; transform: translateX(-50%); }
+.map-node[data-core="true"] { --w: 37cqw; }
+.map-node .bld { width: var(--w); height: auto; margin-top: calc(var(--w) * -110 / 180); }
+.map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
+/* A paths-stop-at-the-letters outline, as on printed maps. */
+.halo {
+  --h: #f6f8fb;
+  text-shadow: 2px 0 var(--h), -2px 0 var(--h), 0 2px var(--h), 0 -2px var(--h),
+    2px 2px var(--h), -2px 2px var(--h), 2px -2px var(--h), -2px -2px var(--h), 0 0 6px var(--h), 0 0 6px var(--h);
+}
+.map-layer-wide { display: none; }
+.map-node { left: var(--nx); top: var(--ny); }
+.map { aspect-ratio: 1 / var(--ratio-narrow); }
+
+@media (min-width: 40rem) {
+  .map { aspect-ratio: 1 / var(--ratio-wide); }
+  .map-layer-wide { display: block; }
+  .map-layer-narrow { display: none; }
+  .map-node { --w: 13.4cqw; left: var(--wx); top: var(--wy); }
+  .map-node[data-core="true"] { --w: 25cqw; }
+}
+
+.map-node .bld { transition: transform 180ms ease-out; }
+@media (hover: hover) {
+  .map-node:hover .bld { transform: translateY(-4px); }
+}
+.map-node[aria-pressed="true"] .plate { stroke: var(--color-cobalt); stroke-width: 2.6; stroke-dasharray: none; }
+
+.path-bed { stroke: #c9d2e0; fill: none; stroke-linecap: round; }
+.path-top { stroke: #ffffff; fill: none; stroke-linecap: round; }
+.path-live { stroke: var(--color-cobalt); fill: none; stroke-linecap: round; }
+.path-stale { stroke: #8593aa; fill: none; stroke-dasharray: 0.9 1.1; }
+
+/* One pass per new snapshot that reports traffic. No traffic, no movement. */
+.path-pulse {
+  stroke: #ffffff; fill: none; stroke-linecap: round;
+  stroke-dasharray: 5 200; stroke-dashoffset: 5; opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .path-pulse { animation: pulse 1.8s ease-in-out 1; }
+  .reveal { animation: reveal 220ms ease-out 1; }
+}
+@keyframes pulse {
+  0% { stroke-dashoffset: 5; opacity: 1; }
+  95% { opacity: 1; }
+  100% { stroke-dashoffset: -100; opacity: 0; }
+}
+@keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) {
+  .map-node .bld { transition: none; }
+}

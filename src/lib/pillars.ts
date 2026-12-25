@@ -1,0 +1,27 @@
+export const PILLAR_IDS = [
+  "archestra", "brain", "ninerouter", "register", "corpus", "omnigraph", "trueforge",
+  "nod", "openmausbot", "ops-scripts", "coolify", "proxmox", "vault",
+] as const;
+export type PillarId = (typeof PILLAR_IDS)[number];
+
+/** The known systems. They are always on the map, reported or not. */
+export const PILLARS: Record<PillarId, { label: string; about: string }> = {
+  archestra: {
+    label: "Archestra",
+    about: "Ядрото на фабриката. Тук живеят агентите и през него минават всички MCP връзки.",
+  },
+  brain: { label: "Brain", about: "Паметта на фабриката. Пази правила и решения в Hindsight." },
+  ninerouter: { label: "9Router", about: "Разпределя заявките към моделите и сменя модел, когато някой откаже." },
+  register: { label: "Register", about: "Дневникът на задачите. Пази какво е започнато, свършено или спряно." },
+  corpus: { label: "Corpus", about: "Събраните данни на фабриката, пазени в DuckDB." },
+  omnigraph: { label: "OmniGraph", about: "Карта на връзките между код, задачи и знания." },
+  trueforge: { label: "TrueForge", about: "Работилница за агенти. Свързва се с Archestra през MCP." },
+  nod: { label: "Nod", about: "Резервен оператор. Поема работата, ако Jarvis спре." },
+  openmausbot: { label: "OpenMausBot", about: "Резервен оператор с ботовете BOSS и DevOps." },
+  "ops-scripts": { label: "ops-scripts", about: "Машината за скриптове. Върти проверките и таймерите без модели." },
+  coolify: { label: "Coolify", about: "Пуска и обновява сайтовете и услугите в домашния сървър." },
+  proxmox: { label: "Proxmox", about: "Двете физически машини amd и lenovoto, на които работи всичко." },
+  vault: { label: "Сейф", about: "Хранилище за ключове. Тук се показва само дали работи, никога какво съдържа." },
+};
+
+export const isPillar = (id: string): id is PillarId => Object.hasOwn(PILLARS, id);

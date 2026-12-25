@@ -1,0 +1,113 @@
+import type { NodeKind, NodeView } from "./contract";
+
+export type NodeState = "ok" | "blocked" | "unknown" | "not_connected";
+
+/** Discovery runs every 30-60 s. Three missed rounds and we no longer claim to know. */
+export const STALE_AFTER_MS = 3 * 60 * 1000;
+/** A report "from the future" means a wrong clock, so its age cannot be trusted. */
+const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
+
+export function stateOf(node: Pick<NodeView, "observedAt" | "state">, now: number): NodeState {
+  if (node.observedAt === null) return "not_connected";
+  const age = now - Date.parse(node.observedAt);
+  if (age > STALE_AFTER_MS || age < -MAX_CLOCK_SKEW_MS) return "unknown";
+  return node.state;
+}
+
+export const isActive = (node: NodeView, now: number) => node.active && stateOf(node, now) === "ok";
+
+export const STATE_LABEL: Record<NodeState, string> = {
+  ok: "Изправно",
+  blocked: "Спряно",
+  unknown: "Неизвестно",
+  not_connected: "Не е свързано",
+};
+
+/** "Изправно" means ready. This means busy right now. */
+export const ACTIVE_LABEL = "Работи сега";
+
+export const KIND_LABEL: Record<NodeKind, [one: string, many: string]> = {
+  system: ["Система", "Системи"],
+  agent: ["Агент", "Агенти"],
+  bot: ["Бот", "Ботове"],
+  model: ["Модел", "Модели"],
+  mcp: ["MCP сървър", "MCP сървъри"],
+  client: ["Клиент", "Клиенти"],
+  script: ["Скрипт", "Скриптове"],
+  service: ["Услуга", "Услуги"],
+  host: ["Машина", "Машини"],
+  store: ["Хранилище", "Хранилища"],
+  other: ["Друго", "Други"],
+};
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export const blockedInsideText = (n: number) => `${n} ${n === 1 ? "спряно" : "спрени"} вътре`;
+
+export function ageText(iso: string, now: number): string {
+  const seconds = Math.round((now - Date.parse(iso)) / 1000);
+  if (seconds < -MAX_CLOCK_SKEW_MS / 1000) return "с грешен час";
+  if (seconds < 10) return "току-що";
+  if (seconds < 60) return `преди ${seconds} сек`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `преди ${minutes} мин`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 48) return `преди ${plural(hours, "час", "часа")}`;
+  return `преди ${Math.floor(hours / 24)} дни`;
+}
+
+export interface Tree {
+  top: NodeView[];
+  byId: Map<string, NodeView>;
+  children: Map<string, NodeView[]>;
+}
+
+export function buildTree(nodes: NodeView[]): Tree {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const children = new Map<string, NodeView[]>();
+  const top: NodeView[] = [];
+  for (const node of nodes) {
+    if (node.parentId === null) top.push(node);
+    else children.set(node.parentId, [...(children.get(node.parentId) ?? []), node]);
+  }
+  return { top, byId, children };
+}
+
+export function descendants(tree: Tree, id: string): NodeView[] {
+  const direct = tree.children.get(id) ?? [];
+  return direct.flatMap((child) => [child, ...descendants(tree, child.id)]);
+}
+
+export function topAncestor(tree: Tree, id: string): NodeView | undefined {
+  let node = tree.byId.get(id);
+  while (node?.parentId) node = tree.byId.get(node.parentId);
+  return node;
+}
+
+export interface Summary {
+  blocked: NodeView[];
+  unknown: NodeView[];
+  notConnected: NodeView[];
+  withIssues: NodeView[];
+}
+
+export function summarize(nodes: NodeView[], now: number): Summary {
+  const pick = (state: NodeState) => nodes.filter((n) => stateOf(n, now) === state);
+  return {
+    blocked: pick("blocked"),
+    unknown: pick("unknown"),
+    notConnected: pick("not_connected"),
+    withIssues: nodes.filter((n) => n.issues > 0 && stateOf(n, now) === "ok"),
+  };
+}
+
+/** One sentence that answers "is everything fine?". It never says yes without fresh data. */
+export function verdict(nodes: NodeView[], now: number): string {
+  const { blocked, unknown, notConnected } = summarize(nodes, now);
+  if (notConnected.length === nodes.length) return "Още няма свързани системи";
+  if (blocked.length > 0) return blocked.length === 1 ? "1 нещо е спряно" : `${blocked.length} неща са спрени`;
+  if (unknown.length > 0) {
+    return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
+  }
+  return notConnected.length > 0 ? "Всичко свързано работи" : "Всичко работи";
+}

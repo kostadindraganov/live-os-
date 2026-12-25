@@ -1,1 +1,43 @@
-# live-os-
+# Live OS
+
+Частно табло за фабриката на Костадин. Показва всички системи на една карта, казва кое е спряно и колко стари са данните.
+
+Версия v1: само за четене. Няма одобрения, 3D и чат. Те идват в следващите фази.
+
+## Run it
+
+Needs Node 24.
+
+```bash
+npm ci
+cp .env.example .env    # set LIVEOS_PASSWORD, 16+ characters
+npm run dev
+```
+
+`npm run check` runs lint, types, unit tests, the build and the browser tests. `npm run secrets` runs the secret scan (needs [gitleaks](https://github.com/gitleaks/gitleaks)).
+
+## How it fits together
+
+```
+ops-scripts ──JSON, read-only key──> Live OS server ──checked fields only──> browser
+```
+
+| Where | What |
+|---|---|
+| `src/lib/contract.ts` | The data contract. Everything that crosses a boundary is defined here. |
+| `src/lib/state.ts` | Working / stopped / unknown / not connected, and the wording. |
+| `src/lib/pillars.ts`, `layout.ts` | The 13 known systems and where they stand on the map. |
+| `src/server/` | Login, sessions, sources. Never reaches the browser. |
+| `src/components/building.tsx` | The isometric buildings, one silhouette per system. |
+
+The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
+
+## Rules worth knowing before you change something
+
+- **Every page and route handler checks the session itself.** `proxy.ts` only sets the Content Security Policy. A test finds all routes on disk and fails if one answers without a session.
+- **Old data is never shown as healthy.** After 3 minutes without a report a system becomes "Неизвестно", with its age.
+- **A failed source never empties the map.** The last state stays and ages. A part disappears only after 3 good snapshots without it. The 13 known systems never disappear.
+- **Red means stopped.** Small errors are a grey count. Form errors are not red either.
+- **Movement means traffic.** A path pulses once when a new snapshot reports activity. Nothing moves on its own.
+- **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.
+- **No secrets in this repository.** Settings live in the server environment only.
