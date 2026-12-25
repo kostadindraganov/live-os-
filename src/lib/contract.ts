@@ -23,7 +23,7 @@ const SourceNodeShape = z.object({
   /** A kind this version does not know is shown as "other", never dropped. */
   kind: NodeKind.catch("other"),
   label: Text(60),
-  state: z.enum(["ok", "blocked"]),
+  state: z.enum(["ok", "blocked", "stopped"]),
   observedAt: Time,
   active: z.boolean().default(false),
   issues: z.number().int().min(0).max(9999).default(0),
@@ -32,6 +32,8 @@ const SourceNodeShape = z.object({
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
+  /** Plain numbers for the detail panel, e.g. machines / running / stopped. Never secrets. */
+  stats: z.array(z.object({ label: Text(60), value: Text(60) })).max(12).optional(),
 });
 /** Known systems have a fixed name, so their rows may leave the label out. */
 export const SourceNode = z.preprocess((raw) => {

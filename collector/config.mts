@@ -3,7 +3,7 @@ import { isIP } from "node:net";
 
 /** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
 export interface Target { url: string; key: string }
-export type TargetName = "archestra" | "ninerouter" | "coolify" | "trueforge" | "notify";
+export type TargetName = "archestra" | "ninerouter" | "coolify" | "trueforge" | "notify" | "proxmox";
 
 export interface Config {
   host: string;
@@ -13,6 +13,8 @@ export interface Config {
   /** Ids stopped on purpose. While stopped they are left out, so a planned stop is not an alarm. */
   quiet: Set<string>;
   notifyTools: { status: string; events: string };
+  /** The read-only Archestra gateway the pillar counts are read through. */
+  gatewaySlug: string;
   targets: Partial<Record<TargetName, Target>>;
 }
 
@@ -30,6 +32,7 @@ const NAMES: [TargetName, prefix: string, keyNeeded: boolean][] = [
   ["coolify", "COOLIFY", true],
   ["trueforge", "TRUEFORGE", false],
   ["notify", "NOTIFY", false],
+  ["proxmox", "PROXMOX", true],
 ];
 
 type Env = Record<string, string | undefined>;
@@ -70,5 +73,6 @@ export function readConfig(env: Env): Config {
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },
+    gatewaySlug: /^[a-z0-9][a-z0-9-]{0,79}$/.test(env.ARCHESTRA_GATEWAY_SLUG ?? "") ? env.ARCHESTRA_GATEWAY_SLUG! : "live-os-collector-2",
   };
 }

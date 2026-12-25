@@ -14,6 +14,7 @@ const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
   { state: "ok", active: true, label: ACTIVE_LABEL },
   { state: "ok", label: STATE_LABEL.ok },
   { state: "blocked", label: STATE_LABEL.blocked },
+  { state: "stopped", label: STATE_LABEL.stopped },
   { state: "unknown", label: STATE_LABEL.unknown },
   { state: "not_connected", label: STATE_LABEL.not_connected },
 ];
