@@ -46,6 +46,13 @@ export async function getStatus(): Promise<StatusView> {
     nodes: groupFailures(view.nodes, now) };
 }
 
+/** What changed lately. Asked only under a problem, so it does not travel with every look at the map. */
+export async function getHistory() {
+  const { snapshot, statusPoller } = store();
+  await statusPoller.refresh();
+  return snapshot.history;
+}
+
 /** What was done in Archestra, and which parts of it the collector is allowed to see. */
 export async function getActivity(): Promise<ActivityView> {
   const { mode, snapshot, statusPoller } = store();

@@ -28,6 +28,8 @@ export interface Row {
   stats?: { label: string; value: string }[];
   /** Part of the answer was missing, so an "ok" here does not prove that an earlier problem is solved. Not sent. */
   unproven?: boolean;
+  /** What tells one version, start or setup from another. Compared here, never sent. */
+  marks?: { version?: string; deployedAt?: string; config?: string; startedAt?: string };
   /** The id Archestra uses for it, to find who made a call. Not sent. */
   key?: string;
 }
@@ -159,6 +161,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         lastUsedAt: time(a.lastUsedAt ?? a.lastActivityAt),
         ...(!gateway ? agentProfile(a) : {}),
         key: idPart(a.id),
+        marks: count(a.latestVersion) ? { config: String(a.latestVersion) } : undefined,
       });
       rows.push(...made);
       if (gateway && known && made[0] && !links.some((l) => l.to === known)) {
@@ -211,6 +214,8 @@ export async function archestraMcp(t: Target): Promise<Reading> {
       toolsCount: count(item.toolCount),
       scope: scope(item.scope),
       lastUsedAt,
+      // Of the entry in the catalog, not of its installs: those also change when an install fails, and that is the problem itself.
+      marks: { config: time(item.updatedAt) },
     });
     rows.push(...made);
     const to = LEADS_TO.find(([pattern]) => pattern.test(String(item.name).replace(/[_-]/g, " ")))?.[1];
@@ -369,20 +374,52 @@ const COOLIFY: Record<string, Pick<Row, "state" | "blockedReason" | "issues">> =
 /** Security statuses that make Coolify red. check_needed / not_checked are information only. */
 const SECURITY_ALERT = new Set(["update_now", "update_available", "no_fix"]);
 
-export async function coolify(t: Target): Promise<Reading> {
+/** Versions and starts of the apps. Read together with the state, so a change is seen in the minute in which it shows. */
+function appMarks(r: Json): Row["marks"] {
+  const word = (v: unknown) => (typeof v === "string" && v.length >= 6 && v.length <= 128 && v !== "HEAD" ? v : undefined);
+  // The hash is made by Coolify at a deploy. It is compared, never shown.
+  return { version: word(r.git_commit_sha), config: word(r.config_hash), startedAt: time(r.last_restart_at) };
+}
+
+/** When each app was last deployed. One question per app, so it is asked every 5 minutes and only for apps, not for databases. */
+const DEPLOYS_EVERY_MS = 5 * 60_000;
+export function coolifyDeploys(now = Date.now) {
+  let next = 0;
+  let known = new Map<string, string>();
+  return async (t: Target, apps: string[]): Promise<Map<string, string>> => {
+    if (now() < next) return known;
+    next = now() + DEPLOYS_EVERY_MS;
+    const headers = { Authorization: `Bearer ${t.key}` };
+    const fresh = new Map(known);
+    for (let i = 0; i < Math.min(apps.length, 80); i += 8) {
+      await Promise.all(apps.slice(i, i + 8).map(async (id) => {
+        const answer = await getJson(`${t.url}/api/v1/deployments/applications/${id}?take=5`, headers).catch(() => null);
+        const done = isObject(answer) && Array.isArray(answer.deployments) ? answer.deployments.filter(isObject).filter((d) => d.status === "finished") : [];
+        const last = done.map((d) => time(d.finished_at) ?? time(d.updated_at)).filter((v) => v !== undefined).sort().at(-1);
+        if (last) fresh.set(id, last);
+      }));
+    }
+    return (known = fresh);
+  };
+}
+
+export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDeploys>): Promise<Reading> {
   const headers = { Authorization: `Bearer ${t.key}` };
   const [answer, serversAnswer, vulnAnswer] = await Promise.all([
     getJson(`${t.url}/api/v1/resources`, headers),
     getJson(`${t.url}/api/v1/servers`, headers).catch(() => null),
     getJson(`${t.url}/api/v1/vulnerabilities`, headers).catch(() => null),
   ]);
-  const rows = list(answer, "resources").flatMap((r) => {
+  const resources = list(answer, "resources");
+  const deployed = await deploys?.(t, resources.filter((r) => r.type === "application").flatMap((r) => idPart(r.uuid) ?? []));
+  const rows = resources.flatMap((r) => {
     const [status = "", health = ""] = String(r.status ?? "").split(":");
     const known = Object.hasOwn(COOLIFY, status) ? COOLIFY[status] : undefined;
     if (!known) return []; // a status we do not know is not guessed
     return row("coolify", "app", r.uuid, r.name, {
       kind: String(r.type).startsWith("standalone-") ? "store" : "service",
       ...known,
+      marks: { ...appMarks(r), deployedAt: deployed?.get(String(r.uuid)) },
       ...(status === "running" && health === "unhealthy" ? { issues: 1, about: "Работи, но проверката на здравето му не минава." } : {}),
     });
   });
@@ -752,6 +789,8 @@ function guestStats(guests: Json[]): { label: string; value: string }[] {
   ];
 }
 
+const started = (uptime: unknown) => (count(uptime) ? new Date(Date.now() - Number(uptime) * 1000).toISOString() : undefined);
+
 export async function proxmox(t: Target): Promise<Reading> {
   const answer = await getJson(`${t.url}/api2/json/cluster/resources`, {
     Authorization: `PVEAPIToken=${t.key}`,
@@ -766,6 +805,7 @@ export async function proxmox(t: Target): Promise<Reading> {
     state: n.status === "online" ? "ok" : "blocked",
     blockedReason: n.status === "online" ? undefined : "Машината не отговаря.",
     stats: guestStats(guests.filter((g) => g.node === n.node)),
+    marks: { startedAt: started(n.uptime) },
   }));
   rows.push({
     id: "proxmox", kind: "system",

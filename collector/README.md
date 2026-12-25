@@ -75,6 +75,20 @@ It reads the exit code, the last start, the next start and the description. Neve
 
 **Update the site before the collector.** An older site does not know these two channels and counts their messages as unreadable.
 
+## What changed before a problem (board #200)
+
+`history.mts` compares marks between two looks and keeps what changed for 7 days, over a restart too. A change lies between the look before and the look
+that saw it, unless the system gives the exact time. It never says that a change caused anything.
+
+| Part | New version | Restart | Settings |
+|---|---|---|---|
+| Coolify apps | last finished deploy, asked every 5 minutes, or another commit | `last_restart_at` | `config_hash` |
+| Archestra agents | – | – | their version number |
+| MCP servers | – | – | the catalog entry was edited |
+| Physical machines | – | `uptime` from Proxmox | – |
+
+Everything else has no marks, and the panel says so. The time of a deploy comes from the clock of Coolify.
+
 ## When something fails
 
 - Old rows stay with their old time, so the map shows their real age. This holds over a restart too.
