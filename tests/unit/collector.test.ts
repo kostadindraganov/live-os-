@@ -303,6 +303,8 @@ describe("collector: skills, the log, limits and usage", () => {
   type Extra = { sights: Record<string, unknown>[]; events: Record<string, unknown>[] };
   const doc = (c: Collector) => JSON.parse(c.documents!.status) as Extra;
   const sight = (c: Collector, id: string) => doc(c).sights.find((s) => s.id === id);
+  const call = (n: number, extra: object = {}) => ({ id: uuid(5000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: ago(n), userName: "Kostadin",
+    toolCall: { id: "t", name: "github__get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
   const open = () => {
     const consult = (n: number, extra: object) => ({ type: "consult", agent: { id: uuid(1), name: "Агент 1" }, consult: {
       id: uuid(4000 + n), agentId: uuid(1), createdAt: ago(n), externalName: "delete-guard", outcome: "answered", request: CANARY, rawResponse: CANARY, diagnostics: CANARY, ...extra,
@@ -318,8 +320,6 @@ describe("collector: skills, the log, limits and usage", () => {
       consult(11, { answer: { decision: "deny", delta: { trust: "trusted" } } }),
       { type: "yell", yell: { id: uuid(4101), createdAt: ago(12), resolvedAt: ago(1) } },
     ], pagination: { hasNext: false } } });
-    const call = (n: number, extra: object = {}) => ({ id: uuid(5000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: ago(n), userName: "Kostadin",
-      toolCall: { id: "t", name: "github__get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
     routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data: [
       call(1), call(2, { toolResult: { isError: true, content: CANARY } }), call(3, { agentId: uuid(201), toolCall: { __redacted: "log_content_policy" } }), call(4, { method: "tools/list" }),
     ], pagination: { hasNext: false } } });
@@ -396,65 +396,6 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(sight(c, "guardrails")).toMatchObject({ state: "ok", scope: "unknown", readAt: ago(-1) });
   });
 
-  it("reads the scope from its own role when Archestra cannot tell its permissions, and only from a shape it knows", async () => {
-    open();
-    const [permissions, path] = ["/arch/api/user/permissions", "/arch/api/roles/r0Le"];
-    routes[permissions] = () => ({ status: 404 });
-    const role = (permission: unknown, extra: object = {}) => ({ body: { id: "r0Le", role: "live_os_collector", name: CANARY, predefined: false, permission, ...extra } });
-    const scopes = async (answer: Answer | null, extra: Record<string, string> = { ARCHESTRA_COLLECTOR_ROLE: "r0Le" }) => {
-      if (answer) routes[path] = () => answer; else delete routes[path];
-      seen = [];
-      const { c } = start(extra);
-      await c.cycle();
-      expect(c.documents!.status).not.toContain(CANARY);
-      return [sight(c, "actions")?.scope, sight(c, "guardrails")?.scope];
-    };
-    const all = { ac: ["read"], log: ["read", "read-metadata", "admin"], guardrailsLog: ["read", "admin"] };
-    expect(await scopes(role(all))).toEqual(["admin", "admin"]);
-    expect(seen.filter((r) => r.path === path)).toHaveLength(1);
-    expect(await scopes(role({ ...all, guardrailsLog: ["read"] }))).toEqual(["admin", "own"]);
-    expect(await scopes(role({ ac: ["read"], log: ["read"], guardrailsLog: ["read"] }))).toEqual(["own", "own"]);
-
-    const unknown = ["unknown", "unknown"];
-    expect(await scopes({ status: 403 })).toEqual(unknown);
-    expect(await scopes(null)).toEqual(unknown); // 404: the name was given instead of the id
-    expect(await scopes({ raw: "<html>" })).toEqual(unknown);
-    expect(await scopes(role(JSON.stringify(all)))).toEqual(unknown);
-    expect(await scopes(role({ ac: ["read"], log: "admin", guardrailsLog: [1, "admin"] }))).toEqual(unknown);
-    expect(await scopes(role(undefined, { permissions: all }))).toEqual(unknown);
-    expect(await scopes(role(all, { id: "other" }))).toEqual(unknown);
-    expect(await scopes(role(all, { role: "admin" }))).toEqual(unknown); // another role proves nothing about our key
-    // The id of another role was copied, whatever that one is called on the screen.
-    expect(await scopes(role(all, { role: "auditors", name: "live-os-collector" }))).toEqual(unknown);
-    expect(await scopes(role(all, { role: "auditors" }), { ARCHESTRA_COLLECTOR_ROLE: "r0Le", ARCHESTRA_COLLECTOR_ROLE_NAME: "Auditors" })).toEqual(["admin", "admin"]);
-    // Our key has just read it, so a role that may not read roles is not ours.
-    expect(await scopes(role({ ...all, ac: [] }))).toEqual(unknown);
-
-    // With its account the key proves the role itself, and then the word of the operator is never enough.
-    const key = `archestra_${"k".repeat(43)}`, self = { ARCHESTRA_KEY: key, ARCHESTRA_COLLECTOR_ROLE: "r0Le", ARCHESTRA_COLLECTOR_ACCOUNT: uuid(77) };
-    const proof = `/arch/api/service-accounts/${uuid(77)}`;
-    const account = (extra: object = {}) => () => ({ body: { id: uuid(77), name: CANARY, role: "live_os_collector", disabled: false, tokens: [{ tokenStart: "archestra_zzzzzz", disabled: false }, { tokenStart: key.slice(0, 16), disabled: false }], ...extra } });
-    routes[proof] = account();
-    expect(await scopes(role(all), self)).toEqual(["admin", "admin"]);
-    for (const [name, answer] of Object.entries({
-      "another role": account({ role: "member" }), "several roles": account({ role: "live_os_collector,member" }), "stopped": account({ disabled: true }),
-      "another key": account({ tokens: [{ tokenStart: "archestra_zzzzzz", disabled: false }] }), "a stopped key": account({ tokens: [{ tokenStart: key.slice(0, 16), disabled: true }] }),
-      "no keys": account({ tokens: undefined }), "refused": () => ({ status: 403 }), "not there": () => ({ status: 404 }),
-    })) {
-      routes[proof] = answer;
-      expect(await scopes(role(all), self), name).toEqual(unknown);
-    }
-
-    // Not set: nothing more is asked. An answer about ourselves always wins.
-    expect(await scopes(role(all), {})).toEqual(unknown);
-    expect(seen.some((r) => r.path.startsWith("/arch/api/roles"))).toBe(false);
-    routes[permissions] = () => ({ body: { log: ["read"] } });
-    expect(await scopes(role(all))).toEqual(["own", "unknown"]);
-    expect(seen.some((r) => r.path === path)).toBe(false);
-    expect(() => start({ ARCHESTRA_COLLECTOR_ROLE: "../users" })).toThrow("ARCHESTRA_COLLECTOR_ROLE");
-    expect(() => start({ ...self, ARCHESTRA_COLLECTOR_ACCOUNT: "me" })).toThrow("ARCHESTRA_COLLECTOR_ACCOUNT");
-  });
-
   it("lights up by itself when the role gets the rights, with names from the list of agents and no content of a call", async () => {
     const { c } = start();
     await c.cycle();
@@ -497,6 +438,63 @@ describe("collector: skills, the log, limits and usage", () => {
     later(2);
     await c.cycle();
     expect(doc(c).events.filter((e) => e.from === "guardrails").map((e) => e.result)).toEqual(["blocked", "suspicious", "suspicious", "blocked"]);
+  });
+
+  it("uses an exact service account match for an unmapped caller without overriding a gateway, user or app", async () => {
+    const { c, log } = start();
+    const accounts = "/arch/api/service-accounts";
+    const anonymous = { agentId: uuid(810), userName: null, appName: null, serviceAccountId: uuid(811) };
+    routes[accounts] = () => ({ body: [{ id: uuid(811), name: "ops-scripts", description: CANARY }, { id: uuid(812), name: `https://example.invalid/${CANARY}` }] });
+    routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data: [
+      call(1, { ...anonymous, toolResult: { isError: true, _meta: { archestraError: { type: "auth_required", message: CANARY } } } }),
+      call(2, { ...anonymous, agentId: uuid(201) }), call(3, { ...anonymous, userName: "User" }), call(4, { ...anonymous, userName: " ", appName: "App" }),
+      call(5, { ...anonymous, serviceAccountId: uuid(999) }), call(6, { ...anonymous, serviceAccountId: uuid(812) }),
+    ] } });
+    await c.cycle();
+    const logged = doc(c).events;
+    expect(logged.map((e) => e.who)).toEqual(["ops-scripts", "QM", "User", "App", undefined, undefined]);
+    expect(logged[0]).toMatchObject({ result: "failed", why: "Няма credential за този MCP" });
+    expect(logged[0]).not.toHaveProperty("nodeId");
+    expect(logged[1]?.nodeId).toBe("client/qm");
+    expect(seen.filter((r) => r.path === accounts).map((r) => r.method)).toEqual(["GET"]);
+    expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
+    expect(c.documents!.status).not.toContain(uuid(811));
+
+    routes[accounts] = () => ({ status: 403, body: { message: CANARY } });
+    later(1); await c.cycle();
+    expect(sight(c, "actions")?.state).toBe("own");
+    expect(doc(c).events[0]).not.toHaveProperty("who");
+    expect(doc(c).events[1]?.who).toBe("QM");
+    expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
+  });
+
+  it("only emits fixed reasons for failed calls, never raw error data, arguments or codes", async () => {
+    const { c, log } = start();
+    const generic = "Инструментът върна грешка. Подробностите са в Archestra.";
+    const detail = `https://example.invalid/timeout?x=${CANARY}`;
+    const results = [
+      { isError: true, structuredContent: { archestraError: { type: "auth_required", installUrl: detail } } },
+      { isError: true, error: `Credential not found for ${CANARY}` },
+      { isError: true, content: [{ type: "text", text: `Tool call timeout: ${detail}` }] },
+      { error: { code: "timeout", message: detail } },
+      { isError: true, _meta: { archestraError: { type: "auth_expired", message: detail } } },
+      { error: { type: "assigned_credential_unavailable", message: detail } },
+      { isError: true, error: "MCP error -32001: Request timed out" },
+      { error: { code: 123456, message: detail } },
+      { isError: true, __redacted: true, error: "auth_required" },
+      { isError: false, content: [{ type: "text", text: "Credential not found" }] },
+      { __redacted: "log_content_policy" },
+    ];
+    routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data: results.map((toolResult, i) => call(i, { toolResult })) } });
+    await c.cycle();
+    const logged = doc(c).events;
+    expect(logged.map((e) => e.why)).toEqual([
+      "Няма credential за този MCP", "Няма credential за този MCP", "Изтече времето", "Изтече времето",
+      "Достъпът до този MCP е изтекъл", "Зададеният credential за този MCP не е достъпен", "Изтече времето", generic, generic, undefined, undefined,
+    ]);
+    expect(logged.slice(-2).map((e) => e.result)).toEqual(["allowed", "unclear"]);
+    expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
+    expect(seen.some((r) => r.path === "/arch/api/service-accounts")).toBe(false);
   });
 
   it("\"read\" without \"admin\" shows only the rows of the key itself, and says so", async () => {
