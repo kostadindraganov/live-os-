@@ -68,8 +68,11 @@ export function judge(supply: Supply, now: number): Judged {
 
 const RANK: Record<Tone, number> = { problem: 0, soon: 1, fine: 2, unread: 3 };
 export function judgeAll(supplies: Supplies | null | undefined, now: number): { rows: Judged[]; missing: SupplyKind[] } {
-  const rows = (supplies?.rows ?? []).map((s) => judge(s, now))
+  // Kostadin, 2026-12-26: certificate validity is not shown in „Срокове и запаси“.
+  // The collector still reads it; it just never reaches the panel or the line under the map.
+  const shown = SUPPLY_KINDS.filter((kind) => kind !== "certificate");
+  const rows = (supplies?.rows ?? []).filter((s) => s.kind !== "certificate").map((s) => judge(s, now))
     .sort((a, b) => RANK[a.tone] - RANK[b.tone] || (a.days ?? Infinity) - (b.days ?? Infinity) || a.supply.label.localeCompare(b.supply.label, "bg"));
   // A kind that nobody reports is said out loud. Otherwise an empty place would read as "nothing runs out".
-  return { rows, missing: SUPPLY_KINDS.filter((kind) => !rows.some((r) => r.supply.kind === kind)) };
+  return { rows, missing: shown.filter((kind) => !rows.some((r) => r.supply.kind === kind)) };
 }
