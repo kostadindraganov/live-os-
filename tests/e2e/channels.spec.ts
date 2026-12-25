@@ -75,7 +75,7 @@ test("an error is a red marker on its system and a line in the side panel", asyn
   await login(page);
   const building = page.locator('[data-node="ops-scripts"]');
   const badge = building.locator(".map-badge");
-  await expect(badge).toHaveText(/^1 спрени$/);
+  await expect(badge).toHaveText(/^1 с проблем$/);
   expect(await badge.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(196, 22, 42)");
   const panel = page.getByRole("complementary", { name: "Подробности" });
   await expect(panel.locator("[data-critical]")).toContainText("release-check");
@@ -124,6 +124,37 @@ test("the errors panel counts what the map marks; six are shown and Диагно
   await expect(blocked.getByRole("link")).toHaveCount(8);
   await blocked.getByRole("link", { name: /^Vercel/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Изтекъл достъп.");
+});
+
+test("Proxmox shows both machines with what runs and what is stopped, in text that is easy to read", async ({ page }) => {
+  await login(page);
+  await page.locator('[data-node="proxmox"]').click();
+  const panel = page.getByTestId("node-panel");
+  await expect(panel.getByRole("button", { name: /^amd/ })).toContainText("Контейнери работят: 15. Контейнери спрени: 12");
+  await expect(panel.getByRole("button", { name: /^lenovoto/ })).toContainText("Контейнери работят: 9. Контейнери спрени: 8");
+  for (const id of ["proxmox", "archestra", "coolify", "corpus"]) {
+    await page.goto(`/?node=${id}`);
+    await page.waitForTimeout(400); // the panel fades in
+    // Contrast of every text in the panel with what is really behind it. AA asks for 4.5.
+    const weakest = await panel.evaluate((root) => {
+      const rgb = (c: string) => c.match(/[\d.]+/g)!.map(Number);
+      const light = (c: number[]) => c.slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4))
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i]!, 0);
+      const behind = (e: Element | null): number[] => {
+        if (!e) return [255, 255, 255];
+        const c = rgb(getComputedStyle(e).backgroundColor);
+        return c.length === 4 && c[3] === 0 ? behind(e.parentElement) : c;
+      };
+      const seen = (e: Element) => { let o = 1; for (let x: Element | null = e; x; x = x.parentElement) o *= Number(getComputedStyle(x).opacity); return o; };
+      return Math.min(...[...root.querySelectorAll("*")]
+        .filter((e) => e.checkVisibility() && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()))
+        .map((e) => {
+          const [a, b] = [light(rgb(getComputedStyle(e).color)), light(behind(e))];
+          return seen(e) < 1 ? 0 : (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        }));
+    });
+    expect(weakest, id).toBeGreaterThanOrEqual(7);
+  }
 });
 
 test("a script that never finished a run is unknown, never fine", async ({ page }) => {

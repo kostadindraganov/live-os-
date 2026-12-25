@@ -19,7 +19,7 @@ const COPY: Record<ChannelId, { title: string; about: string; empty: string }> =
   learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
 export const LEVEL = {
-  blocked: { Icon: OctagonX, tone: "text-blocked", label: "Спряно" },
+  blocked: { Icon: OctagonX, tone: "text-blocked", label: "Проблем" },
   attention: { Icon: TriangleAlert, tone: "text-ink", label: "Внимание" },
   info: { Icon: Info, tone: "text-soft", label: "Съобщение" },
 };

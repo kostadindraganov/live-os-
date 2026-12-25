@@ -97,7 +97,12 @@ test("leaving the map during a pulse does not play it again", async ({ page }) =
     const w = window as unknown as { starts: number[]; ends: number };
     w.starts = [];
     w.ends = 0;
-    document.addEventListener("animationstart", (e) => { if (e.animationName === "pulse") w.starts.push(performance.now()); });
+    document.addEventListener("animationstart", (e) => {
+      if (e.animationName !== "pulse") return;
+      w.starts.push(performance.now());
+      // Held at its start, so that a slow machine can still leave before the end.
+      for (const a of (e.target as Element).getAnimations()) a.pause();
+    });
     document.addEventListener("animationend", (e) => { if (e.animationName === "pulse") w.ends++; });
   });
   const read = () => page.evaluate(() => {
@@ -115,7 +120,7 @@ test("leaving the map during a pulse does not play it again", async ({ page }) =
   await nav.getByRole("link", { name: "Списък" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Всички системи" })).toBeVisible();
   expect((await read()).ends).toBe(0); // left before the end
-  await page.waitForTimeout(2200);
+  await page.waitForTimeout(300);
   await nav.getByRole("link", { name: "Карта" }).click();
   await expect(page.locator(".path-live").first()).toBeAttached();
   await page.waitForTimeout(2200);

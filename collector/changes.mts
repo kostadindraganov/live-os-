@@ -24,14 +24,17 @@ export class Changes {
 
   note(rows: Seen[], nameOf: (id: string) => string): void {
     for (const row of rows) {
-      const health = healthOf(row);
       const before = this.known.get(row.id);
+      // Stopped is a statistic: no message, and it is no proof that an earlier problem is solved.
+      const health = row.state === "stopped" ? before ?? "ok" : healthOf(row);
       this.known.delete(row.id); // what is still seen moves to the end, what is long gone is forgotten first
       this.known.set(row.id, health);
+      // It is another time now, so the earlier message is history and no longer red.
+      if (before !== health || row.state === "stopped") {
+        this.items = this.items.map((i) => (i.nodeId === row.id && i.level === "blocked" ? { ...i, level: "attention" } : i));
+      }
       if (before === undefined || before === health) continue;
 
-      // It is another time now, so the earlier message is history and no longer red.
-      this.items = this.items.map((i) => (i.nodeId === row.id && i.level === "blocked" ? { ...i, level: "attention" } : i));
       const name = row.label ?? nameOf(row.id);
       const channel = row.kind === "script" ? "scripts" as const : "diagnostics" as const;
       this.items.unshift({

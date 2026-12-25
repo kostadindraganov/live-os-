@@ -49,7 +49,7 @@ const gatewayTools: Record<string, unknown> = {
   "baalda__list_vaults": [{ vaultId: "vault-1", name: "kokikillara" }],
   "baalda__list_notes": [{ docId: "n1", title: CANARY }, { docId: "n2", title: CANARY }],
   "nod_control__health": { nod: "up", health: { ok: true }, bots: 1, tasks: 0 },
-  "nod_control__list_bots": [{ id: "bot1", name: "BOSS", status: "idle", instructions: CANARY }],
+  "nod_control__list_bots": [{ id: "bot1", name: "BOSS", status: "idle", instructions: CANARY }, { id: "bot2", name: "DevOps", status: "needs_you" }],
   "archestra__list_runtime_credentials": { credentials: [{ id: "c1", name: CANARY }, { id: "c2", name: CANARY }] },
 };
 const gateway = (req: IncomingMessage, body: string): Answer => {
@@ -116,6 +116,8 @@ beforeEach(async () => {
       { type: "lxc", node: "amd", vmid: 129, name: "ops-scripts", status: "running" },
       { type: "lxc", node: "amd", vmid: 118, name: "factory", status: "stopped" },
       { type: "lxc", node: "lenovoto", vmid: 123, name: "trueforge", status: "running" },
+      { type: "lxc", node: "lenovoto", vmid: 900, name: "base", status: "stopped", template: 1 },
+      { type: "qemu", node: "lenovoto", vmid: 200, name: "windows", status: "running", template: 0 },
     ] } }),
   };
   fake = createServer(async (req, res) => {
@@ -183,7 +185,14 @@ describe("collector: what it sends", () => {
     expect(find(c, "register")).toMatchObject({ stats: [{ label: "Бази", value: "1" }, { label: "Таблици", value: "3" }] });
     expect(find(c, "proxmox")).toMatchObject({ stats: [
       { label: "Машини", value: "2" }, { label: "Контейнери работят", value: "2" }, { label: "Контейнери спрени", value: "1" },
+      { label: "Виртуални машини работят", value: "1" }, { label: "Виртуални машини спрени", value: "0" }, { label: "Шаблони", value: "1" },
     ] });
+    // The pillar works. The one bot that waits for him is the problem, and it says so by name.
+    expect(find(c, "openmausbot")).toMatchObject({ state: "ok", stats: [{ label: "Ботове", value: "2" }, { label: "Чакат теб", value: "1" }] });
+    expect(find(c, "openmausbot/bot/bot1")).toMatchObject({ label: "BOSS", state: "ok" });
+    expect(find(c, "openmausbot/bot/bot2")).toMatchObject({ label: "DevOps", state: "blocked", blockedReason: expect.stringContaining("Чака теб: задал е въпрос") });
+    expect(find(c, "proxmox/host/amd")).toMatchObject({ stats: [{ label: "Контейнери работят", value: "1" }, { label: "Контейнери спрени", value: "1" }] });
+    expect(find(c, "proxmox/host/lenovoto")).toMatchObject({ state: "ok", stats: expect.arrayContaining([{ label: "Контейнери работят", value: "1" }, { label: "Контейнери спрени", value: "0" }]) });
     expect(find(c, "vault")).toMatchObject({ stats: [{ label: "Ключове в сейфа", value: "2" }] });
   });
 

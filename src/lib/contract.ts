@@ -32,6 +32,9 @@ const SourceNodeShape = z.object({
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
+  /** Scripts only: how the last run ended, and when the next one is due. */
+  exitCode: z.number().int().min(0).max(255).optional(),
+  nextRunAt: Time.optional(),
   /** Plain numbers for the detail panel, e.g. machines / running / stopped. Never secrets. */
   stats: z.array(z.object({ label: Text(60), value: Text(60) })).max(12).optional(),
 });
@@ -57,7 +60,7 @@ export const SnapshotEnvelope = z.object({
   links: z.array(z.unknown()).max(6000).default([]),
 });
 
-export const CHANNELS = ["alerts", "reports", "learning"] as const;
+export const CHANNELS = ["alerts", "reports", "scripts", "diagnostics", "learning"] as const;
 export const ChannelId = z.enum(CHANNELS);
 export type ChannelId = z.output<typeof ChannelId>;
 
@@ -103,10 +106,23 @@ export interface StatusView {
   links: SourceLink[];
 }
 
+export interface MessageView extends FeedItem {
+  /** How many times the same message came. The time shown is the newest. */
+  times: number;
+}
+
+/** The newest message of the channels on the first screen. */
+export interface LatestView {
+  mode: DataMode;
+  serverNow: string;
+  source: SourceHealth;
+  latest: Partial<Record<ChannelId, MessageView>>;
+}
+
 export interface ChannelView {
   mode: DataMode;
   serverNow: string;
   channel: ChannelId;
   source: SourceHealth;
-  items: FeedItem[];
+  items: MessageView[];
 }

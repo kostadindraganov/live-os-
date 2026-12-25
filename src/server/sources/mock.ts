@@ -73,9 +73,9 @@ export function mockSnapshot(now = Date.now()) {
       ["release-check", { state: "blocked", blockedReason: "Скриптът спря с код 21 при последното пускане.", lastUsedAt: at(3 * 60 * MINUTE), exitCode: 21, nextRunAt: at(-21 * 60 * MINUTE) }],
     ]),
     node("coolify", null, "system", "Coolify"),
-    ...under("coolify", "service", [["Kaneo"], ["Miniflux"], ["Karakeep"]]),
-    node("proxmox", null, "system", "Proxmox"),
-    ...under("proxmox", "host", [["amd"], ["lenovoto"]]),
+    ...under("coolify", "service", [["Kaneo"], ["Miniflux"], ["Karakeep", { state: "stopped" }]]),
+    node("proxmox", null, "system", "Proxmox", { stats: [{ label: "Машини", value: "2" }, ...boxes(24, 20)] }),
+    ...under("proxmox", "host", [["amd", { stats: boxes(15, 12) }], ["lenovoto", { stats: boxes(9, 8) }]]),
     // Not a known pillar: shows how a newly discovered system lands on the map by itself.
     node("jarvis", null, "client", "Jarvis", { active: true, about: "Главният оператор. Работи в Muse." }),
   ];
@@ -96,6 +96,10 @@ export function mockSnapshot(now = Date.now()) {
 
   return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links };
 }
+
+const boxes = (running: number, stopped: number) => [
+  { label: "Контейнери работят", value: String(running) }, { label: "Контейнери спрени", value: String(stopped) },
+];
 
 export function mockFeed(now = Date.now()) {
   const at = (agoMinutes: number) => new Date(now - agoMinutes * MINUTE).toISOString();

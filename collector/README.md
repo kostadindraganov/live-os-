@@ -52,7 +52,7 @@ It reads the exit code, the last start, the next start and the description. Neve
 ## When something fails
 
 - Old rows stay with their old time, so the map shows their real age. This holds over a restart too.
-- A system is "Спряно" only after 3 misses in a row **and** while another system answers. If none answers, the collector is
+- A system has "Има проблем" for silence only after 3 misses in a row **and** while another system answers. If none answers, the collector is
   blind and says nothing is stopped.
 - A refused key or a strange answer never means "stopped". After 3 misses it becomes a message in Аларми.
 

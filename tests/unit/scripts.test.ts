@@ -177,7 +177,7 @@ describe("scripts: in the collector", () => {
 });
 
 describe("changes", () => {
-  const row = (id: string, state: "ok" | "blocked", extra: object = {}) => ({ id, state, label: id, observedAt: at(0), kind: "mcp" as const, ...extra });
+  const row = (id: string, state: "ok" | "blocked" | "stopped", extra: object = {}) => ({ id, state, label: id, observedAt: at(0), kind: "mcp" as const, ...extra });
 
   it("other parts go to diagnostics, small errors do not, and a system without a label gets its name", () => {
     const c = new Changes();
@@ -186,6 +186,17 @@ describe("changes", () => {
     expect(c.items.map((i) => [i.channel, i.title, i.body])).toEqual([
       ["diagnostics", "Coolify: има проблем", undefined], ["diagnostics", "mcp: има проблем", "Изтекъл достъп."],
     ]);
+  });
+
+  it("stopped is a statistic: no message, no red, and no proof that a problem is solved", () => {
+    const c = new Changes();
+    const seen = (state: "ok" | "blocked" | "stopped") => { c.note([row("site", state)], String); return c.items.map((i) => [i.title, i.level]); };
+    seen("ok");
+    expect(seen("stopped")).toEqual([]);
+    expect(seen("ok")).toEqual([]);
+    expect(seen("blocked")).toEqual([["site: има проблем", "blocked"]]);
+    expect(seen("stopped")).toEqual([["site: има проблем", "attention"]]);
+    expect(seen("ok")).toEqual([["site: отново е наред", "info"], ["site: има проблем", "attention"]]);
   });
 
   it("is bounded per channel, so a noisy one cannot push out the other", () => {
@@ -216,7 +227,7 @@ describe("scripts: the words", () => {
     expect(runText(node({ exitCode: 0 }), T0)).toBe("Мина успешно");
     expect(runText(node({ exitCode: 10, issues: 1 }), T0)).toBe("Откри проблем");
     expect(runText(node({ state: "blocked", exitCode: 21 }), T0)).toBe("Грешка, код 21");
-    expect(runText(node({ state: "blocked" }), T0)).toBe("Спряно");
+    expect(runText(node({ state: "blocked" }), T0)).toBe("Има проблем");
     expect(runText(node({ exitCode: 0, observedAt: at(-10) }), T0)).toBe("Неизвестно"); // old good news is not good news
     expect(runText(node({ lastUsedAt: undefined }), T0)).toBe("Неизвестно"); // never finished a run
     expect(stateOf(node({ kind: "agent", lastUsedAt: undefined }), T0)).toBe("ok");

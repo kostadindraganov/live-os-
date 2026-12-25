@@ -12,7 +12,7 @@ const where = (tree: Tree, node: NodeView) => {
   return top && top.id !== node.id ? `${top.label}. ` : "";
 };
 
-export const blockedNote = (tree: Tree, node: NodeView) => `${where(tree, node)}${node.blockedReason ?? "Спряно, без посочена причина."}`;
+export const blockedNote = (tree: Tree, node: NodeView) => `${where(tree, node)}${node.blockedReason ?? "Има проблем, без посочена причина."}`;
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
   const fresh = node.observedAt && stateOf({ ...node, kind: "other" }, now) !== "unknown";
@@ -49,7 +49,7 @@ export function TroubleGroups() {
     <div className="mt-4 divide-y divide-edge">
       {blocked.length > 0 && (
         <div data-trouble="blocked">
-          <h3 className="py-2 text-lg font-bold text-blocked">Спрени <span className="num">{blocked.length}</span></h3>
+          <h3 className="py-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
           {rows(blocked, (n) => blockedNote(tree, n))}
         </div>
       )}
