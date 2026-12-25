@@ -267,11 +267,16 @@ export async function archestraActions(t: Target): Promise<Reading> {
     if (!id || !at || !server || c.method !== "tools/call") return [];
     const tool = isObject(c.toolCall) ? text(c.toolCall.name, 120) : undefined;
     const failed = isObject(c.toolResult) && c.toolResult.isError === true;
+    // Missing or redacted output is not evidence that the call succeeded.
+    const result = isObject(c.toolResult) ? c.toolResult : undefined;
+    const error = failed || result?.error != null;
+    const success = !result?.__redacted && (result?.isError === false || (result?.isError === undefined && Array.isArray(result?.content)));
+    const code = isObject(result?.error) && Number.isSafeInteger(result.error.code) ? ` (${result.error.code})` : "";
     return [{
       id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId),
       what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
-      result: failed ? "failed" : c.toolResult === null || c.toolResult === undefined ? "unclear" : "allowed",
-      why: failed ? "Инструментът върна грешка. Подробностите са в Archestra." : undefined,
+      result: error ? "failed" : success ? "allowed" : "unclear",
+      why: error ? `Инструментът върна грешка${code}. Подробностите са в Archestra.` : undefined,
     }];
   });
   return { rows: [], acts, own: await seesOnlyOwn(t, "log") };

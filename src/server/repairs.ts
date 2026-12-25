@@ -1,93 +1,99 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
-import { forbiddenIn } from "@/lib/approvals";
-import type { NodeView } from "@/lib/contract";
-import type { StalledTask } from "@/lib/briefing";
-import { REPAIR_LABEL, type Target, type Result } from "@/lib/repair";
-import { STALE_AFTER_MS, stateOf } from "@/lib/state";
-import { getBriefing } from "./briefing";
-import { getStatus, refreshNow } from "./data";
+import { REPAIR_LABEL, type ProblemRef, type RepairAction, type Result } from "@/lib/repair";
+import { readJson } from "./chat/wire.mts";
 import { db } from "./db";
 import { env } from "./env";
+import { fingerprint, problemFacts, resolveProblem, type Incident } from "./problems";
 import { scrub } from "./scrub";
 import { isAllowedSourceUrl } from "./source-url";
 
-const receipt = z.object({ id: z.string().regex(/^[a-z0-9._:#-]{1,80}$/i), url: z.url(), status: z.enum(["created", "working", "done", "blocked", "awaiting_approval"]), incident: z.string().regex(/^[a-f0-9]{64}$/) });
-export interface Incident extends Target { title: string; description: string; since: string; owner: string; approval: boolean }
-const sensitive = (text: string) => !!forbiddenIn(text) || /security|сигурност|уязвим|изтичане|breach|unauthori[sz]ed|достъп|сертификат|\bcve-/iu.test(text);
-
-/** The caller identifies a target. Neither routing, error text nor authority comes from the client. */
-export function nodeIncident(n: NodeView, now: number): Incident | null {
-  if (stateOf(n, now) !== "blocked") return null;
-  const description = n.blockedReason ?? "Системата не е посочила причина.";
-  const approval = n.id === "vault" || sensitive(`${n.label} ${description}`);
-  const group = n.parentId ?? n.id;
-  const owner = approval ? "Kostadin" : n.kind === "agent" || n.kind === "bot" ? "Jarvis"
-    : n.kind === "script" || group === "proxmox" ? "DevOps" : group === "coolify" ? "Ops Watcher" : "Jarvis";
-  return { kind: "node", id: n.id, title: n.label, description, since: n.problemSince ?? n.observedAt ?? "", owner, approval };
-}
-export function taskIncident(t: StalledTask): Incident {
-  const description = `Без движение от ${t.since}. ${t.owner ?? "Няма отговорник"}${t.waitingFor ? ` чака ${t.waitingFor}` : ""}.`;
-  const approval = sensitive(`${t.title} ${description}`);
-  return { kind: "task", id: t.id, since: t.since, title: t.title, description, owner: approval ? "Kostadin" : t.owner ?? "Jarvis", approval };
-}
-export const fingerprint = (r: Incident) => createHash("sha256").update(JSON.stringify([r.kind, r.id, r.since, r.description])).digest("hex");
+export { nodeIncident, taskIncident, fingerprint, type Incident } from "./problems";
+const receipt = z.object({
+  id: z.string().regex(/^[a-z0-9._:#-]{1,80}$/i), url: z.url(),
+  status: z.enum(["created", "working", "done", "blocked", "awaiting_approval", "deferred"]),
+  incident: z.string().regex(/^[a-f0-9]{64}$/),
+});
 
 type Relay = { url: string; key: string; origin: string };
 function connection(): Relay | null {
   const { LIVEOS_REPAIR_URL: url, LIVEOS_REPAIR_KEY: key, LIVEOS_BOARD_ORIGIN: board } = process.env;
-  if (!url || !key || key.length < 32 || !board || !isAllowedSourceUrl(url) || !isAllowedSourceUrl(board)) return null;
+  if (!url || !key || key.length < 32 || /\s/.test(key) || !board || !isAllowedSourceUrl(url) || !isAllowedSourceUrl(board)) return null;
   if (new URL(url).search || new URL(url).hash || new URL(board).origin !== board) return null;
   const e = env();
-  if ([e.LIVEOS_PASSWORD, e.LIVEOS_DECISIONS_KEY, e.LIVEOS_SIGNING_KEY, e.APPROVALS_READ_KEY, e.NOTIFY_READ_KEY, e.ARCHESTRA_READ_KEY].includes(key)) return null;
+  if ([e.LIVEOS_PASSWORD, e.LIVEOS_DECISIONS_KEY, e.LIVEOS_SIGNING_KEY, e.APPROVALS_READ_KEY, e.NOTIFY_READ_KEY,
+    e.ARCHESTRA_READ_KEY, process.env.ARCHESTRA_WORKERS_KEY, process.env.LIVEOS_GUARD_KEY].includes(key)) return null;
   return { url, key, origin: board };
 }
 
-/** The relay must also enforce Idempotency-Key, including after a lost response or a cold restore. */
-export async function requestRepair(database: DatabaseSync, relay: Relay, target: Target, issue: Incident | null, create: boolean): Promise<Result> {
+/** Pin both the incident and the first confirmed task number. No POST retry on timeout, including across restarts. */
+export async function requestRepair(database: DatabaseSync, relay: Relay, target: ProblemRef, issue: Incident | null,
+  create: boolean, action: RepairAction = "fix"): Promise<Result> {
   if (create && !issue) return { state: "changed" };
-  const previous = database.prepare("SELECT incident FROM repair_orders WHERE kind=? AND target=? ORDER BY started DESC, rowid DESC LIMIT 1").get(target.kind, target.id);
-  const incident = issue ? fingerprint(issue) : previous?.incident as string | undefined;
-  if (!incident) return { state: "changed" };
-  const existing = database.prepare("SELECT 1 FROM repair_orders WHERE incident=?").get(incident);
+  const previous = !issue && database.prepare(`SELECT r.incident FROM repair_orders r
+    WHERE ((r.kind=? AND r.target=?) OR EXISTS (SELECT 1 FROM repair_aliases a WHERE a.incident=r.incident AND a.kind=? AND a.target=?))
+      AND (? IS NULL OR r.incident=?) ORDER BY r.started DESC,r.rowid DESC LIMIT 1`)
+    .get(target.kind, target.id, target.kind, target.id, target.incident ?? null, target.incident ?? null);
+  const incident = issue ? fingerprint(issue) : previous && previous.incident;
+  if (typeof incident !== "string" || (target.incident && target.incident !== incident)) return { state: "changed" };
+  const existing = database.prepare("SELECT intent, ticket FROM repair_orders WHERE incident=?").get(incident);
   if (!create && !existing) return { state: "available" };
-  const send = create && issue && database.prepare(`INSERT INTO repair_orders (incident, kind, target, started) VALUES (?, ?, ?, ?)
-    ON CONFLICT(incident) DO NOTHING`).run(incident, target.kind, target.id, Date.now()).changes === 1;
+
+  // Both buttons and every surface compete for one incident. PUT is intentionally unsupported by a v1 relay:
+  // an old deployment must never interpret a request to defer as a command to start.
+  let send = false;
+  if (create && issue) {
+    send = database.prepare(`INSERT INTO repair_orders (incident, kind, target, started, intent) VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(incident) DO NOTHING`).run(incident, issue.kind, issue.id, Date.now(), action).changes === 1;
+    if (issue.kind !== target.kind || issue.id !== target.id) {
+      database.prepare("INSERT OR IGNORE INTO repair_aliases(kind,target,incident) VALUES (?,?,?)").run(target.kind, target.id, incident);
+    }
+    if (!send && action === "fix" && existing?.intent === "later") {
+      send = database.prepare(`UPDATE repair_orders SET intent='fix', started=? WHERE incident=? AND intent='later'
+        AND confirmed=1 AND last_status='deferred' AND ticket IS NOT NULL`).run(Date.now(), incident).changes === 1;
+    }
+  }
   try {
     const url = new URL(relay.url);
     if (!send) url.searchParams.set("incident", incident);
-    const res = await fetch(url, { method: send ? "POST" : "GET", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(7000),
+    const res = await fetch(url, {
+      method: !send ? "GET" : action === "later" ? "PUT" : "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(9000),
       headers: { Authorization: `Bearer ${relay.key}`, ...(send ? { "Content-Type": "application/json", "Idempotency-Key": incident } : {}) },
-      body: send ? JSON.stringify({ ...issue, incident, mode: issue.approval ? "owner_approval" : "triage", reportRequired: true }) : undefined });
-    // Only the responsible adapter can confirm absence. Never repeat a POST on a timeout.
+      body: send && issue ? JSON.stringify({ ...issue, anchor: undefined, incident, action, ticket: existing?.ticket ?? undefined,
+        mode: action === "later" ? "defer" : issue.approval ? "owner_approval" : "triage", reportRequired: true }) : undefined,
+    });
     if (!send && res.status === 404 && existing) {
-      database.prepare("DELETE FROM repair_orders WHERE incident=? AND confirmed=0 AND started < ?").run(incident, Date.now() - 60000);
+      database.prepare("DELETE FROM repair_orders WHERE incident=? AND confirmed=0 AND started < ?").run(incident, Date.now() - 60_000);
     }
-    if (!res.ok) return { state: "unconfirmed" };
-    const result = receipt.parse(await res.json());
+    if (!res.ok) {
+      if (send && res.status === 503 && (await readJson(res.body, 512) as { error?: string })?.error === "not_connected") {
+        // Explicit refusal before any write, as distinct from ambiguous delivery.
+        if (!existing) database.prepare("DELETE FROM repair_orders WHERE incident=? AND confirmed=0").run(incident);
+        else database.prepare("UPDATE repair_orders SET intent='later' WHERE incident=? AND last_status='deferred'").run(incident);
+        return { state: "not_connected" };
+      }
+      return { state: "unconfirmed" };
+    }
+    const result = receipt.parse(await readJson(res.body, 4096));
     const link = new URL(result.url);
-    if (result.incident !== incident || !Object.hasOwn(REPAIR_LABEL, result.status) || link.origin !== relay.origin || link.username || link.password || link.search || link.hash || scrub(result.id) !== result.id || scrub(result.url) !== result.url) return { state: "unconfirmed" };
-    database.prepare("UPDATE repair_orders SET confirmed=1 WHERE incident=?").run(incident);
-    return { state: "recorded", receipt: result };
+    if (result.incident !== incident || !Object.hasOwn(REPAIR_LABEL, result.status) || link.origin !== relay.origin ||
+      link.username || link.password || link.search || link.hash || link.pathname === "/" || scrub(result.id) !== result.id ||
+      scrub(result.url) !== result.url || (send && action === "later" && result.status !== "deferred")) return { state: "unconfirmed" };
+    const accepted = database.prepare(`UPDATE repair_orders SET confirmed=1, ticket=?, last_status=? WHERE incident=?
+      AND (ticket IS NULL OR ticket=?) AND NOT (intent='fix' AND ?='deferred')`)
+      .run(result.id, result.status, incident, result.id, result.status);
+    return accepted.changes === 1 ? { state: "recorded", receipt: result } : { state: "unconfirmed" };
   } catch { return { state: "unconfirmed" }; }
 }
 
-export async function repair(target: Target, create: boolean): Promise<Result> {
+export async function repair(target: ProblemRef, create: boolean, action: RepairAction = "fix"): Promise<Result> {
+  const facts = await problemFacts(create);
+  const resolved = resolveProblem(target, facts);
+  const problem = resolved?.problem;
+  if (create && !resolved?.issue) return { state: "changed", problem };
   const relay = connection();
-  if (!relay || env().LIVEOS_DATA_MODE !== "live") return { state: "not_connected" };
-  if (create) await refreshNow();
-  let issue: Incident | null = null;
-  if (target.kind === "node") {
-    const status = await getStatus();
-    const node = status.nodes.find((v) => v.id === target.id);
-    const now = Date.now();
-    if (node && status.source.state === "ok" && status.source.generatedAt && !status.source.rejected &&
-      now - Date.parse(status.source.generatedAt) <= STALE_AFTER_MS) issue = nodeIncident(node, now);
-  } else {
-    const item = (await getBriefing())?.work?.rows.find((v) => v.id === target.id);
-    if (item) issue = taskIncident(item);
-  }
-  return requestRepair(db(), relay, target, issue, create);
+  if (!relay || facts.status.mode !== "live") return { state: "not_connected", problem };
+  const result = await requestRepair(db(), relay, target, resolved?.issue ?? null, create, action);
+  return { ...result, problem };
 }
