@@ -57,8 +57,8 @@ for (const size of SIZES) {
     test("every building opens its own details", async ({ page }) => {
       await login(page);
       const nodes = page.locator(".map-node");
-      await expect(nodes).toHaveCount(14);
-      for (let i = 0; i < 14; i++) {
+      await expect(nodes).toHaveCount(15);
+      for (let i = 0; i < 15; i++) {
         const label = await nodes.nth(i).locator(":scope > span").nth(1).innerText();
         // A real click at the building itself, so a covered building fails the test.
         await nodes.nth(i).click();
@@ -144,11 +144,28 @@ test("nothing connected: says so and pretends nothing", async ({ page }) => {
   await login(page, EMPTY);
   await expect(page.getByTestId("mock-notice")).toHaveCount(0);
   await expect(page.getByTestId("verdict")).toHaveText("Още няма свързани системи");
-  await expect(page.locator('.map-node[data-state="not_connected"]')).toHaveCount(13);
+  await expect(page.locator('.map-node[data-state="not_connected"]')).toHaveCount(14);
   await page.screenshot({ path: "test-results/shots/empty-map.png", fullPage: true });
   await page.goto(`${EMPTY}/channels/alerts`);
   await expect(page.getByText("Каналът още не е свързан")).toBeVisible();
 });
+
+for (const [when, base, database, baalda] of [["before", EMPTY, "not_connected", "not_connected"], ["after", "", "unknown", "ok"]] as const) {
+  test(`the database and Baalda are named on the map, ${when} they are connected`, async ({ page }) => {
+    await login(page, base);
+    await expect(page.locator('[data-node="baalda"]')).toHaveAttribute("data-state", baalda);
+    await expect(page.locator('[data-node="corpus"]')).toHaveAttribute("data-state", database);
+    for (const width of [320, 375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await expect(page.locator('[data-node="baalda"]').getByText("Baalda", { exact: true })).toBeVisible();
+      const name = page.locator('[data-node="corpus"]').getByText("База DuckDB / Corpus", { exact: true });
+      await expect(name).toBeVisible();
+      // All of it, not a name cut off by the two-line limit.
+      expect(await name.evaluate((e) => e.scrollHeight - e.clientHeight), `${width}px`).toBeLessThanOrEqual(1);
+      await page.screenshot({ path: `test-results/shots/pillars-${when}-${width}.png`, fullPage: true });
+    }
+  });
+}
 
 test("live source: real rows appear, extra fields stay on the server, an outage keeps the last state", async ({ page, request }) => {
   await request.get("http://localhost:3190/set?mode=ok");

@@ -1,5 +1,5 @@
 export const PILLAR_IDS = [
-  "archestra", "brain", "ninerouter", "register", "corpus", "omnigraph", "trueforge",
+  "archestra", "brain", "ninerouter", "register", "corpus", "omnigraph", "baalda", "trueforge",
   "nod", "openmausbot", "ops-scripts", "coolify", "proxmox", "vault",
 ] as const;
 export type PillarId = (typeof PILLAR_IDS)[number];
@@ -13,8 +13,12 @@ export const PILLARS: Record<PillarId, { label: string; about: string }> = {
   brain: { label: "Brain", about: "Паметта на фабриката. Пази правила и решения в Hindsight." },
   ninerouter: { label: "9Router", about: "Разпределя заявките към моделите и сменя модел, когато някой откаже." },
   register: { label: "Register", about: "Дневникът на задачите. Пази какво е започнато, свършено или спряно." },
-  corpus: { label: "Corpus", about: "Събраните данни на фабриката, пазени в DuckDB." },
+  corpus: {
+    label: "База DuckDB / Corpus",
+    about: "Базата данни на фабриката. Тук са документите, статиите и книгите. Името ѝ е Corpus, а програмата е DuckDB.",
+  },
   omnigraph: { label: "OmniGraph", about: "Карта на връзките между код, задачи и знания." },
+  baalda: { label: "Baalda", about: "Общите бележки и табла. Пишеш ги ти, четат ги и агентите." },
   trueforge: { label: "TrueForge", about: "Работилница за агенти. Свързва се с Archestra през MCP." },
   nod: { label: "Nod", about: "Резервен оператор. Поема работата, ако Jarvis спре." },
   openmausbot: { label: "OpenMausBot", about: "Резервен оператор с ботовете BOSS и DevOps." },

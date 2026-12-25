@@ -21,7 +21,8 @@ export default defineConfig({
   timeout: 45_000,
   retries: 0,
   workers: 2,
-  reporter: [["list"]],
+  // On GitHub a failed test is also written on the run page and next to its line in the pull request.
+  reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : [["list"]],
   use: { baseURL: "http://localhost:3101", locale: "bg-BG", timezoneId: "Europe/Sofia", trace: "retain-on-failure" },
   webServer: [
     { command: "node tests/e2e/fake-source.mjs", url: "http://localhost:3190/ready", reuseExistingServer: false },

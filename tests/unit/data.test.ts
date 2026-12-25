@@ -479,3 +479,27 @@ describe("second review: redaction covers what it covered before", () => {
     expect(JSON.stringify([nodes, links])).not.toContain(lower);
   });
 });
+
+describe("known systems", () => {
+  it("Baalda and the database are always there, under their own names", () => {
+    const k = new SnapshotKeeper();
+    expect([get(k, "corpus")?.label, get(k, "baalda")?.label]).toEqual(["База DuckDB / Corpus", "Baalda"]);
+    expect(get(k, "baalda")?.observedAt).toBeNull();
+    k.ingest({ version: 1, generatedAt: iso(T0), nodes: ["corpus", "baalda"].map((id) => ({ id, state: "ok", observedAt: iso(T0) })) }, T0);
+    expect(k.rejected).toBe(0);
+    expect([get(k, "corpus")?.label, get(k, "baalda")?.label]).toEqual(["База DuckDB / Corpus", "Baalda"]);
+    expect(stateOf(get(k, "baalda")!, T0)).toBe("ok");
+  });
+
+  it("each has its own place on both maps, with two more left for new systems", () => {
+    for (const plan of [WIDE, NARROW]) {
+      expect(Object.keys(plan.spots).sort()).toEqual([...PILLAR_IDS].sort());
+      const { rows, spots } = place(plan, [...PILLAR_IDS]);
+      expect(rows).toBe(plan.rows); // no extra row until it is needed
+      const all = [...place(plan, [...PILLAR_IDS, "new-1", "new-2"]).spots.values()];
+      expect(all).toHaveLength(PILLAR_IDS.length + 2);
+      expect(new Set(all.map((s) => `${s.x} ${s.y}`)).size).toBe(all.length);
+      expect(spots.size).toBe(PILLAR_IDS.length);
+    }
+  });
+});

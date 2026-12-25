@@ -20,11 +20,11 @@ export const WIDE: Plan = {
     nod: { x: 10, y: 0.5 }, brain: { x: 30, y: 0.5 }, register: { x: 50, y: 0.5 },
     corpus: { x: 70, y: 0.5 }, omnigraph: { x: 90, y: 0.5 },
     openmausbot: { x: 10, y: 1.5 }, archestra: { x: 50, y: 2 }, ninerouter: { x: 90, y: 1.5 },
-    trueforge: { x: 10, y: 2.5 },
+    trueforge: { x: 10, y: 2.5 }, baalda: { x: 90, y: 2.5 },
     "ops-scripts": { x: 30, y: 3.5 }, coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 }, vault: { x: 90, y: 3.5 },
   },
-  extra: [{ x: 10, y: 3.5 }, { x: 90, y: 2.5 }],
-  extraRows: 0,
+  extra: [{ x: 10, y: 3.5 }, { x: 50, y: 4.5 }],
+  extraRows: 1,
 };
 
 export const NARROW: Plan = {
@@ -35,9 +35,9 @@ export const NARROW: Plan = {
     openmausbot: { x: 17, y: 1.5 }, archestra: { x: 50, y: 1.95 }, corpus: { x: 83, y: 1.5 },
     trueforge: { x: 17, y: 2.5 }, omnigraph: { x: 83, y: 2.5 },
     "ops-scripts": { x: 17, y: 3.5 }, vault: { x: 50, y: 3.5 }, ninerouter: { x: 83, y: 3.5 },
-    coolify: { x: 17, y: 4.5 }, proxmox: { x: 50, y: 4.5 },
+    coolify: { x: 17, y: 4.5 }, proxmox: { x: 50, y: 4.5 }, baalda: { x: 83, y: 4.5 },
   },
-  extra: [{ x: 83, y: 4.5 }, { x: 17, y: 5.5 }],
+  extra: [{ x: 17, y: 5.5 }, { x: 50, y: 5.5 }],
   extraRows: 1,
 };
 
