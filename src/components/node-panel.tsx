@@ -18,8 +18,8 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, unknown, withIssues, notConnected } = summarize(nodes, now);
-  const rest = unknown.length + withIssues.length;
+  const { blocked, snoozed, unknown, withIssues, notConnected } = summarize(nodes, now);
+  const rest = snoozed.length + unknown.length + withIssues.length;
 
   return (
     <section aria-labelledby="attention-title" data-critical={blocked.length} className="sheet p-6">
@@ -30,6 +30,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
         <p className="mt-4 text-lg text-soft">
           {doubt ? `${doubt}. Не знаем дали нещо чака.`
             : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
+            : snoozed.length > 0 ? `Няма нови критични грешки. Заглушени: ${snoozed.length}.`
             : unknown.length > 0 ? "Няма критични грешки. За част от системите обаче няма свежи данни."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>

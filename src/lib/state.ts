@@ -1,19 +1,20 @@
 import type { NodeKind, NodeView, SourceHealth } from "./contract";
 
-export type NodeState = "ok" | "blocked" | "affected" | "stopped" | "unknown" | "not_connected";
+export type NodeState = "ok" | "blocked" | "affected" | "snoozed" | "stopped" | "unknown" | "not_connected";
 
 /** Discovery runs every 30-60 s. Three missed rounds and we no longer claim to know. */
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 /** The server refuses anything further ahead than this, so waiting can never make a bad time look fresh. */
 export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
-export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt" | "cause">>, now: number): NodeState {
+export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt" | "cause" | "snoozedUntil">>, now: number): NodeState {
   if (node.observedAt === null) return "not_connected";
   const age = now - Date.parse(node.observedAt);
   if (age > STALE_AFTER_MS || age < -MAX_CLOCK_SKEW_MS) return "unknown";
   // A script that has never finished a run has proved nothing yet.
   if (node.kind === "script" && node.state === "ok" && !node.lastUsedAt) return "unknown";
   if (node.state === "blocked" && node.cause && now <= node.cause.until) return "affected";
+  if (node.state === "blocked" && node.snoozedUntil && now < node.snoozedUntil) return "snoozed";
   return node.state;
 }
 
@@ -23,6 +24,7 @@ export const STATE_LABEL: Record<NodeState, string> = {
   ok: "Изправно",
   blocked: "Има проблем",
   affected: "Следствие",
+  snoozed: "Заглушено",
   stopped: "Спряно",
   unknown: "Неизвестно",
   not_connected: "Не е свързано",
@@ -115,6 +117,7 @@ export const SCOPE_LABEL: Record<string, string> = { org: "Цялата фабр
 export const scopeText = (scope: string | undefined) => scope && (Object.hasOwn(SCOPE_LABEL, scope) ? SCOPE_LABEL[scope] : scope);
 
 export interface Summary {
+  snoozed: NodeView[];
   blocked: NodeView[];
   stopped: NodeView[];
   unknown: NodeView[];
@@ -126,6 +129,7 @@ export function summarize(nodes: NodeView[], now: number): Summary {
   const pick = (state: NodeState) => nodes.filter((n) => stateOf(n, now) === state);
   return {
     blocked: pick("blocked"),
+    snoozed: pick("snoozed"),
     stopped: pick("stopped"),
     unknown: pick("unknown"),
     notConnected: pick("not_connected"),
@@ -166,14 +170,18 @@ export function verdict(nodes: NodeView[], now: number, doubt: string | null): s
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }
   if (doubt) return doubt;
+  const { snoozed } = summarize(nodes, now);
+  if (snoozed.length > 0) return `Заглушени проблеми: ${snoozed.length}`;
   return notConnected.length > 0 ? "Всичко свързано работи" : "Всичко работи";
 }
 
 /** The same answer in one or two words, for the header. Green only when nothing is in doubt. */
 export function headline(nodes: NodeView[], now: number, doubt: string | null): { tone: "problem" | "doubt" | "fine"; count: number | null; text: string } {
-  const { blocked, unknown, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, unknown, notConnected } = summarize(nodes, now);
   if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "проблем" : "проблема" };
   if (doubt || notConnected.length === nodes.length) return { tone: "doubt", count: null, text: "Неясно" };
   if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: "без данни" };
+  // Quiet is not fixed.
+  if (snoozed.length > 0) return { tone: "doubt", count: snoozed.length, text: "заглушени" };
   return { tone: "fine", count: null, text: "Наред" };
 }

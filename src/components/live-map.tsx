@@ -10,7 +10,7 @@ import {
 import { Building, type Peg, glazeOf } from "./building";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
-const RANK = { blocked: 0, affected: 1, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
+const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
 
 /** White contour steps, like a relief map cast in porcelain. Decoration only. */
 const contour = (cx: number, cy: number, rx: number, ry: number, seed: number) => {
@@ -161,7 +161,7 @@ function UnitFacts({ node }: { node: NodeView }) {
   );
 }
 
-const WAVE = { affected: "#78869d", blocked: "var(--color-blocked)", stopped: "#78869d", unknown: "#78869d", not_connected: "#78869d" } as const;
+const WAVE = { affected: "#78869d", snoozed: "#78869d", blocked: "var(--color-blocked)", stopped: "#78869d", unknown: "#78869d", not_connected: "#78869d" } as const;
 
 function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
   node: NodeView;

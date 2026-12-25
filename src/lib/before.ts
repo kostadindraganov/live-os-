@@ -14,7 +14,7 @@ export interface Before { turns: Turn[]; /** Nobody compares this part or what i
 
 /** What changed shortly before a problem: on the part itself, on what it stands in, and on what it depends on. */
 export function before(node: NodeView, tree: Tree, history: History, now: number): Before | null {
-  if (!["blocked", "affected"].includes(stateOf(node, now)) || !node.problemSince) return null;
+  if (!["blocked", "affected", "snoozed"].includes(stateOf(node, now)) || !node.problemSince) return null;
   const near = new Set<string>();
   const queue = [node.id];
   while (queue.length && near.size < 32) {
