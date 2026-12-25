@@ -1,6 +1,6 @@
 # Live OS chat · operator check
 
-`/chat` is a private, opt-in route. It has no link in the shared navigation yet. It is off in sample mode and unless **all** settings below are present. Loading the page sends no message. The map does not import the AG-UI runtime.
+`/chat` is a private, opt-in route. The navigation links to it. Without its settings the page says that the chat is not connected. It is off in sample mode and unless **all** settings below are present. Loading the page sends no message. The map does not import the AG-UI runtime.
 
 ## Before enabling
 

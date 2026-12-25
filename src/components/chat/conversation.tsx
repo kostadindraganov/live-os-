@@ -24,7 +24,8 @@ const COPY: Record<string, string> = {
 const UNSENT = new Set(["400", "403", "409", "415", "429", "503", "client", "looks_like_key", "routing", "not_sent"]);
 const QUESTIONS = ["Как да опиша проблем ясно?", "Как да подредя задачите си по важност?"];
 type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string };
-type Pending = { agent?: WorkersAgent };
+/** `text` is what was submitted. The box may change while the answer is on its way. */
+type Pending = { text: string; agent?: WorkersAgent };
 
 export function Conversation() {
   const store = useLiveStore();
@@ -59,13 +60,15 @@ export function Conversation() {
   };
   // Keep the original draft in the field until the turn may have reached Archestra.
   // A refusal must never be recorded as a sent message, even for a new conversation.
-  const commitDraft = () => {
-    append("Ти", draft.trim());
+  const commitDraft = (submitted: string) => {
+    append("Ти", submitted);
     setDraft("");
   };
   const stop = () => {
-    pending.current?.agent?.abortRun();
-    commitDraft();
+    const job = pending.current;
+    if (!job) return;
+    job.agent?.abortRun();
+    commitDraft(job.text);
     pending.current = null;
     setPhase("idle");
     append("Състояние", COPY.stopped!);
@@ -73,7 +76,7 @@ export function Conversation() {
   const send = async () => {
     const text = draft.trim();
     if (!text || pending.current) return;
-    const job: Pending = {};
+    const job: Pending = { text };
     pending.current = job;
     setPhase("sending");
     try {
@@ -86,13 +89,13 @@ export function Conversation() {
       const answer = await job.agent.ask(text, () => { if (pending.current === job) setPhase("receiving"); });
       if (pending.current !== job) return;
       thread.current = id;
-      commitDraft();
+      commitDraft(text);
       append("Archestra", answer);
     } catch {
       if (pending.current !== job) return;
       const reason = job.agent?.failure ?? "client";
       if (reason === "401") return leaveToLogin();
-      if (!UNSENT.has(reason)) commitDraft();
+      if (!UNSENT.has(reason)) commitDraft(text);
       append("Състояние", COPY[reason] ?? COPY.interrupted!);
     } finally {
       if (pending.current === job) {
@@ -118,7 +121,7 @@ export function Conversation() {
           <h2 className="text-3xl font-bold tracking-tight">С какво да започнем?</h2>
           <div className="mt-4 flex flex-wrap gap-2">
             {QUESTIONS.map((q) => (
-              <button key={q} type="button" className="min-h-12 rounded-2xl border border-edge bg-white px-4 py-2 text-left font-semibold hover:border-ink"
+              <button key={q} type="button" disabled={busy} className="min-h-12 rounded-2xl border border-edge bg-white px-4 py-2 text-left font-semibold hover:border-ink disabled:opacity-60"
                 onClick={() => { setDraft(q); box.current?.focus(); }}>{q}</button>
             ))}
           </div>

@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { resolve } from "node:path";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test } from "@playwright/test";
+import { type Page, expect, test } from "@playwright/test";
 import { login } from "./helpers";
 
 // Real production build and SDK. The only upstream is a loopback fixture, never a live agent.
@@ -76,6 +76,12 @@ test.afterAll(async () => {
   if (app && app.exitCode === null) { app.kill(); await once(app, "exit"); }
 });
 
+/** Typing before the scripts run would go into a box that nobody listens to. */
+async function openChat(page: Page) {
+  await login(page, base, "/chat");
+  await page.waitForLoadState("networkidle");
+}
+
 test("chat is unavailable without server configuration and never invents an answer in sample mode", async ({ page }) => {
   await login(page, "", "/chat");
   await expect(page.getByRole("heading", { name: "Чатът не е свързан" })).toBeVisible();
@@ -88,8 +94,7 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
     await page.setViewportSize({ width, height });
     const outside: string[] = [];
     page.on("request", (r) => { if (new URL(r.url()).origin !== base) outside.push(r.resourceType()); });
-    await login(page, base, "/chat");
-    await page.waitForLoadState("networkidle");
+    await openChat(page);
     const box = page.getByRole("textbox", { name: "Съобщение" });
     const log = page.getByRole("log");
     await page.screenshot({ path: `test-results/shots/chat-${width}-start.png` });
@@ -133,7 +138,7 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
 
 test("wrong combo refuses the message before submission", async ({ page }) => {
   mode = "wrong-model";
-  await login(page, base, "/chat");
+  await openChat(page);
   await page.getByRole("textbox").fill("Тест");
   await page.getByRole("button", { name: "Изпрати" }).click();
   await expect(page.getByRole("log")).toContainText("Не успях да потвърдя Workers");
@@ -143,7 +148,7 @@ test("wrong combo refuses the message before submission", async ({ page }) => {
 
 test("human approval is never sent automatically", async ({ page }) => {
   mode = "approval";
-  await login(page, base, "/chat");
+  await openChat(page);
   await page.getByRole("textbox").fill("Тест");
   await page.getByRole("button", { name: "Изпрати" }).click();
   await expect(page.getByRole("log")).toContainText("Нищо не е одобрено");
@@ -151,7 +156,7 @@ test("human approval is never sent automatically", async ({ page }) => {
 });
 
 test("stopping the wait ignores a late answer and never starts another task", async ({ page }) => {
-  await login(page, base, "/chat");
+  await openChat(page);
   await page.getByRole("textbox").fill("Тест");
   await page.getByRole("button", { name: "Изпрати" }).click();
   await expect(page.getByText("Получавам отговора…")).toBeVisible();
@@ -164,9 +169,51 @@ test("stopping the wait ignores a late answer and never starts another task", as
   expect(submissions).toHaveLength(1);
 });
 
+for (const end of ["stop", "answer"] as const) {
+  test(`the log keeps the question that was sent, not what the box says later (${end})`, async ({ page }) => {
+    await openChat(page);
+    // Answered here and not by the server, which takes only ten questions a minute from all tests together.
+    let answer = () => {};
+    const sent: string[] = [];
+    await page.route("**/api/chat", async (route) => {
+      const { threadId, runId, text } = route.request().postDataJSON() as Record<string, string>;
+      sent.push(text!);
+      await new Promise<void>((resolve) => { answer = resolve; });
+      const messageId = "m1";
+      const body = [
+        { type: "RUN_STARTED", threadId, runId }, { type: "TEXT_MESSAGE_START", messageId, role: "assistant" },
+        { type: "TEXT_MESSAGE_CONTENT", messageId, delta: "Проверката завърши." }, { type: "TEXT_MESSAGE_END", messageId },
+        { type: "RUN_FINISHED", threadId, runId },
+      ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+      await route.fulfill({ contentType: "text/event-stream", body }).catch(() => {}); // stopped meanwhile
+    });
+    const box = page.getByRole("textbox");
+    const log = page.getByRole("log");
+    await box.fill("Истинският въпрос");
+    await box.press("Enter");
+    await expect(page.getByText("Чакам отговор…")).toBeVisible();
+    await expect.poll(() => sent).toEqual(["Истинският въпрос"]);
+    const samples = page.getByRole("button", { name: /^Как да / });
+    await expect(samples).toHaveCount(2);
+    for (const sample of await samples.all()) await expect(sample).toBeDisabled();
+    // Even if the box changes in some other way, the log follows what was submitted.
+    await box.evaluate((e: HTMLTextAreaElement) => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(e, "Друг въпрос");
+      e.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    if (end === "stop") await page.getByRole("button", { name: "Спри изчакването" }).click();
+    else answer();
+    await expect(log).toContainText(end === "stop" ? "Спря да чакаш" : "Проверката завърши.");
+    await expect(log.getByRole("article").first()).toContainText("Истинският въпрос");
+    await expect(log).not.toContainText("Друг въпрос");
+    answer();
+    expect(sent).toHaveLength(1);
+  });
+}
+
 for (const status of [400, 403, 409, 429, 503]) {
   test(`local ${status}: keep the exact draft, including on starting over`, async ({ page }) => {
-    await login(page, base, "/chat");
+    await openChat(page);
     let attempts = 0;
     const sdkErrors: string[] = [];
     page.on("console", (entry) => { if (entry.text().includes("Agent execution failed")) sdkErrors.push(entry.type()); });
@@ -188,7 +235,7 @@ for (const status of [400, 403, 409, 429, 503]) {
 }
 
 test("a key-shaped agent name gets a clear explanation and never enters the transcript", async ({ page }) => {
-  await login(page, base, "/chat");
+  await openChat(page);
   const box = page.getByRole("textbox");
   const text = "Защо спря archestra-agent-summarizer?";
   await box.fill(text);
@@ -200,7 +247,7 @@ test("a key-shaped agent name gets a clear explanation and never enters the tran
 });
 
 test("an interrupted submission does not requeue the draft", async ({ page }) => {
-  await login(page, base, "/chat");
+  await openChat(page);
   let attempts = 0;
   await page.route("**/api/chat", (route) => { attempts++; return route.abort(); });
   const box = page.getByRole("textbox");
@@ -213,10 +260,10 @@ test("an interrupted submission does not requeue the draft", async ({ page }) =>
 
 test("a second tab signs in: refresh once, submit to Workers once, render only safe text", async ({ page, context }) => {
   mode = "formatted";
-  await login(page, base, "/chat");
+  await openChat(page);
   const other = await context.newPage();
   await context.clearCookies();
-  await login(other, base, "/chat");
+  await openChat(other);
   const statuses: number[] = [];
   let refreshes = 0;
   let remote = 0;
