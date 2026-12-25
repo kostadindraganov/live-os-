@@ -249,9 +249,22 @@ export async function archestraSkills(t: Target): Promise<Reading> {
 
 export type LogScope = "own" | "admin" | "unknown";
 
-/** Optional user metadata, not the log itself. A service account may get 404 here even when both logs are readable. */
-export async function archestraLogScopes(t: Target): Promise<Record<Act["from"], LogScope>> {
-  const rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t)).catch(() => undefined);
+/**
+ * What one role grants, from GET /api/roles/:roleId (needs ac:read): `{ id, role, permission: { log: [...] }, ... }`.
+ * The path takes the id of the role, not its name. A role without ac:read cannot be the one our key has just
+ * read it with, so then the setting names another role and proves nothing about us.
+ */
+async function roleRights(t: Target, role: string): Promise<unknown> {
+  const found = await getJson(`${t.url}/api/roles/${encodeURIComponent(role)}`, archestraHeaders(t));
+  if (!isObject(found) || found.id !== role || !isObject(found.permission)) return undefined;
+  const { ac } = found.permission;
+  return Array.isArray(ac) && ac.includes("read") ? found.permission : undefined;
+}
+
+/** Optional metadata, not the log itself. A service account may get 404 for its own permissions even when both logs are readable. */
+export async function archestraLogScopes(t: Target, role?: string): Promise<Record<Act["from"], LogScope>> {
+  let rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t)).catch(() => undefined);
+  if (rights === undefined && role) rights = await roleRights(t, role).catch(() => undefined);
   const scopeFor = (resource: "log" | "guardrailsLog"): LogScope => {
     const grants = isObject(rights) ? rights[resource] : undefined;
     if (!Array.isArray(grants) || !grants.every((g) => typeof g === "string")) return "unknown";

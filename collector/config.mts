@@ -21,6 +21,8 @@ export interface Config {
   scripts: boolean;
   /** The read-only Archestra gateway the pillar counts are read through. */
   gatewaySlug: string;
+  /** The id of the Archestra role behind our key. Read only when Archestra cannot tell our permissions itself. */
+  collectorRole?: string;
   targets: Partial<Record<TargetName, Target>>;
   /** Where the checks of this machine leave their facts. null: nowhere yet. */
   factsDir: string | null;
@@ -127,6 +129,8 @@ export function readConfig(env: Env): Config {
     }
     reports={url:url.href,key,view,fields};
   }
+  const collectorRole = env.ARCHESTRA_COLLECTOR_ROLE?.trim() || undefined;
+  if (collectorRole && !/^[a-z0-9][a-z0-9_:-]{0,79}$/i.test(collectorRole)) throw new Error("ARCHESTRA_COLLECTOR_ROLE must be the id of one role");
   const factsDir = env.COLLECTOR_FACTS_DIR?.trim() || null;
   if (factsDir && !factsDir.startsWith("/")) throw new Error("COLLECTOR_FACTS_DIR must be a full path");
   const certificateHosts = [...new Set((env.COLLECTOR_CERT_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean))];
@@ -138,7 +142,7 @@ export function readConfig(env: Env): Config {
     guests.set(Number(id), [...(guests.get(Number(id)) ?? []), system]);
   }
   return {
-    factsDir, certificateHosts, guests,
+    factsDir, certificateHosts, guests, collectorRole,
     host, port, readKey, targets, audit, probes, reports, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),

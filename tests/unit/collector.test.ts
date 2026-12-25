@@ -389,6 +389,45 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(sight(c, "guardrails")).toMatchObject({ state: "ok", scope: "unknown", readAt: ago(-1) });
   });
 
+  it("reads the scope from its own role when Archestra cannot tell its permissions, and only from a shape it knows", async () => {
+    open();
+    const [permissions, path] = ["/arch/api/user/permissions", "/arch/api/roles/r0Le"];
+    routes[permissions] = () => ({ status: 404 });
+    const role = (permission: unknown, extra: object = {}) => ({ body: { id: "r0Le", role: "live-os-collector", name: CANARY, predefined: false, permission, ...extra } });
+    const scopes = async (answer: Answer | null, extra: Record<string, string> = { ARCHESTRA_COLLECTOR_ROLE: "r0Le" }) => {
+      if (answer) routes[path] = () => answer; else delete routes[path];
+      seen = [];
+      const { c } = start(extra);
+      await c.cycle();
+      expect(c.documents!.status).not.toContain(CANARY);
+      return [sight(c, "actions")?.scope, sight(c, "guardrails")?.scope];
+    };
+    const all = { ac: ["read"], log: ["read", "read-metadata", "admin"], guardrailsLog: ["read", "admin"] };
+    expect(await scopes(role(all))).toEqual(["admin", "admin"]);
+    expect(seen.filter((r) => r.path === path)).toHaveLength(1);
+    expect(await scopes(role({ ...all, guardrailsLog: ["read"] }))).toEqual(["admin", "own"]);
+    expect(await scopes(role({ ac: ["read"], log: ["read"], guardrailsLog: ["read"] }))).toEqual(["own", "own"]);
+
+    const unknown = ["unknown", "unknown"];
+    expect(await scopes({ status: 403 })).toEqual(unknown);
+    expect(await scopes(null)).toEqual(unknown); // 404: the name was given instead of the id
+    expect(await scopes({ raw: "<html>" })).toEqual(unknown);
+    expect(await scopes(role(JSON.stringify(all)))).toEqual(unknown);
+    expect(await scopes(role({ ac: ["read"], log: "admin", guardrailsLog: [1, "admin"] }))).toEqual(unknown);
+    expect(await scopes(role(undefined, { permissions: all }))).toEqual(unknown);
+    expect(await scopes(role(all, { id: "other" }))).toEqual(unknown);
+    // Our key has just read it, so a role that may not read roles is not ours.
+    expect(await scopes(role({ ...all, ac: [] }))).toEqual(unknown);
+
+    // Not set: nothing more is asked. An answer about ourselves always wins.
+    expect(await scopes(role(all), {})).toEqual(unknown);
+    expect(seen.some((r) => r.path.startsWith("/arch/api/roles"))).toBe(false);
+    routes[permissions] = () => ({ body: { log: ["read"] } });
+    expect(await scopes(role(all))).toEqual(["own", "unknown"]);
+    expect(seen.some((r) => r.path === path)).toBe(false);
+    expect(() => start({ ARCHESTRA_COLLECTOR_ROLE: "../users" })).toThrow("ARCHESTRA_COLLECTOR_ROLE");
+  });
+
   it("lights up by itself when the role gets the rights, with names from the list of agents and no content of a call", async () => {
     const { c } = start();
     await c.cycle();

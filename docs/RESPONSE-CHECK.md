@@ -9,3 +9,63 @@
 Безплатните са първи. Платени само при `ANSWER_ALLOW_METERED=yes`, общо най-много една на 6 часа. За всички: до една на 15 минути, обичайно една на цел за 24 часа, с ограничение 8 изходни токена. Интервалът се записва преди POST; грешка при запис спира пробата. Съществуващият колектор работи в една инстанция. Няма платен retry при грешка в същия цикъл.
 
 При въвеждане Jarvis сверява през входа времето, причината и възстановяването с реалния маршрут и контрола на разхода. Тестовете не викат работещи модели.
+
+## Посредник за пробите
+
+9Router връща името на модела, който е отговорил, а не на комбинацията. Затова колекторът не може да потвърди маршрута направо. `collector/probe-proxy.mts` е малка отделна услуга в ops-scripts: пуска само контролния въпрос, само към разрешена комбинация, и потвърждава маршрута с `X-LiveOS-Route`.
+
+| Случай | Отговор |
+|---|---|
+| Липсващ или грешен ключ | 401 |
+| Тялото не е точно контролният въпрос: 1 съобщение от `user` до 64 знака, `max_tokens` до 8, `stream: false`, без инструменти и непознати полета | 400 |
+| Маршрут извън списъка, агент или единичен модел | 403, без заявка към 9Router |
+| Втора заявка в рамките на 60 секунди | 429 |
+| 9Router не отговаря или връща 5xx | 502 |
+| 9Router отказва (ключ, лимит, непознат маршрут) или отговорът е нечетим | 502 с `X-LiveOS-Upstream: refused`. Колекторът показва неизвестно, не проблем |
+
+В журнала влизат само маршрутът, резултатът и времето. Потвърждението значи, че въпросът е пратен до тази комбинация. Кой модел зад нея е отговорил, решава 9Router.
+
+### Настройки
+
+В `/etc/live-os-probe-proxy/` (собственик root, права 700), с права 600 за файловете:
+
+| Файл | Съдържание |
+|---|---|
+| `settings.env` | `PROBE_PROXY_HOST`, `PROBE_PROXY_PORT`, `PROBE_PROXY_UPSTREAM_URL`. Образец: `collector/probe-proxy.settings.example.env` |
+| `client-key` | Нов ключ между колектора и посредника: `openssl rand -hex 32` |
+| `upstream-key` | Отделен ограничен ключ за 9Router, само за тези комбинации |
+| `allowlist.json` | `[{"node":"ninerouter/combo/Workers","route":"Workers","cost":"free"}]` |
+
+Услугата сама подава `PROBE_PROXY_KEY_FILE`, `PROBE_PROXY_UPSTREAM_KEY_FILE` и `PROBE_PROXY_ALLOWLIST_FILE`. `cost` е `free` само ако **всички** модели в комбинацията са безплатни, включително резервните. Иначе е `metered`.
+
+### Пускане
+
+1. Посредникът:
+   ```sh
+   install -m 644 /opt/live-os/collector/live-os-probe-proxy.sysusers.conf /etc/sysusers.d/live-os-probe-proxy.conf
+   systemd-sysusers live-os-probe-proxy.conf && id live-os-probe-proxy   # uid 63194
+   install -m 644 /opt/live-os/collector/live-os-probe-proxy.service /etc/systemd/system/
+   systemctl daemon-reload && systemctl enable --now live-os-probe-proxy
+   journalctl -u live-os-probe-proxy -n 5   # "listening, 1 routes"
+   ```
+2. Колекторът: `ANSWER_PROBE_URL=http://<PROBE_PROXY_HOST>:<PROBE_PROXY_PORT>/v1/chat/completions` в `/etc/live-os-collector/settings.env`, после:
+   ```sh
+   install -D -m 644 /opt/live-os/collector/live-os-collector.probes.conf /etc/systemd/system/live-os-collector.service.d/probes.conf
+   systemctl daemon-reload && systemctl restart live-os-collector
+   ```
+3. До минута след рестарта журналът на посредника показва първата проба. Всяка следваща е след поне 15 минути, а същата комбинация обичайно се пита пак след 24 часа.
+
+Моделите, които разсъждават преди отговора, може да изхарчат 8-те токена, без да отговорят. С `finish_reason: length` комбинацията остава неизвестна. Ако доставчикът върне празен отговор с `stop`, тя става проблем. Затова пуснете първо една комбинация и вижте резултата.
+
+### Връщане назад
+
+Първо колекторът, защото чете ключа и списъка от папката на посредника:
+
+```sh
+rm /etc/systemd/system/live-os-collector.service.d/probes.conf
+# махнете и ANSWER_PROBE_URL от /etc/live-os-collector/settings.env
+systemctl daemon-reload && systemctl restart live-os-collector
+systemctl disable --now live-os-probe-proxy
+```
+
+После отменете ограничения ключ в 9Router.
