@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import { forbiddenIn } from "@/lib/approvals";
 import type { StalledTask } from "@/lib/briefing";
-import type { ActivityView, NodeView, SourceHealth, StatusView } from "@/lib/contract";
+import { SIGHTS, type ActivityView, type NodeView, type SourceHealth, type StatusView } from "@/lib/contract";
 import { PROBLEM_KINDS, type Problem, type ProblemRef, type ProblemStatus, type Target } from "@/lib/repair";
 import { buildTree, STALE_AFTER_MS, stateOf, topAncestor } from "@/lib/state";
 import { judge } from "@/lib/supplies";
@@ -144,14 +144,28 @@ export function resolveProblem(ref: ProblemRef, facts: ProblemFacts, now = Date.
         valid && !old && !status.supplies?.rejected, row.expiresAt);
     }
     case "sight": {
+      const at = activity.source.generatedAt;
+      if (!at || !SIGHTS.some((id) => id === ref.id)) return null;
       const s = activity.sights?.find((item) => item.id === ref.id);
-      if (!s || s.state === "ok" || s.state === "pending" || !activity.source.generatedAt) return null;
-      const denied = s.state === "denied" || s.state === "own";
+      // #28 separates a successful read from the visibility it proves. Match the gaps shown by #32.
+      const unknown = (message: string) => observed(issue(ref, `Archestra · ${ref.id}`, message, s?.readAt ?? at,
+        "unknown", "Archestra", "Jarvis", "archestra"), false, "unverified");
+      if (!s) return activity.source.state === "ok" ? unknown("В снимката липсват данни за този източник.") : null;
+      if (s.state === "pending") return null;
+      const log = s.id === "actions" || s.id === "guardrails";
+      if (s.state === "ok") {
+        if (!s.readAt) return null;
+        if (!fresh(s.readAt, now)) return unknown("Няма потвърдени свежи данни.");
+        if (!log || s.scope === "admin") return null;
+        if (s.scope !== "own") return unknown("Дневникът се чете, но не е потвърдено дали обхваща всички агенти.");
+      }
+      const state = s.state === "ok" ? "own" : s.state;
+      const denied = state === "denied" || state === "own";
       const message = { own: "Виждат се само собствените записи.", denied: "Отказан достъп до източника.",
-        unreadable: "Отговорът от източника не се чете.", unreachable: "Източникът не отговаря." }[s.state];
-      return observed(issue(ref, `Archestra · ${s.id}`, message, activity.source.generatedAt, denied ? "blocked" : "error",
-        "Archestra", "Jarvis", "archestra", denied), healthy(activity.source, now) && !activity.rejected,
-        s.state === "own" ? "own" : s.readAt ?? "first-read");
+        unreadable: "Отговорът от източника не се чете.", unreachable: "Източникът не отговаря." }[state];
+      return observed(issue(ref, `Archestra · ${s.id}`, message, at, denied ? "blocked" : "error",
+        "Archestra", "Jarvis", "archestra", denied), healthy(activity.source, now) && !activity.rejected &&
+        (state !== "own" || fresh(s.readAt, now)), state === "own" ? "own" : s.readAt ?? "first-read");
     }
   }
 }

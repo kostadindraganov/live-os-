@@ -90,3 +90,17 @@ it("shares collector alarms and script issues with the map, retires recovered sc
   const next = resolveProblem(target, facts, tomorrow)!.problem;
   expect(next.incident).toBe(today.incident); expect(next.error).not.toBe(today.error);
 });
+
+it("explains a readable log with unverified scope without treating it as a denial or an actionable incident", () => {
+  const facts = sample(), target = { kind: "sight" as const, id: "guardrails" };
+  const sight = facts.activity.sights![0]!;
+  sight.scope = "unknown";
+  expect(resolveProblem(target, facts)?.problem).toMatchObject({ status: "unknown", repairable: false });
+  sight.scope = "admin";
+  expect(resolveProblem(target, facts)).toBeNull();
+  sight.scope = "own";
+  expect(resolveProblem(target, facts)?.issue).toMatchObject({ status: "blocked", owner: "Kostadin", approval: true });
+  sight.state = "denied";
+  expect(resolveProblem(target, facts)?.problem).toMatchObject({ status: "blocked", approval: true });
+  expect(resolveProblem({ ...target, id: "forged" }, facts)).toBeNull();
+});
