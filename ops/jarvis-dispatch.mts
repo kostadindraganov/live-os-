@@ -8,7 +8,7 @@ interface Reference {
   incident: string; projectId: string; taskId: string; number: number; owner: string; mode: string;
 }
 type Claim = Pick<Reference, "incident" | "taskId" | "number"> & { owner: "Ops Watcher" | "DevOps" | "Jarvis" | "Kostadin" };
-type Review = Readonly<Claim & { projectId: string; mode: "approval_required"; reportRequired: true }>;
+export type Review = Readonly<Claim & { projectId: string; mode: "approval_required"; reportRequired: true }>;
 export interface JarvisIntake {
   /** Verify the board marker, scope and unassigned backlog task in Jarvis before accepting any work. */
   review(job: Review): Promise<void>;
@@ -36,7 +36,7 @@ function isReview(job: unknown, incident: string): job is Review {
 }
 
 /** One local persistent DB for the worker. A lost answer is reconciled only by reading Jarvis. */
-export function jarvisDispatch(db: DatabaseSync, key: string, intake: JarvisIntake): RequestListener {
+export function jarvisDispatch(db: DatabaseSync, key: string, intake: JarvisIntake, { allowLegacy = false } = {}): RequestListener {
   if (key.length < 32 || /\s/.test(key)) throw Error("Missing dedicated dispatcher credential");
   const expected = digest(`Bearer ${key}`);
   db.exec(`PRAGMA busy_timeout=3000; PRAGMA synchronous=FULL;
@@ -61,6 +61,8 @@ export function jarvisDispatch(db: DatabaseSync, key: string, intake: JarvisInta
         for await (const chunk of req) parts.push(chunk);
         let job: unknown;
         try { job = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { return reply(400); }
+        // Older relays omitted projectId. Only the service that re-reads the pinned Kaneo task opts in.
+        if (allowLegacy && job && typeof job === "object" && !("projectId" in job)) job = { ...job, projectId: FACTORY_OPS_PROJECT };
         if (!isReview(job, id)) return reply(400);
         // Reserve BEFORE the first call. A crash never authorizes a second assignment.
         const first = claim.run(id, job.taskId, job.number, job.owner).changes === 1;
