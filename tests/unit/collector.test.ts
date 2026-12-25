@@ -55,9 +55,12 @@ const gatewayTools: Record<string, unknown> = {
 const gateway = (req: IncomingMessage, body: string): Answer => {
   const call = JSON.parse(body) as { id?: number; method: string; params: { name?: string } };
   if (call.id === undefined) return { status: 202, raw: "" };
+  const answer = gatewayTools[call.params.name ?? ""] ?? {};
   const result = call.method === "initialize"
     ? { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: {} }
-    : { content: [{ type: "text", text: JSON.stringify(gatewayTools[call.params.name ?? ""] ?? {}) }] };
+    : call.params.name?.startsWith("baalda__")
+      ? { structuredContent: { results: answer }, content: [{ type: "text", text: JSON.stringify(answer) }] }
+      : { content: [{ type: "text", text: JSON.stringify(answer) }] };
   return { body: { jsonrpc: "2.0", id: call.id, result } };
 };
 

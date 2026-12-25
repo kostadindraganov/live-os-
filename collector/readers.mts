@@ -274,7 +274,14 @@ async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown | Error)
     try {
       const result = await send(i + 2, "tools/call", { name: call.name, arguments: call.args ?? {} });
       if (result?.isError === true) throw new ReadError("unreadable", `tool ${call.name} answered with an error`);
-      if (isObject(result?.structuredContent)) results.push(result.structuredContent);
+      if (isObject(result?.structuredContent)) {
+        const structured = result.structuredContent;
+        // Some servers wrap the answer: {results: [...]}, {result: [...]} or {result: "<json>"}.
+        if (Array.isArray(structured.results)) results.push(structured.results);
+        else if (Array.isArray(structured.result)) results.push(structured.result);
+        else if (typeof structured.result === "string") results.push(parse(structured.result));
+        else results.push(structured);
+      }
       else {
         const part = Array.isArray(result?.content) ? result.content.filter(isObject).find((c) => c.type === "text") : undefined;
         const parsed = parse(String(part?.text ?? ""));
