@@ -1,0 +1,27 @@
+# Live OS chat · operator check
+
+`/chat` is a private, opt-in route. It has no link in the shared navigation yet. It is off in sample mode and unless **all** settings below are present. Loading the page sends no message. The map does not import the AG-UI runtime.
+
+## Before enabling
+
+Use a dedicated in-process Archestra agent and a service account whose model grant is limited to **Workers**, no pool, default selection, auto-routing or alternative combo. Restrict its tools to the intended chat policy. Application preflight is not a substitute for these server-side permissions. Do not use the collector's read key or a personal account.
+
+Configure only in the server's protected environment:
+
+- `ARCHESTRA_WORKERS_URL`: full agent endpoint ending in `/v2/a2a/<agent UUID>`. Use HTTPS; plain HTTP only on a trusted private network.
+- `ARCHESTRA_WORKERS_MODEL_ID`: exact pinned Workers model UUID, not its nickname.
+- `ARCHESTRA_WORKERS_KEY`: dedicated service account with permission to read this agent's metadata and invoke its A2A endpoint.
+
+Live OS checks `GET /api/agents/:id` on the same origin before sending user text. The agent id, pinned model id, `resolvedLlmModelName` (Workers or Workers combo), agent type and null pool/router/runtime must match. A missing field, mismatched model, unreadable card or redirect stops the request. The browser cannot supply the destination, model, upstream context or tools.
+
+## Measure the actual route
+
+From the source checkout on the trusted runner with Node 24, installed dependencies and the same protected configuration, run `node scripts/probe-workers.mts --send-one`. This deliberately submits **one** non-operational prompt to that agent. It does not send dashboard data or print the answer, credentials or identifiers. There is no probe during builds or startup. Do not automatically retry on failure: the task might already exist.
+
+Keep just the resulting summary. `updates` counts non-empty answer updates before the terminal reply, not HTTP chunks, status notifications or keep-alives. `incremental` requires multiple time-separated updates before completion; `final-only` means none were observed on this run; `inconclusive` means one update or buffered delivery. `type: text/event-stream` alone is not evidence of live text. Check through the real proxy before calling streaming verified.
+
+## Protocol and limits
+
+[Archestra A2A](https://archestra.ai/docs/agents/triggers-and-channels/webhook-a2a) advertises streaming on the agent card. We issue one `SendStreamingMessage` or `SendMessage`, never a second submission as a fallback. Archestra [seals the final artifact by replacing previous chunks](https://github.com/archestra-ai/archestra/blob/d3f4082b8fc57b425c8e13a5ae383216318d2fae/platform/backend/src/agents/a2a/a2a-manager.ts#L1446-L1459). Draft text can include private reasoning. The server reports real progress over SSE to [AbstractAgent](https://docs.ag-ui.com/sdk/js/client/abstract-agent), then emits the checked final answer once. No simulated typing, raw frames, tool arguments or automatic approvals.
+
+The existing session, same-origin and CSRF checks guard the POST. One in-flight submission on this single-user process; at most 10 starts/minute, 4,000 input characters, 90 seconds per call. A stop ends the wait, not necessarily the remote task. No local transcript storage. Context handles stay server-side, scoped to the session and tab conversation, for up to 30 minutes of inactivity. Reload starts fresh; upstream retention is controlled by Archestra. To disable, remove the chat settings and restart the app. This does not affect the map's monitoring credentials.
