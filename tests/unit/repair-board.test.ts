@@ -32,7 +32,7 @@ it("one deferred board task, no agent until an explicit fix, one confirmed hando
     }
     if (req.headers.authorization === `Bearer ${board}`) {
       if (req.url === "/api/task/project1" && req.method === "POST") {
-        tasks++; task = { ...JSON.parse(raw), id: "task_1", projectId: "project1", number: 52 }; return send(task);
+        tasks++; task = { ...JSON.parse(raw), id: "task_1", projectId: "project1", number: 52, userId: null }; return send(task);
       }
       if (req.url === "/api/task/task_1" && req.method === "GET") return send(task);
     }

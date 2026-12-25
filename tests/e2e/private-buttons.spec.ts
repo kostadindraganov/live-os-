@@ -49,8 +49,16 @@ test("native buttons: login and CSRF pairing, direct Nod approval and OpenMausBo
   expect((await post("nod", first)).status()).toBe(409);
   const remaining = await sync("openmausbot");
   expect(remaining.cards.map((c)=>c.id)).toEqual(["notify-two"]);
-  expect((await post("openmausbot", remaining.cards[0]!.buttons.find((b)=>b.label==="Откажи")!.data)).status()).toBe(200);
+  const later = nod.cards[1]!.buttons.find((b) => b.label === "По-късно")!.data;
+  const postponed = await post("nod", later);
+  expect(postponed.status()).toBe(200);
+  expect(await postponed.json()).toEqual({ id: "notify-two", result: "later" });
+  expect((await sync("openmausbot")).cards.map((c) => c.id)).toEqual(["notify-two"]);
+  const deny = remaining.cards[0]!.buttons.find((b) => b.label === "Откажи")!.data;
+  expect((await post("openmausbot", deny)).status()).toBe(200);
+  expect((await post("openmausbot", deny)).status()).toBe(409);
   expect((await sync("nod")).cards).toHaveLength(0);
+  expect((await sync("openmausbot")).cards).toHaveLength(0);
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
   await expect(page.getByText("Няма заявки, които чакат.")).toBeVisible();
   await page.goto(`${origin}/channels/alerts`);
