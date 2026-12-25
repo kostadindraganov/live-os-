@@ -40,7 +40,7 @@
   }
   button:not(:disabled), summary { cursor: pointer; }
   :focus-visible {
-    outline: 3px solid var(--color-ink);
+    outline: 3px solid var(--color-ask);
     outline-offset: 3px;
     border-radius: 6px;
   }
@@ -95,10 +95,10 @@
 
 /*
  * The one place for round buttons over the page. They stand in a column, so a new one takes its own place and never
- * covers another. On a phone and a tablet the column begins above the navigation.
+ * covers another. Over the map (10), under the header with its menus (20). On a phone and a tablet the column begins above the navigation.
  */
 @utility float-stack {
-  position: fixed; right: 1rem; bottom: calc(4.75rem + env(safe-area-inset-bottom)); z-index: 20;
+  position: fixed; right: 1rem; bottom: calc(4.75rem + env(safe-area-inset-bottom)); z-index: 15;
   display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 0.75rem; pointer-events: none;
   & > * { pointer-events: auto; }
   @media (min-width: 40rem) { right: 1.5rem; }
@@ -201,7 +201,8 @@
 @media (hover: hover) {
   .map-node:hover .bld { transform: translateY(-4px); }
 }
-.map-node[aria-pressed="true"] .plate { stroke: var(--color-ink); stroke-width: 3.4; stroke-dasharray: none; }
+/* The open part is lifted and lit in its own colour. No outline: a dark one looks like a fault. */
+.map-node[aria-pressed="true"] .bld { transform: translateY(-5px); filter: drop-shadow(0 7px 7px color-mix(in oklab, var(--glaze) 75%, transparent)); }
 
 .path-bed { stroke: #aebcd1; fill: none; stroke-linecap: round; }
 .path-top { stroke: #ffffff; fill: none; stroke-linecap: round; }

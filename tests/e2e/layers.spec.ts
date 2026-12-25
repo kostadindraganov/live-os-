@@ -23,7 +23,7 @@ const hidden = (page: Page, selector: string) => page.evaluate((query) => {
   return found;
 }, selector);
 
-const AROUND = "[data-map-switch], [data-testid=verdict], a[href='#attention-title'], button[aria-expanded], .map-stage a, .map-stage ul[aria-label], [data-critical], [data-critical] a";
+const AROUND = "header > div, main > p, [data-map-switch], [data-problems], button[aria-expanded], .map-stage a, .map-stage ul[aria-label], [data-critical], [data-critical] a";
 
 for (const width of [320, 375, 393, 430, 768, 1024, 1440]) {
   test(`${width}px: nothing around the map is under its relief, in 2D and in 3D`, async ({ page }) => {
@@ -41,6 +41,19 @@ for (const width of [320, 375, 393, 430, 768, 1024, 1440]) {
   test(`${width}px: what floats keeps to its own place, also with one more button`, async ({ page }) => {
     await page.setViewportSize({ width, height: 852 });
     await login(page);
+    // An open menu lies over the round button, and never under it.
+    const more = page.getByRole("button", { name: "Още" });
+    for (const [button, rows] of [[more, "nav ul ul a"], [page.getByRole("button", { name: "Профил" }), "#profile-menu button, #profile-menu label"]] as const) {
+      if (!(await button.isVisible())) continue;
+      await button.click();
+      await expect(page.locator(rows).last()).toBeVisible();
+      const under = await page.locator(rows).evaluateAll((all) => all.filter((e) => {
+        const r = e.getBoundingClientRect();
+        return [0.1, 0.5, 0.9].some((x) => !e.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height / 2)));
+      }).map((e) => e.textContent));
+      expect(under).toEqual([]);
+      await page.keyboard.press("Escape");
+    }
     // The next round button, before it exists.
     await page.locator("[data-float-stack]").evaluate((stack) => {
       const next = stack.firstElementChild!.cloneNode(true) as HTMLElement;

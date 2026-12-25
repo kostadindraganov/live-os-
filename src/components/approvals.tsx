@@ -229,7 +229,7 @@ export function ApprovalsBell() {
         <span className="max-sm:sr-only lg:max-xl:sr-only">Одобрения</span>
         {waiting.length > 0 && <span className="num grid size-7 place-items-center rounded-full bg-ink text-base font-bold text-white" data-waiting={waiting.length}>{waiting.length}<span className="sr-only"> чакат</span></span>}
         {/* No number would read as "nothing waits". */}
-        {doubt && waiting.length === 0 && <span className="grid size-7 place-items-center rounded-full border-2 border-soft bg-white text-base font-bold" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
+        {doubt && waiting.length === 0 && <span className="grid size-7 place-items-center rounded-full bg-ground text-base font-bold text-ink" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
       </Link>
       <p role="status" className="fixed inset-x-4 bottom-[calc(9.25rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl rounded-2xl bg-ink px-6 py-4 text-lg font-semibold break-words text-white shadow-float empty:hidden lg:bottom-8">{notice}</p>
       {next && <Popup key={next.id} item={next} onLater={() => postpone(next.id)} />}

@@ -76,7 +76,7 @@ for (const size of SIZES) {
 
 test("follow a stopped agent from the first screen, and use Back", async ({ page }) => {
   await login(page);
-  await expect(page.getByTestId("verdict")).toHaveText("2 неща имат проблем");
+  await expect(page.getByTestId("verdict")).toHaveText("2 проблема");
   await page.getByRole("button", { name: /^Researcher/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Липсва достъп до инструмента");
   await page.getByRole("button", { name: "Към Archestra" }).click();
@@ -131,19 +131,39 @@ test("losing the connection is said out loud, and an ended session goes to login
   await expect(page).toHaveURL(/\/login/);
 });
 
-test("the map never covers the heading, at any width", async ({ page }) => {
-  await login(page, EMPTY);
-  for (const width of [320, 375, 640, 768, 1024, 1280, 1440, 1920]) {
-    await page.setViewportSize({ width, height: 900 });
-    const covered = await page.getByTestId("verdict").evaluate((h1) => {
-      const range = document.createRange();
-      range.selectNodeContents(h1);
-      return [...range.getClientRects()].flatMap((r) =>
-        [0.05, 0.5, 0.95].map((k) => h1.contains(document.elementsFromPoint(r.x + r.width * k, r.bottom - 6)[0]!)));
-    });
-    expect(covered, `${width}px`).not.toContain(false);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBe(0);
+test("the header says how many problems there are, on every page and width, and leads to them", async ({ page }) => {
+  await login(page);
+  const chip = page.locator("[data-problems]");
+  for (const width of [320, 375, 393, 768, 1024, 1280, 1408, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 852 });
+    await expect(chip).toHaveText("2проблема");
+    await expect(chip).toBeInViewport({ ratio: 1 });
+    // One row: the logo, the sign and the profile stand on one line, and none lies over another.
+    const boxes = await page.locator("header a:not(nav a), header [data-problems], header button[aria-controls]").evaluateAll((all) =>
+      [...new Set(all)].map((e) => e.getBoundingClientRect()).map((r) => ({ x: r.x, right: r.right, middle: r.y + r.height / 2 })).sort((a, b) => a.x - b.x));
+    expect(boxes.every((b, i) => Math.abs(b.middle - boxes[0]!.middle) < 5 && (i === 0 || b.x >= boxes[i - 1]!.right)), `${width}px`).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth), `${width}px`).toBe(0);
   }
+  // No big sentence over the map any more.
+  expect(await page.getByTestId("verdict").evaluate((e) => e.getBoundingClientRect().height)).toBeLessThanOrEqual(1);
+  await chip.click();
+  await expect(page.getByRole("heading", { level: 1, name: "Диагностика" })).toBeVisible();
+  await expect(page.locator('[data-trouble="blocked"]').getByRole("link")).toHaveCount(2);
+  await expect(chip).toHaveText("2проблема");
+});
+
+test("no building, open or not, has a dark outline", async ({ page }) => {
+  await login(page);
+  const dark = () => page.locator(".map-node .plate, .map-badge").evaluateAll((all) => all.filter((e) => {
+    const s = getComputedStyle(e);
+    const color = e.matches(".plate") ? s.stroke : s.borderTopColor;
+    const wide = e.matches(".plate") ? parseFloat(s.strokeWidth) : parseFloat(s.borderTopWidth);
+    return wide > 0 && color.startsWith("rgb") && color.match(/\d+/g)!.slice(0, 3).every((v) => Number(v) < 100);
+  }).length);
+  expect(await dark()).toBe(0);
+  await page.locator('[data-node="archestra"]').click();
+  await expect(page.locator('[data-node="archestra"]')).toHaveAttribute("aria-pressed", "true");
+  expect(await dark()).toBe(0);
 });
 
 test("nothing connected: says so and pretends nothing", async ({ page }) => {

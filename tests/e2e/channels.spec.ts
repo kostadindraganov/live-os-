@@ -18,7 +18,7 @@ test("phone: the rest of the navigation is behind one button and nothing is cut 
   await expect(nav.getByRole("link", { name: "Скриптове" })).toBeHidden();
   await expect(more).toBeFocused();
   await more.click();
-  await page.getByTestId("verdict").click();
+  await page.locator("main p").first().click();
   await expect(more).toHaveAttribute("aria-expanded", "false");
   for (const name of ["Скриптове", "Диагностика"]) {
     await more.click();

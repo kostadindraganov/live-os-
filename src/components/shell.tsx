@@ -10,6 +10,7 @@ import { BuildingDefs } from "./building";
 import { ChatDock } from "./chat/chat-dock";
 import { useLive } from "./live-store";
 import { Logo } from "./logo";
+import { ProblemChip } from "./problem-chip";
 import { ProfileMenu } from "./profile-menu";
 import { SampleNotice } from "./sample-notice";
 import { useDismiss } from "./use-dismiss";
@@ -78,7 +79,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <>
       <BuildingDefs />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Към съдържанието</a>
-      <header className="bg-white shadow-[0_1px_0_rgb(27_39_64/0.06),0_8px_24px_-12px_rgb(27_39_64/0.25)]">
+      <header className="relative z-20 bg-white shadow-[0_1px_0_rgb(27_39_64/0.06),0_8px_24px_-12px_rgb(27_39_64/0.25)]">
       {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}
         <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-4 py-2 sm:px-6">
         <Link href="/" className="-ml-1 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-hollow"><Logo className="size-11" /><span className="sr-only">Live OS, към картата</span></Link>
@@ -101,11 +102,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <More path={path} />
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-2 text-soft sm:gap-4"><span className="hidden min-[88rem]:block"><Freshness /></span><ApprovalsBell /><ProfileMenu /></div>
+        <div className="ml-auto flex items-center gap-1 text-soft sm:gap-3"><span className="hidden min-[88rem]:block"><Freshness /></span><ProblemChip /><ApprovalsBell /><ProfileMenu /></div>
         </div>
       </header>
       <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-44 outline-none sm:px-6 lg:pb-28">
-        <p className="mb-4 text-soft min-[88rem]:hidden"><Freshness /></p>
+        <p className="over-map mb-4 w-fit text-soft min-[88rem]:hidden"><Freshness /></p>
         {children}
       </main>
       <ChatDock />

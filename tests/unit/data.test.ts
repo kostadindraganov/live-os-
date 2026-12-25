@@ -4,6 +4,7 @@ import type { NodeView } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
 import { PILLAR_IDS } from "@/lib/pillars";
 import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, verdict } from "@/lib/state";
+import { headline as brief } from "@/lib/state";
 import { scrub } from "@/server/scrub";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
 import { CACHE_MS, Poller } from "@/server/poller";
@@ -109,7 +110,7 @@ describe("state", () => {
     expect(verdict([view({})], T0, null)).toBe("Всичко работи");
     expect(verdict([view({}), view({ observedAt: null })], T0, null)).toBe("Всичко свързано работи");
     expect(verdict([view({})], T0 + STALE_AFTER_MS + 1, null)).toBe("За 1 нещо няма свежи данни");
-    expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 неща имат проблем");
+    expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 проблема");
   });
 
   it("writes ages in Bulgarian", () => {
@@ -175,7 +176,7 @@ describe("review: an unreadable row is not a removal", () => {
     for (const m of [0.5, 1, 1.5]) put(k, snap(m, [node("archestra", { observedAt: iso(T0 + m * 60_000) }), { ...child, toolsCount: null }]));
     const now = T0 + 90_000;
     expect(get(k, "child")?.observedAt).toBe(iso(T0));
-    expect(verdict(k.view().nodes, now, doubtAbout({ state: "ok", generatedAt: k.generatedAt, rejected: k.rejected }, now, true))).toBe("1 нещо има проблем");
+    expect(verdict(k.view().nodes, now, doubtAbout({ state: "ok", generatedAt: k.generatedAt, rejected: k.rejected }, now, true))).toBe("1 проблем");
     expect(stateOf(get(k, "child")!, T0 + STALE_AFTER_MS + 1)).toBe("unknown");
   });
 
@@ -344,6 +345,18 @@ describe("review: the documented examples", () => {
     expect(JSON.stringify(k.activity)).not.toContain("LEAK");
   });
 
+  it("the header says fine only without any doubt", () => {
+    const at = (state: "ok" | "blocked", observedAt: string | null = iso(T0)) => ({ ...get(k, "archestra")!, state, observedAt });
+    const k = new SnapshotKeeper();
+    put(k, snap(0, [node("archestra")]));
+    expect(brief([at("ok")], T0, null)).toMatchObject({ tone: "fine", text: "Наред" });
+    expect(brief([at("ok")], T0, "x")).toMatchObject({ tone: "doubt", text: "Неясно" });
+    expect(brief([at("ok", null)], T0, null)).toMatchObject({ tone: "doubt", text: "Неясно" });
+    expect(brief([at("ok")], T0 + STALE_AFTER_MS + 1, null)).toMatchObject({ tone: "doubt", count: 1, text: "без данни" });
+    expect(brief([at("blocked")], T0, "x")).toMatchObject({ tone: "problem", count: 1, text: "проблем" });
+    expect(brief([at("blocked"), at("blocked")], T0, null)).toMatchObject({ count: 2, text: "проблема" });
+  });
+
   it("still need a label for unknown systems", () => {
     const k = new SnapshotKeeper();
     put(k, snap(0, [node("archestra"), { id: "someone", state: "ok", observedAt: iso(T0) }]));
@@ -392,7 +405,7 @@ describe("second review: no all-clear on unreadable data", () => {
     expect(says("ok", T0)).toBe("Източникът не праща нови данни");
     expect(says("ok", now, false)).toBe("Няма връзка с Live OS");
     // A known stop still comes first.
-    expect(verdict([{ ...fresh, state: "blocked" }], now, "x")).toBe("1 нещо има проблем");
+    expect(verdict([{ ...fresh, state: "blocked" }], now, "x")).toBe("1 проблем");
   });
 });
 
