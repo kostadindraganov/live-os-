@@ -249,47 +249,47 @@ export async function archestraSkills(t: Target): Promise<Reading> {
 
 export type LogScope = "own" | "admin" | "unknown";
 
-/** Which role the operator says our key has. `account` lets the key prove it. */
-export interface RoleClaim { id: string; name: string; account?: string }
-
-/** Archestra makes the fixed `role` of a custom role from its first name: "live-os-collector" is stored as "live_os_collector". */
-const roleKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-
-/** The role of the service account that owns our key, told by the key itself: Archestra shows the first 16 characters of each of its keys. */
-async function ownRole(t: Target, account: string): Promise<string | undefined> {
-  const found = await getJson(`${t.url}/api/service-accounts/${encodeURIComponent(account)}`, archestraHeaders(t));
-  if (!isObject(found) || found.id !== account || found.disabled !== false || typeof found.role !== "string" || !Array.isArray(found.tokens)) return undefined;
-  const start = t.key.slice(0, 16);
-  const ours = start.length === 16 && found.tokens.some((k) => isObject(k) && k.disabled === false && k.tokenStart === start);
-  return ours ? found.role : undefined;
+/** Only grants for this caller in this poll. Account lists and scoped resource permissions do not prove log access. */
+async function logGrants(t: Target): Promise<Json[]> {
+  const headers = archestraHeaders(t);
+  try {
+    const rights = await getJson(`${t.url}/api/user/permissions`, headers);
+    return isObject(rights) ? [rights] : [];
+  } catch (error) {
+    // http.mts reports a missing member (404) as unreadable. Do not retry a denied or unreachable source.
+    if (!(error instanceof ReadError) || error.trouble !== "unreadable") return [];
+    // Empty sources are not proof of either admin or own-only.
+    const sources = await getJson(`${t.url}/api/user/permission-sources`, headers, AbortSignal.timeout(2_000)).catch(() => null);
+    if (!Array.isArray(sources)) return [];
+    const grants: Json[] = [];
+    for (const source of sources) {
+      if (!isObject(source) || typeof source.role !== "string" || !source.role.trim() || !isObject(source.permissions)) return [];
+      grants.push(source.permissions);
+    }
+    return grants;
+  }
 }
 
-/**
- * What the role of our key grants, from GET /api/roles/:roleId (needs ac:read): `{ id, role, permission: { log: [...] }, ... }`.
- * The path takes the id of the role. Its fixed name must be the expected one as well, so an id that was
- * copied from another role proves nothing. A role without ac:read cannot be the one our key has just read it with.
- * With `account` the key must also be shown to have this very role. If that fails, the word of the operator is not used instead.
- */
-async function roleRights(t: Target, { id, name, account }: RoleClaim): Promise<unknown> {
-  const found = await getJson(`${t.url}/api/roles/${encodeURIComponent(id)}`, archestraHeaders(t));
-  if (!isObject(found) || found.id !== id || !isObject(found.permission)) return undefined;
-  if (found.role !== name && found.role !== roleKey(name)) return undefined;
-  if (account && await ownRole(t, account) !== found.role) return undefined;
-  const { ac } = found.permission;
-  return Array.isArray(ac) && ac.includes("read") ? found.permission : undefined;
-}
-
-/** Optional metadata, not the log itself. A service account gets 404 for its own permissions even when both logs are readable. */
-export async function archestraLogScopes(t: Target, claim?: RoleClaim): Promise<Record<Act["from"], LogScope>> {
-  let rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t)).catch(() => undefined);
-  if (rights === undefined && claim) rights = await roleRights(t, claim).catch(() => undefined);
+export async function archestraLogScopes(t: Target): Promise<Record<Act["from"], LogScope>> {
+  const grants = await logGrants(t);
   const scopeFor = (resource: "log" | "guardrailsLog"): LogScope => {
-    const grants = isObject(rights) ? rights[resource] : undefined;
-    if (!Array.isArray(grants) || !grants.every((g) => typeof g === "string")) return "unknown";
-    if (grants.includes("admin")) return "admin";
-    return grants.includes("read") ? "own" : "unknown";
+    const actions = new Set<string>();
+    for (const rights of grants) {
+      const list = rights[resource];
+      if (list === undefined) continue;
+      if (!Array.isArray(list) || !list.every((v) => typeof v === "string")) return "unknown";
+      for (const action of list) actions.add(action);
+    }
+    if (!actions.has("read")) return "unknown";
+    return actions.has("admin") ? "admin" : "own";
   };
   return { actions: scopeFor("log"), guardrails: scopeFor("guardrailsLog") };
+}
+
+/** Count distinct agent IDs on this page only, before history is appended. Never infer grants from activity. */
+function logReading(acts: Act[]): Reading {
+  const agents = new Set(acts.map((a) => a.agentKey).filter(Boolean)).size;
+  return { rows: [], acts, facts: agents > 1 ? [{ label: "Различни агенти", value: String(agents) }] : undefined };
 }
 
 /** Optional for attribution only. One read per page, never a lookup per call or a stored directory. */
@@ -316,6 +316,7 @@ function toolFailure(result: Json): string {
     isObject(result._meta) ? result._meta.archestraError : undefined,
     isObject(result.structuredContent) ? result.structuredContent.archestraError : undefined,
     result.error,
+    isObject(result.structuredContent) ? result.structuredContent.error : undefined,
     isObject(first) && first.type === "text" ? first.text : undefined,
   ]) {
     const type = isObject(error) ? text(error.type ?? error.code, 48)?.toLowerCase() : undefined;
@@ -323,10 +324,14 @@ function toolFailure(result: Json): string {
     if (type === "auth_expired") return "Достъпът до този MCP е изтекъл";
     if (type === "assigned_credential_unavailable") return "Зададеният credential за този MCP не е достъпен";
     if (type === "timeout" || type === "etimedout") return "Изтече времето";
+    if (type === "validation" || type === "validation_error" || type === "invalid_params" || (isObject(error) && error.code === -32602)) return "Грешни параметри";
+    if (type === "not_found" || type === "task_not_found") return "Не е намерено";
     // Older calls only have an error string or the first MCP text block. Match the start, not arbitrary payloads.
     const message = text(isObject(error) ? error.message : error, 120) ?? "";
     if (/^(?:auth_required|credential not found)(?:$|[\s:.,])/i.test(message)) return "Няма credential за този MCP";
     if (/^(?:MCP error -32001: )?(?:tool call |request |connection )?(?:timeout|timed out|etimedout)(?:$|[\s:.,])/i.test(message)) return "Изтече времето";
+    if (/^(?:MCP error -32602: )?(?:validation(?:[ _]error)?|invalid params)(?:$|[:.,])/i.test(message)) return "Грешни параметри";
+    if (/^(?:error: )?(?:task[ _])?not[ _]found(?:$|[\s:.,])/i.test(message)) return "Не е намерено";
   }
   return TOOL_ERROR;
 }
@@ -355,7 +360,7 @@ export async function archestraActions(t: Target): Promise<Reading> {
       why: error && result ? toolFailure(result) : undefined,
     }];
   });
-  return { rows: [], acts };
+  return logReading(acts);
 }
 
 const NO = new Set(["deny", "denied", "block", "blocked", "reject", "rejected", "refuse", "refused"]);
@@ -412,7 +417,7 @@ export async function archestraGuardrails(t: Target): Promise<Reading> {
       ...consultDecision(consult),
     }];
   });
-  return { rows: [], acts };
+  return logReading(acts);
 }
 
 const amount = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
