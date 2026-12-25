@@ -16,7 +16,8 @@ export type Problem = Target & {
   approval: boolean;
   repairable: boolean;
 };
-export type RepairAction = "fix" | "later";
+/** "later" and "task" both put an unassigned task on the board and start nobody. Only the title there differs. */
+export type RepairAction = "fix" | "later" | "task";
 export type RepairRequest = ProblemRef & { action?: RepairAction };
 export const REPAIR_LABEL = {
   created: "Задача създадена", working: "Агент работи", done: "Готово", blocked: "Блокирано",

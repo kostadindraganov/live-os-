@@ -21,50 +21,87 @@ export const repairMessage = (r: Result) => r.receipt ? `${REPAIR_LABEL[r.receip
 
 const MOVING = new Set(["created", "working", "awaiting_approval"]);
 
-/**
- * "Оправи", and in the chat also "Остави за по-късно". The server decides who gets the task and whether it needs an approval.
- * `row`: one of many. It asks once and says nothing until he presses. `incident` comes from the explanation he read.
- */
-export function Repair({ kind, id, incident, active = true, row = false, later = false, name }: ProblemRef & {
-  active?: boolean; row?: boolean; later?: boolean; name?: string;
-}) {
+function useRepair({ kind, id, incident }: ProblemRef, wait: boolean, row: boolean) {
   const store = useLiveStore();
-  // A list may hold hundreds of rows. Only a row that was really on the screen asks the server.
-  const { ref, seen } = useSeen<HTMLDivElement>(!row);
   const [result, set] = useState<Result>();
   const [pressed, setPressed] = useState<RepairAction | null>(null);
-  const [asked, setAsked] = useState(false);
+  const [asked, setAsked] = useState<RepairAction | null>(null);
   const posting = useRef(false);
   const follow = !row || !result || result.state === "changed" || result.state === "unconfirmed" && asked || !!result.receipt && MOVING.has(result.receipt.status);
   const route = `/api/repairs?${new URLSearchParams({ kind, id, ...(incident && { incident }) })}`;
-  usePolling<Result>(!pressed && seen && follow ? route : null, (next) => {
+  usePolling<Result>(!pressed && !wait && follow ? route : null, (next) => {
     if (!posting.current) set(next ?? { state: "unconfirmed" });
   }, true);
   const send = async (action: RepairAction) => {
     if (posting.current) return;
-    posting.current = true; setPressed(action); setAsked(true);
+    posting.current = true; setPressed(action); setAsked(action);
     const version = incident ?? result?.problem?.incident;
     // A server without versions of a problem knows only the first, short request.
     set(await submitRepair(version ? { kind, id, incident: version, action } : { kind, id }, store.getState().csrfToken));
     posting.current = false; setPressed(null);
   };
+  return { result, pressed, asked, send };
+}
+
+function Status({ result, children }: { result: Result; children?: string }) {
+  const { receipt } = result;
+  const text = children ?? repairMessage(result);
+  return (
+    <p role="status" data-repair={receipt?.status ?? result.state} className="min-w-0 wrap-anywhere text-soft">
+      {receipt ? <a href={receipt.url} rel="noreferrer" target="_blank" className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">{text}</a> : text}
+    </p>
+  );
+}
+
+/** "Оправи" next to a problem. The server decides who gets the task and whether it needs an approval. `row`: one of many. */
+export function Repair({ active = true, row = false, name, ...target }: ProblemRef & { active?: boolean; row?: boolean; name?: string }) {
+  // A list may hold hundreds of rows. Only a row that was really on the screen asks the server.
+  const { ref, seen } = useSeen<HTMLDivElement>(!row);
+  const { result, pressed, asked, send } = useRepair(target, !seen, row);
   const receipt = result?.receipt;
   const can = result?.state === "available" || receipt?.status === "deferred";
   const buttons = can && result?.problem?.repairable !== false && (active || !!result?.problem);
   const say = receipt || result && asked && !can || !row && active && result && !can;
-  const small = row ? "!min-h-11 !px-4 !text-base" : "flex-1";
-  const whose = name ? (what: string) => `${what}: ${name}` : () => undefined;
   return (
     <div ref={ref} className={row ? "flex min-h-11 min-w-px flex-wrap items-center gap-2" : buttons || say ? "flex min-w-0 flex-1 flex-wrap items-center gap-2" : "hidden"}>
-      {say && <p role="status" data-repair={receipt?.status ?? result.state} className="min-w-0 wrap-anywhere text-soft">
-        {receipt ? <a href={receipt.url} rel="noreferrer" target="_blank" className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">{repairMessage(result)}</a> : repairMessage(result)}
-      </p>}
-      {buttons && <button type="button" disabled={!!pressed} aria-label={whose("Оправи")} className={`btn btn-plain ${small}`} onClick={() => void send("fix")}>
+      {say && <Status result={result} />}
+      {buttons && <button type="button" disabled={!!pressed} aria-label={name && `Оправи: ${name}`} className={`btn btn-plain ${row ? "!min-h-11 !px-4 !text-base" : "flex-1"}`} onClick={() => void send("fix")}>
         <Wrench aria-hidden="true" className="size-5 shrink-0" /> {pressed === "fix" ? "Проверявам…" : "Оправи"}
       </button>}
-      {buttons && later && result?.problem && !receipt && <button type="button" disabled={!!pressed} className={`btn btn-plain ${small}`} onClick={() => void send("later")}>
-        {pressed === "later" ? "Записвам…" : "Остави за по-късно"}
-      </button>}
+    </div>
+  );
+}
+
+/**
+ * What he can do after an explanation. The buttons are there at once and stay there when the board does not answer:
+ * a press goes the real way and says what came of it. They go away only when there is a task already, or nothing to act on.
+ */
+export function ProblemChoices({ target, repairable, again }: { target: ProblemRef; repairable: boolean; again: () => void }) {
+  const { result, pressed, asked, send } = useRepair(target, false, false);
+  const receipt = result?.receipt;
+  const changed = result?.state === "changed";
+  const known = repairable && result?.problem?.repairable !== false;
+  // After a press without an answer only the status is read. The task may already be there.
+  const unsure = result?.state === "unconfirmed" && asked;
+  const fix = receipt ? receipt.status === "deferred" : known && !changed && !unsure;
+  const message = receipt?.status === "deferred" ? `${asked === "task" ? "Задача на борда" : repairMessage(result!)}${asked === "task" ? ` · ${receipt.id}` : ""} · агент не е пуснат`
+    : receipt ? undefined
+    : changed ? "Проблемът се промени след това обяснение."
+    : !known ? "Няма потвърдени свежи данни за този проблем, затова от него не може да се направи задача."
+    : result?.state === "not_connected" ? asked ? "Нищо не е записано: Live OS още няма достъп до борда." : "Live OS още няма достъп до борда."
+    : result?.state === "unconfirmed" && !asked ? "Бордът не отговаря в момента." : undefined;
+  const button = (action: RepairAction, text: string, doing: string, look: string) => (
+    <button type="button" disabled={!!pressed} className={`btn ${look} !min-h-12 !px-3 !text-base`} onClick={() => void send(action)}>
+      {action === "fix" && <Wrench aria-hidden="true" className="size-5 shrink-0" />}{pressed === action ? doing : text}
+    </button>
+  );
+  return (
+    <div data-choices={`${target.kind}:${target.id}`} className="grid grid-cols-2 gap-2 pb-2">
+      {(message || result && (receipt || unsure)) && <div className="col-span-2"><Status result={result ?? { state: "unconfirmed" }}>{message}</Status></div>}
+      {fix && button("fix", "Оправи", "Проверявам…", "btn-ask col-span-2")}
+      {fix && !receipt && button("later", "Остави за по-късно", "Записвам…", "btn-plain")}
+      {fix && !receipt && button("task", "Направи таск", "Записвам…", "btn-plain")}
+      {changed && !receipt && <button type="button" onClick={again} className="btn btn-plain col-span-2 !min-h-12 !text-base">Обясни пак</button>}
     </div>
   );
 }

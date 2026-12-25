@@ -55,7 +55,7 @@ export function repairServer(board: Board, receive: string, rules: Rule[]) {
       if (!(Number(req.headers["content-length"]) <= 32768)) return reply(413);
       const parts: Buffer[] = [];
       for await (const chunk of req) parts.push(chunk);
-      const job = JSON.parse(Buffer.concat(parts).toString("utf8")) as Job & { action?: string };
+      const job = JSON.parse(Buffer.concat(parts).toString("utf8")) as Job & { action?: string; plain?: unknown };
       const defer = req.method === "PUT";
       if (job.incident !== id || (job.action ?? "fix") !== (defer ? "later" : "fix") || !PROBLEM_KINDS.includes(job.kind) ||
         typeof job.approval !== "boolean" || !["DevOps", "Ops Watcher", "Jarvis", "Kostadin"].includes(job.owner) ||
@@ -66,7 +66,7 @@ export function repairServer(board: Board, receive: string, rules: Rule[]) {
       const plan = defer ? { mode: "defer" as const, reportRequired: true as const } : dispatch(job, rules);
       const result = await board.put({ incident: id, kind: job.kind, id: job.id, title: job.title, description: job.description,
         source: job.source, since: job.since, severity: job.severity, status: job.status, ticket: job.ticket,
-        owner: job.approval ? "Kostadin" : job.owner, ...plan });
+        owner: job.approval ? "Kostadin" : job.owner, ...(defer && job.plain === true && { plain: true as const }), ...plan });
       if (result.incident !== id || (job.ticket && job.ticket !== result.id) || (defer && result.status !== "deferred")) return reply(502);
       return reply(200, result);
     } catch (e) { return e instanceof NotConnected ? reply(503, { error: "not_connected" }) : reply(502); }

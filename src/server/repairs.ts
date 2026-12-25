@@ -29,7 +29,9 @@ function connection(): Relay | null {
 
 /** Pin both the incident and the first confirmed task number. No POST retry on timeout, including across restarts. */
 export async function requestRepair(database: DatabaseSync, relay: Relay, target: ProblemRef, issue: Incident | null,
-  create: boolean, action: RepairAction = "fix"): Promise<Result> {
+  create: boolean, wanted: RepairAction = "fix"): Promise<Result> {
+  // For the relay a plain task is a deferral with another title: the same PUT, which never starts an agent.
+  const action = wanted === "fix" ? "fix" : "later";
   if (create && !issue) return { state: "changed" };
   const previous = !issue && database.prepare(`SELECT r.incident FROM repair_orders r
     WHERE ((r.kind=? AND r.target=?) OR EXISTS (SELECT 1 FROM repair_aliases a WHERE a.incident=r.incident AND a.kind=? AND a.target=?))
@@ -61,7 +63,7 @@ export async function requestRepair(database: DatabaseSync, relay: Relay, target
     const res = await fetch(url, {
       method: !send ? "GET" : action === "later" ? "PUT" : "POST", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(9000),
       headers: { Authorization: `Bearer ${relay.key}`, ...(send ? { "Content-Type": "application/json", "Idempotency-Key": incident } : {}) },
-      body: send && issue ? JSON.stringify({ ...issue, anchor: undefined, incident, action, ticket: existing?.ticket ?? undefined,
+      body: send && issue ? JSON.stringify({ ...issue, anchor: undefined, incident, action, plain: wanted === "task" || undefined, ticket: existing?.ticket ?? undefined,
         mode: action === "later" ? "defer" : issue.approval ? "owner_approval" : "triage", reportRequired: true }) : undefined,
     });
     if (!send && res.status === 404 && existing) {
