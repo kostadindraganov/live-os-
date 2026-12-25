@@ -366,11 +366,15 @@ export function realPorts(env: BridgeEnv, log: (line: string) => void): BridgePo
       return [...ids][0]!;
     },
     async hasTool(agentId, toolId) {
-      const page = await fetchJson(
-        `${env.archestraUrl}/api/agent-tools?agentId=${encodeURIComponent(agentId)}&limit=500&includeToolDetails=true`,
-        archestra);
-      if (!isObject(page) || !Array.isArray(page.data)) throw new Error("agent-tools shape");
-      return page.data.some((row) => isObject(row) && isObject(row.tool) && row.tool.id === toolId);
+      for (let offset = 0; offset < 2000; offset += 100) {
+        const page = await fetchJson(
+          `${env.archestraUrl}/api/agent-tools?agentId=${encodeURIComponent(agentId)}&limit=100&offset=${offset}&includeToolDetails=true`,
+          archestra);
+        if (!isObject(page) || !Array.isArray(page.data)) throw new Error("agent-tools shape");
+        if (page.data.some((row) => isObject(row) && isObject(row.tool) && row.tool.id === toolId)) return true;
+        if (!isObject(page.pagination) || page.pagination.hasNext !== true) return false;
+      }
+      throw new Error("agent-tools too many");
     },
     async assign(agentId, toolId) {
       const doc = await fetchJson(`${env.archestraUrl}/api/agents/tools/bulk-assign`, archestra,
