@@ -82,7 +82,7 @@ export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: bool
   const cell = width / (narrow ? 3 : 5);
   const diameter = Math.round(Math.min(cell * 0.81, 122));
   // Two lines each for a name and a stale/blocked status, plus a gap between touch targets.
-  const caption = 80;
+  const caption = 88;
   const pitch = Math.ceil(diameter * 0.94 / 8) * 8 + caption;
   const ground = placed.rows * pitch;
   const sites: Site[] = [];

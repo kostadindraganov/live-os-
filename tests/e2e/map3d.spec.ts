@@ -143,6 +143,33 @@ test("a low-memory device stays on the usable flat map without fetching the 3D c
   await expect(page.locator("#node-title")).toHaveText("Brain");
 });
 
+test("a failed download falls back, and the retry really tries again", async ({ page }) => {
+  await login(page);
+  await page.waitForLoadState("networkidle");
+  await page.route("**/_next/static/chunks/**", (route) => route.abort());
+  await enter(page);
+  const retry = page.getByRole("button", { name: "Повтори 3D" });
+  await expect(retry).toBeVisible();
+  await expect(page.locator('.map-node[data-node="archestra"]')).toBeVisible();
+  await page.unroute("**/_next/static/chunks/**");
+  await retry.click();
+  await expect(scene(page).locator("canvas")).toBeVisible();
+});
+
+test("touch targets stay apart at every phone width, also with the longest status", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 812 });
+  await start(page);
+  for (let width = 320; width <= 440; width += 5) {
+    await page.setViewportSize({ width, height: 812 });
+    const collisions = () => scene(page).evaluate((map) => {
+      const all = [...map.querySelectorAll<HTMLElement>("[data-node]")].map((e) => ({ id: e.dataset.node, box: e.getBoundingClientRect() }));
+      return all.flatMap((a, i) => all.slice(i + 1).filter((b) => a.box.left < b.box.right && a.box.right > b.box.left &&
+        a.box.top < b.box.bottom && a.box.bottom > b.box.top).map((b) => `${a.id} x ${b.id}`));
+    });
+    await expect.poll(collisions, { message: `${width}px` }).toEqual([]);
+  }
+});
+
 test("WebGL initialization failure never takes down the working map", async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(HTMLCanvasElement.prototype, "getContext", { value: () => null }));
   await login(page);

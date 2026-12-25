@@ -1,22 +1,11 @@
 "use client";
 
 import { Box, Layers2 } from "lucide-react";
-import dynamic from "next/dynamic";
-import { type ComponentProps, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ComponentProps, type ComponentType, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LiveMap as FlatMap } from "@/components/live-map";
 
 export type MapProps = ComponentProps<typeof FlatMap>;
 export type PreviewProps = MapProps & { onReady: () => void; onFailure: () => void };
-
-function Failed({ onFailure }: PreviewProps) {
-  useEffect(onFailure, [onFailure]);
-  return null;
-}
-
-const Preview = dynamic<PreviewProps>(
-  () => import("./map3d/factory-map").then((m) => m.FactoryMap).catch(() => Failed),
-  { ssr: false },
-);
 
 function canLoad() {
   const device = navigator as Navigator & { deviceMemory?: number; connection?: { saveData?: boolean } };
@@ -33,6 +22,7 @@ const noSubscription = () => () => {};
 export function LiveMap(props: MapProps) {
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const [mode, setMode] = useState<Mode>("flat");
+  const [Preview, setPreview] = useState<ComponentType<PreviewProps> | null>(null);
   const switcher = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const loading = mode === "loading";
@@ -59,6 +49,17 @@ export function LiveMap(props: MapProps) {
     return () => { reduced.removeEventListener("change", change); clearTimeout(timeout); };
   }, [mounted, loading, fallback]);
 
+  useEffect(() => {
+    if (!loading || Preview) return;
+    // Asked for on every try, not once per page: a failed download must not make "Повтори 3D" a dead button.
+    let wanted = true;
+    import("./map3d/factory-map").then(
+      (m) => { if (wanted) setPreview(() => m.FactoryMap); },
+      () => { if (wanted) fallback(); },
+    );
+    return () => { wanted = false; };
+  }, [loading, Preview, fallback]);
+
   const Icon = mounted ? Layers2 : Box;
   return (
     <>
@@ -77,7 +78,7 @@ export function LiveMap(props: MapProps) {
         {!ready && <FlatMap {...props} />}
         {mounted && (
           <div className={ready ? undefined : "invisible absolute inset-x-0 top-0"} inert={!ready}>
-            <Preview {...props} onReady={onReady} onFailure={fallback} />
+            {Preview && <Preview {...props} onReady={onReady} onFailure={fallback} />}
           </div>
         )}
       </div>
