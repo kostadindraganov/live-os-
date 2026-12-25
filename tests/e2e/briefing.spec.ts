@@ -216,6 +216,7 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   await expect(strip.locator("time")).toHaveAttribute("datetime", auditAt);
   await expect(strip.locator('[data-score="brain"]')).toContainText("0");
   await expect(strip.locator('[data-score="jarvis"]')).toContainText("8,7");
+  expect(await strip.locator(".score-dial").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.tone))).toEqual(["high", "low", "near", "high"]);
   await expect(page.getByRole("button", { name: "Към 3D карта" })).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const geometry = async () => page.evaluate(() => {
@@ -244,6 +245,7 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   await expect(list.locator("[data-lowest] li")).toHaveText([/Агент 0$/, /Агент 10$/, /Агент 20$/]);
   await expect(panel.locator("time")).toHaveAttribute("datetime", auditAt);
   await expect(list.locator("li").filter({ hasText: "Проверител" })).toContainText("Няма скор");
+  await expect(list.locator("li").filter({ hasText: "Проверител" }).locator(".score-dial")).not.toHaveAttribute("data-tone");
   await page.screenshot({ animations: "disabled", path: `test-results/shots/score-panel-${width}.png` });
   await list.getByRole("textbox").fill("Агент 50"); await expect(list.locator("li")).toHaveCount(1);
   await expect(list).toContainText("10 / 10");

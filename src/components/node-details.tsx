@@ -7,6 +7,7 @@ import { type CSSProperties, useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
 import { untilText } from "@/lib/scripts";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
+import { AgentScore } from "./score-panel";
 import { Building, glazeOf } from "./building";
 import { ExplainButton } from "./chat/explain-button";
 import { useLive, useTree } from "./live-store";
@@ -108,6 +109,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
             {node.label}
           </h2>
           <p className="text-soft">{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</p>
+          {agent && <AgentScore id={node.id} />}
         </div>
       </div>
 

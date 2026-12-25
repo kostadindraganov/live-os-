@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { readAudit } from "../../collector/audit.mts";
+import { readAudit, readAuditGateway } from "../../collector/audit.mts";
 import { Collector } from "../../collector/collector.mts";
 import { readConfig } from "../../collector/config.mts";
 import { readRatings } from "@/server/audit";
 import { SnapshotKeeper } from "@/server/keepers";
-import { oldAudit, visibleScores } from "@/lib/scores";
+import { oldAudit, tone, visibleScores } from "@/lib/scores";
 
 const t = Date.parse("2026-10-01T05:00:00Z");
 const auditedAt = new Date(t - 86_400_000).toISOString();
@@ -14,6 +14,21 @@ const sample = (entries: unknown[]) => ({ version: 1, source: "audit-agent", tab
 const good = { subject: "system", score: 8.2, basis: "Проверки", factors: [{ label: "Резултати", score: 10 }] };
 afterEach(() => vi.unstubAllGlobals());
 
+it("colours a score by its value only", () => {
+  expect([0, 4.99, 5, 6.99, 7, 7.99, 8, 10].map(tone)).toEqual(["low", "low", "mid", "mid", "near", "near", "high", "high"]);
+});
+it("an audit of today is shown in the morning, each agent under its own id", async () => {
+  vi.stubGlobal("fetch", async (_url: string, opts: RequestInit) => {
+    const { id } = JSON.parse(String(opts.body)) as { id?: number };
+    return Response.json({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify({ records: [
+      { fields: { date: "2026-10-01", section: "system", score: 6.8 } }, { fields: { date: "2026-10-01", section: "ops", score: 4 } },
+      { fields: { date: "2026-09-21", section: "brain", score: 9 } },
+    ] }) }] } });
+  });
+  const audit = readRatings(await readAuditGateway({ url: "https://gateway.invalid", key: "" }, "g", new Map([["ops", "archestra/agent/ops-watcher"]])), t);
+  expect(audit?.scores).toMatchObject({ system: { score: 6.8 } });expect(audit?.scores.brain).toBeUndefined();
+  expect(audit?.agents).toMatchObject([{ nodeId: "archestra/agent/ops-watcher", score: 4 }]);
+});
 it("selects only Jarvis by default and keeps all three core subjects with any bot choice", () => {
   expect(visibleScores(1)).toEqual(["system", "brain", "agents", "jarvis"]);
   expect(visibleScores(0)).toEqual(["system", "brain", "agents"]);

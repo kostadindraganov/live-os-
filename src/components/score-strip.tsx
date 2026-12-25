@@ -1,6 +1,7 @@
 "use client";
 
-import { LABELS, auditDate, oldAudit, points, type ScoreId } from "@/lib/scores";
+import type { CSSProperties } from "react";
+import { LABELS, auditDate, oldAudit, points, tone, type ScoreId } from "@/lib/scores";
 import { isStale } from "@/lib/state";
 import { useLive } from "./live-store";
 
@@ -17,8 +18,9 @@ function Steps() {
   </svg>;
 }
 
-function Dial({ score }: { score?: number }) {
-  return <span className="score-dial" data-empty={score === undefined}>
+/** The colour comes only from the published number. Without a number there is no tone, so it stays grey. */
+export function Dial({ score }: { score?: number }) {
+  return <span className="score-dial" data-empty={score === undefined} data-tone={score === undefined ? undefined : tone(score)} style={{ "--score": score } as CSSProperties}>
     <svg aria-hidden="true" viewBox="0 0 60 60" fill="none" strokeWidth="4.5" className="absolute inset-0 size-full -rotate-90">
       <circle cx="30" cy="30" r={score === undefined ? 28 : 25} strokeWidth={score === undefined ? 2 : 4.5} stroke="#d2dae5" strokeDasharray={score === undefined ? "3 3.55" : undefined} />
       {score !== undefined && score > 0 && <circle cx="30" cy="30" r="25" pathLength="10" stroke="currentColor" strokeLinecap="round" strokeDasharray={`${score} 10`} />}
