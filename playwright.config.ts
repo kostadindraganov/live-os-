@@ -1,0 +1,52 @@
+import { defineConfig } from "@playwright/test";
+
+/** Several servers from one production build: sample data, fake live sources, and nothing connected. */
+const PASSWORD = "e2e-only-not-a-real-password";
+process.env.E2E_PASSWORD = PASSWORD;
+
+const app = (port: number, extra: Record<string, string>) => ({
+  command: `node tests/e2e/serve.mjs ${port}`,
+  url: `http://localhost:${port}/api/health`,
+  reuseExistingServer: false,
+  env: {
+    LIVEOS_ORIGIN: `http://localhost:${port}`,
+    LIVEOS_PASSWORD: PASSWORD,
+    LIVEOS_DB_PATH: `./test-results/db-${port}-${Date.now()}.db`,
+    ...extra,
+  },
+});
+
+export default defineConfig({
+  testDir: "tests/e2e",
+  timeout: 45_000,
+  retries: 0,
+  workers: 2,
+  reporter: [["list"]],
+  use: { baseURL: "http://localhost:3101", locale: "bg-BG", timezoneId: "Europe/Sofia", trace: "retain-on-failure" },
+  webServer: [
+    { command: "node tests/e2e/fake-source.mjs", url: "http://localhost:3190/ready", reuseExistingServer: false },
+    app(3101, { LIVEOS_DATA_MODE: "mock" }),
+    app(3102, {
+      LIVEOS_DATA_MODE: "live",
+      ARCHESTRA_STATUS_URL: "http://localhost:3190/status",
+      ARCHESTRA_READ_KEY: "e2e-read-key",
+      NOTIFY_FEED_URL: "http://localhost:3190/feed",
+      NOTIFY_READ_KEY: "e2e-read-key",
+    }),
+    { command: "node tests/e2e/fake-source.mjs 3191 long", url: "http://localhost:3191/ready", reuseExistingServer: false },
+    app(3104, {
+      LIVEOS_DATA_MODE: "live",
+      ARCHESTRA_STATUS_URL: "http://localhost:3191/status",
+      ARCHESTRA_READ_KEY: "e2e-read-key",
+    }),
+    { command: "node tests/e2e/fake-source.mjs 3192", url: "http://localhost:3192/ready", reuseExistingServer: false },
+    app(3105, {
+      LIVEOS_DATA_MODE: "live",
+      ARCHESTRA_STATUS_URL: "http://localhost:3192/status",
+      ARCHESTRA_READ_KEY: "e2e-read-key",
+      NOTIFY_FEED_URL: "http://localhost:3192/feed",
+      NOTIFY_READ_KEY: "e2e-read-key",
+    }),
+    app(3103, { LIVEOS_DATA_MODE: "live" }),
+  ],
+});

@@ -1,0 +1,171 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, test } from "@playwright/test";
+import { login } from "./helpers";
+
+const SIZES = [
+  { name: "phone", width: 375, height: 812 },
+  { name: "tablet", width: 768, height: 1024 },
+  { name: "desktop", width: 1440, height: 900 },
+];
+const LIVE = "http://localhost:3102";
+const EMPTY = "http://localhost:3103";
+
+for (const size of SIZES) {
+  test.describe(size.name, () => {
+    test.use({ viewport: { width: size.width, height: size.height } });
+
+    test("every screen fits, reads and passes accessibility checks", async ({ page }) => {
+      const offsite: string[] = [];
+      page.on("request", (r) => { if (!r.url().startsWith("http://localhost:3101") && !r.url().startsWith("data:")) offsite.push(r.url()); });
+      await login(page);
+      for (const path of ["/", "/?node=archestra", "/?node=corpus", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning"]) {
+        await page.goto(path);
+        await expect(page.getByTestId("mock-notice")).toBeVisible();
+        await page.evaluate(() => document.fonts.ready);
+        await page.waitForTimeout(300);
+        const layout = await page.evaluate(() => ({
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          innerScroll: [...document.querySelectorAll("body *")].filter((e) => {
+            const style = getComputedStyle(e);
+            return /auto|scroll/.test(style.overflowY + style.overflowX) && e.scrollHeight > e.clientHeight + 1;
+          }).length,
+        }));
+        expect(layout, path).toEqual({ overflow: 0, innerScroll: 0 });
+        const { violations } = await new AxeBuilder({ page }).analyze();
+        expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`), path).toEqual([]);
+        await page.screenshot({ path: `test-results/shots/${size.name}${path.replace(/\W+/g, "-")}.png`, fullPage: true });
+      }
+      const fonts = await page.evaluate(() => [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replaceAll('"', "")));
+      expect(fonts).toEqual(expect.arrayContaining(["Sofia Sans Variable", "JetBrains Mono Variable"]));
+      expect(offsite).toEqual([]);
+    });
+
+    test("map labels do not overlap each other", async ({ page }) => {
+      await login(page);
+      const boxes = await page.locator(".map-node").evaluateAll((nodes) =>
+        nodes.flatMap((n) => [...n.querySelectorAll(":scope > span:not(:first-child)")].map((s) => {
+          const r = s.getBoundingClientRect();
+          return { id: (n as HTMLElement).dataset.node, x: r.x, y: r.y, r: r.right, b: r.bottom };
+        })));
+      const clashes = boxes.flatMap((a, i) => boxes.slice(i + 1)
+        .filter((b) => a.id !== b.id && a.x < b.r && b.x < a.r && a.y < b.b && b.y < a.b)
+        .map((b) => `${a.id} / ${b.id}`));
+      expect(clashes).toEqual([]);
+      expect(boxes.every((b) => b.x >= 0 && b.r <= size.width)).toBe(true);
+    });
+
+    test("every building opens its own details", async ({ page }) => {
+      await login(page);
+      const nodes = page.locator(".map-node");
+      await expect(nodes).toHaveCount(14);
+      for (let i = 0; i < 14; i++) {
+        const label = await nodes.nth(i).locator(":scope > span").nth(1).innerText();
+        // A real click at the building itself, so a covered building fails the test.
+        await nodes.nth(i).click();
+        await expect(page.getByRole("heading", { level: 2, name: label, exact: true })).toBeFocused();
+        await expect(nodes.nth(i)).toHaveAttribute("aria-pressed", "true");
+      }
+    });
+  });
+}
+
+test("follow a stopped agent from the first screen, and use Back", async ({ page }) => {
+  await login(page);
+  await expect(page.getByTestId("verdict")).toHaveText("2 неща са спрени");
+  await page.getByRole("button", { name: /^Researcher/ }).click();
+  await expect(page.getByTestId("node-panel")).toContainText("Липсва достъп до инструмента");
+  await page.getByRole("button", { name: "Към Archestra" }).click();
+  await expect(page.getByRole("heading", { name: "Archestra", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { name: "Researcher" })).toBeVisible();
+  await page.getByRole("button", { name: "Затвори" }).click();
+  await expect(page.getByRole("heading", { name: "Иска внимание" })).toBeVisible();
+});
+
+test("stale, unconnected and stopped look different", async ({ page }) => {
+  await login(page);
+  await expect(page.locator('[data-node="corpus"]')).toHaveAttribute("data-state", "unknown");
+  await expect(page.locator('[data-node="corpus"]')).toContainText("Няма данни 14 мин");
+  await expect(page.locator('[data-node="vault"]')).toContainText("Не е свързано");
+  await expect(page.locator('[data-node="archestra"]')).toContainText("1 спряно вътре");
+});
+
+test("channels: three feeds, each message leads to its place on the map", async ({ page }) => {
+  await login(page);
+  const nav = page.getByRole("navigation");
+  for (const name of ["Доклади", "Учене", "Аларми"]) {
+    await nav.getByRole("link", { name }).click();
+    await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
+    await expect(page.getByRole("article").first()).toBeVisible();
+  }
+  await page.getByRole("link", { name: "Виж Researcher" }).click();
+  await expect(page.getByTestId("node-panel")).toContainText("Researcher");
+});
+
+test("the list opens with a tap and leads to the map", async ({ page }) => {
+  await login(page);
+  await page.goto("/systems");
+  await expect(page.locator("summary").filter({ hasText: "Archestra" })).toContainText("1 спряно вътре");
+  await page.locator("summary").filter({ hasText: "Archestra" }).click();
+  await page.getByRole("link", { name: /^DevOps Agent/ }).click();
+  await expect(page.getByTestId("node-panel")).toContainText("Прави промените по системата");
+});
+
+test("losing the connection is said out loud, and an ended session goes to login", async ({ page }) => {
+  await page.clock.install();
+  await login(page);
+  await page.route("**/api/status", (route) => route.abort());
+  await page.clock.runFor(35_000);
+  await expect(page.getByRole("banner")).toContainText("Няма връзка с Live OS");
+  await page.clock.runFor(200_000);
+  await expect(page.getByTestId("verdict")).toContainText("няма свежи данни");
+  await page.unroute("**/api/status");
+  await page.context().clearCookies();
+  await page.clock.runFor(35_000);
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test("the map never covers the heading, at any width", async ({ page }) => {
+  await login(page, EMPTY);
+  for (const width of [320, 375, 640, 768, 1024, 1280, 1440, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    const covered = await page.getByTestId("verdict").evaluate((h1) => {
+      const range = document.createRange();
+      range.selectNodeContents(h1);
+      return [...range.getClientRects()].flatMap((r) =>
+        [0.05, 0.5, 0.95].map((k) => document.elementsFromPoint(r.x + r.width * k, r.bottom - 6)[0] === h1));
+    });
+    expect(covered, `${width}px`).not.toContain(false);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBe(0);
+  }
+});
+
+test("nothing connected: says so and pretends nothing", async ({ page }) => {
+  await login(page, EMPTY);
+  await expect(page.getByTestId("mock-notice")).toHaveCount(0);
+  await expect(page.getByTestId("verdict")).toHaveText("Още няма свързани системи");
+  await expect(page.locator('.map-node[data-state="not_connected"]')).toHaveCount(13);
+  await page.screenshot({ path: "test-results/shots/empty-map.png", fullPage: true });
+  await page.goto(`${EMPTY}/channels/alerts`);
+  await expect(page.getByText("Каналът още не е свързан")).toBeVisible();
+});
+
+test("live source: real rows appear, extra fields stay on the server, an outage keeps the last state", async ({ page, request }) => {
+  await request.get("http://localhost:3190/set?mode=ok");
+  await login(page, LIVE);
+  await expect(page.getByTestId("mock-notice")).toHaveCount(0);
+  await page.locator('[data-node="archestra"]').click();
+  await expect(page.getByTestId("node-panel")).toContainText("Нов MCP");
+  const body = await (await page.request.get(`${LIVE}/api/status`)).text();
+  expect(body).not.toMatch(/LEAK-CANARY|e2e-read-key|3190/);
+
+  await page.goto(`${LIVE}/channels/alerts`);
+  await expect(page.getByText("Истинска аларма от източника")).toBeVisible();
+
+  await request.get("http://localhost:3190/set?mode=down");
+  await page.waitForTimeout(21_000); // the server cache
+  await page.goto(LIVE);
+  await expect(page.getByRole("banner")).toContainText("Източникът не отговаря");
+  await expect(page.locator('[data-node="brain"]')).toHaveAttribute("data-state", "ok");
+  await request.get("http://localhost:3190/set?mode=ok");
+});

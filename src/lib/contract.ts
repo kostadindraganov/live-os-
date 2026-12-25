@@ -1,0 +1,110 @@
+import { z } from "zod";
+import { PILLARS, isPillar } from "./pillars";
+
+/**
+ * The shapes that cross a boundary. "Source" schemas describe what the factory
+ * sends to this server. "View" types are the only thing the browser receives.
+ * Zod drops every field that is not listed, so nothing extra can leak through.
+ */
+
+export const Id = z.string().regex(/^[a-z0-9][a-z0-9._:/-]{0,119}$/i, "letters, digits and . _ : / - only");
+const Time = z.iso.datetime({ offset: true });
+const Text = (max: number) => z.string().trim().min(1).max(max);
+
+export const NODE_KINDS = [
+  "system", "agent", "bot", "model", "mcp", "client", "script", "service", "host", "store", "other",
+] as const;
+export const NodeKind = z.enum(NODE_KINDS);
+export type NodeKind = z.output<typeof NodeKind>;
+
+const SourceNodeShape = z.object({
+  id: Id,
+  parentId: Id.nullable().default(null),
+  /** A kind this version does not know is shown as "other", never dropped. */
+  kind: NodeKind.catch("other"),
+  label: Text(60),
+  state: z.enum(["ok", "blocked"]),
+  observedAt: Time,
+  active: z.boolean().default(false),
+  issues: z.number().int().min(0).max(9999).default(0),
+  about: Text(400).optional(),
+  blockedReason: Text(400).optional(),
+  toolsCount: z.number().int().min(0).max(100_000).optional(),
+  scope: Text(80).optional(),
+  lastUsedAt: Time.optional(),
+});
+/** Known systems have a fixed name, so their rows may leave the label out. */
+export const SourceNode = z.preprocess((raw) => {
+  const id = (raw as { id?: unknown } | null)?.id;
+  return typeof id === "string" && isPillar(id) ? { ...(raw as object), label: PILLARS[id].label } : raw;
+}, SourceNodeShape);
+export type SourceNode = z.output<typeof SourceNode>;
+
+export const SourceLink = z.object({
+  from: Id,
+  to: Id,
+  active: z.boolean().default(false),
+});
+export type SourceLink = z.output<typeof SourceLink>;
+
+/** Items are checked one by one later, so a single bad row cannot blank the whole map. */
+export const SnapshotEnvelope = z.object({
+  version: z.literal(1),
+  generatedAt: Time,
+  nodes: z.array(z.unknown()).max(3000),
+  links: z.array(z.unknown()).max(6000).default([]),
+});
+
+export const CHANNELS = ["alerts", "reports", "learning"] as const;
+export const ChannelId = z.enum(CHANNELS);
+export type ChannelId = z.output<typeof ChannelId>;
+
+export const FeedItem = z.object({
+  id: Id,
+  channel: ChannelId,
+  level: z.enum(["info", "attention", "blocked"]).default("info"),
+  title: Text(200),
+  body: Text(4000).optional(),
+  source: Text(60),
+  nodeId: Id.optional(),
+  occurredAt: Time,
+});
+export type FeedItem = z.output<typeof FeedItem>;
+
+export const FeedEnvelope = z.object({
+  version: z.literal(1),
+  generatedAt: Time,
+  items: z.array(z.unknown()).max(1000),
+});
+
+export type DataMode = "live" | "mock";
+
+export interface SourceHealth {
+  /** failing: no answer. invalid: it answered, but nothing in the answer can be used. */
+  state: "ok" | "failing" | "invalid" | "not_configured";
+  /** When the data on screen was made. Asking again does not change it, only a newer document does. */
+  generatedAt: string | null;
+  /** Rows of that document that could not be read. */
+  rejected: number;
+}
+
+export interface NodeView extends Omit<SourceNode, "observedAt"> {
+  /** null: nothing has ever reported this system. */
+  observedAt: string | null;
+}
+
+export interface StatusView {
+  mode: DataMode;
+  serverNow: string;
+  source: SourceHealth;
+  nodes: NodeView[];
+  links: SourceLink[];
+}
+
+export interface ChannelView {
+  mode: DataMode;
+  serverNow: string;
+  channel: ChannelId;
+  source: SourceHealth;
+  items: FeedItem[];
+}

@@ -1,0 +1,8 @@
+title = "Live OS secret scan"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Build output and installed packages, never committed"
+paths = ['''^node_modules/''', '''^\.next/''', '''^test-results/''', '''^playwright-report/''']
