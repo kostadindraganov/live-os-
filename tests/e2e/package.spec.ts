@@ -199,9 +199,9 @@ test("an older collector and a refused permission are both said plainly, without
   await expect(part("numbers").locator("dl")).toHaveCount(0);
   await page.screenshot({ path: "test-results/shots/log-denied.png", fullPage: true });
 
-  // Only its own rows: silence is not called good news.
+  // One log is limited and the other has unverified coverage: silence is not called good news.
   const at = new Date().toISOString();
-  extra = { sights: [{ id: "actions", state: "own", readAt: at }, { id: "guardrails", state: "ok", readAt: at }, { id: "limits", state: "ok", readAt: at, facts: [{ label: "Лимити", value: "4" }] }], events: [{ id: "call/1", from: "actions", at, what: "Ползва x от Y", result: "allowed", secret: "LEAK-CANARY" }] };
+  extra = { sights: [{ id: "actions", state: "own", readAt: at }, { id: "guardrails", state: "ok", scope: "unknown", readAt: at }, { id: "limits", state: "ok", readAt: at, facts: [{ label: "Лимити", value: "4" }] }], events: [{ id: "call/1", from: "actions", at, what: "Ползва x от Y", result: "allowed", secret: "LEAK-CANARY" }] };
   await page.waitForTimeout(3100);
   await openProfile(page);
   await page.getByRole("button", { name: "Обнови сега" }).click();
@@ -209,7 +209,13 @@ test("an older collector and a refused permission are both said plainly, without
   await expect(part("numbers").locator("dl")).toContainText("Лимити4");
   await part("log").locator("summary").click();
   await expect(part("log")).toContainText("само своите записи");
+  await expect(part("log").locator('[data-gap="guardrails"]')).toContainText("неизвестен обхват");
+  await expect(part("log").locator('[data-gap="guardrails"]')).not.toContainText("не се чете");
+  await expect(part("log").locator("summary")).toContainText("непълно");
   await expect(part("log")).not.toContainText("Няма спрени");
+  await part("log").getByRole("button", { name: "Покажи всичко (1)" }).click();
+  await expect(part("log")).toContainText("Ползва x от Y");
+  await part("log").screenshot({ path: "test-results/shots/log-scope.png" });
   expect(await (await page.request.get(`${base}/api/activity`)).text()).not.toContain("LEAK-CANARY");
 });
 

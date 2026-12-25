@@ -6,8 +6,8 @@ import { readBoard, readBoardGateway, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import {
-  type Act, type Item, type Link, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails, archestraLimits, archestraMcp,
-  archestraSkills, archestraUsage, coolify, ninerouter, notify, pillars, proxmox, trueforge,
+  type Act, type Item, type Link, type LogScope, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails,
+  archestraLimits, archestraLogScopes, archestraMcp, archestraSkills, archestraUsage, coolify, ninerouter, notify, pillars, proxmox, trueforge,
 } from "./readers.mts";
 import { type Show, timers } from "./timers.mts";
 
@@ -25,7 +25,7 @@ interface Memory {
   work?: WorkSource;
   acts?: Act[];
   facts?: Reading["facts"];
-  own?: boolean;
+  logScope?: LogScope;
   /** The last time it was read. null: never. */
   readAt: string | null;
   fails: number;
@@ -107,8 +107,10 @@ export class Collector {
     return this.sources.flatMap((s) => {
       if (!s.sight) return [];
       const m = this.of(s);
-      const state = m.trouble ?? (m.readAt ? (m.own ? "own" as const : "ok" as const) : "pending" as const);
-      return [{ id: s.sight, state, readAt: m.readAt ?? undefined, facts: m.facts }];
+      // A failed log read must not inherit the scope of a previous successful poll.
+      const scope = !m.trouble && m.readAt && (s.sight === "actions" || s.sight === "guardrails") ? m.logScope ?? "unknown" : undefined;
+      const state = m.trouble ?? (!m.readAt ? "pending" : scope === "own" ? "own" : "ok");
+      return [{ id: s.sight, state, scope, readAt: m.readAt ?? undefined, facts: m.facts }];
     });
   }
 
@@ -127,11 +129,19 @@ export class Collector {
     const target = this.config.audit;
     const audit = target ? readAudit(target, target.view, target.datesView).catch(() => null) : undefined;
     const supplies = this.supplies(now);
+    const archestra = this.config.targets.archestra;
+    // At most one permissions lookup per poll, and only after a log actually answered.
+    let scopes: ReturnType<typeof archestraLogScopes> | undefined;
     await Promise.all(this.sources.map(async (source) => {
       const before = this.of(source);
       try {
         const reading = await source.read();
-        this.memory.set(source.name, { ...this.digest(before, reading, startedAt), readAt: startedAt, fails: 0, trouble: null, failingSince: null });
+        let logScope: LogScope | undefined;
+        if (archestra && (source.sight === "actions" || source.sight === "guardrails")) {
+          scopes ??= archestraLogScopes(archestra);
+          logScope = (await scopes)[source.sight];
+        }
+        this.memory.set(source.name, { ...this.digest(before, reading, startedAt), logScope, readAt: startedAt, fails: 0, trouble: null, failingSince: null });
         if (before.trouble) this.log(`[collector] ${source.name}: works again`);
       } catch (error) {
         // Old rows stay with their old time, so the map shows their real age and nothing vanishes.
@@ -183,7 +193,7 @@ export class Collector {
     const fresh = reading.acts ?? [];
     const listed = new Set(fresh.map((a) => a.id));
     const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
-    return { rows, removed: reading.removed, links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own };
+    return { rows, removed: reading.removed, links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts };
   }
 
   /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */
@@ -309,7 +319,11 @@ export class Collector {
     if (!this.config.stateFile) return;
     try {
       const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory };
-      for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
+      for (const [name, memory] of saved.memory) {
+        // Drop old profile lists before the first poll, including when the upstream stays offline.
+        for (const row of memory.rows) if ("toolNames" in row) delete row.toolNames;
+        this.memory.set(name, { ...EMPTY, ...memory });
+      }
       this.changes.restore(saved.changes);
       // A clock that was far ahead must not push our times into the future for good.
       if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;

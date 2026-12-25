@@ -147,11 +147,6 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}
       </dl>
 
-      {agent && node.toolNames?.length ? <section className="mt-4">
-        <h3 className="font-bold">Достъпни инструменти</h3>
-        <ul className="mt-2 space-y-1 text-soft">{node.toolNames.map((name) => <li key={name} className="wrap-anywhere">{name}</li>)}</ul>
-        {(node.toolsCount ?? 0) > node.toolNames.length && <p className="mt-2 text-soft">Показани са {node.toolNames.length} имена.</p>}
-      </section> : agent && node.toolsCount !== 0 && <p className="mt-4 text-soft">Имената на инструментите не се четат.</p>}
       {troubled.length > 0 && (
         <div className="mt-8">
           <h3 className="text-xl font-bold">С проблем вътре</h3>

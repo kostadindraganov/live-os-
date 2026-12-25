@@ -43,7 +43,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
 | `exitCode`, `nextRunAt` | no | Scripts only: exit code of the last finished run (0 to 255) and when the next one is due. `lastUsedAt` is the last start. |
 | `stats` | no | Up to 12 `{label, value}` plain numbers for the detail panel. Never secrets. |
-| `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. `scope`: `org`, `team`, `personal`, or your own words. |
+| `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. For agents send only an explicit `toolsCount`, not a list. Zero is a measurement; omission is unknown. Node `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
 `ops-scripts` `coolify` `proxmox` `vault`. They are always on the map, and show "Не е свързано" until first reported.
@@ -80,7 +80,7 @@ A bad row in them is counted apart, and never makes the map doubtful.
   "generatedAt": "2026-12-25T10:00:30Z",
   "nodes": [{ "id": "archestra", "state": "ok", "observedAt": "2026-12-25T10:00:00Z" }],
   "sights": [
-    { "id": "guardrails", "state": "own", "readAt": "2026-12-25T10:00:00Z" },
+    { "id": "guardrails", "state": "own", "scope": "own", "readAt": "2026-12-25T10:00:00Z" },
     { "id": "limits", "state": "ok", "readAt": "2026-12-25T10:00:00Z", "facts": [{ "label": "Лимити", "value": "4" }] },
     { "id": "usage", "state": "denied" }
   ],
@@ -93,6 +93,9 @@ A bad row in them is counted apart, and never makes the map doubtful.
 
 - `sights`, up to 20. `id`: `skills` `actions` `guardrails` `limits` `usage`. `state`: `ok`, `own` (only the rows of the asking key, so silence
   proves nothing), `denied`, `unreachable`, `unreadable`, `pending`. `readAt` is the last real reading.
+  For `actions` and `guardrails`, `scope` is `admin`, `own` or `unknown`. `state: ok` with `scope: unknown` means the data was read but
+  the user permissions lookup did not establish coverage. The site treats `ok` without scope the same way. Never infer access from row count.
+  Failed reads do not advance `readAt` or reuse scope from a previous poll.
 - `events`, up to 300. `from`: `actions` or `guardrails`. `result`: `blocked`, `suspicious`, `failed`, `unclear`, `allowed`. The site shows the
   first two, and the rest behind "Покажи всичко". Never send the arguments or the answer of a call.
 

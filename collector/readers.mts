@@ -20,7 +20,6 @@ export interface Row {
   about?: string;
   role?: string;
   modelName?: string;
-  toolNames?: string[];
   catalogOnly?: boolean;
   toolsCount?: number;
   scope?: string;
@@ -59,8 +58,6 @@ export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; item
   acts?: Act[];
   /** Plain numbers about this part of Archestra. */
   facts?: { label: string; value: string }[];
-  /** The key sees only its own rows here, so an empty list proves nothing. */
-  own?: boolean;
 }
 
 type Json = Record<string, unknown>;
@@ -91,18 +88,14 @@ const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its manag
 /** Keep only public profile labels. Never forward prompt, tool settings, unstructured records or account fields. */
 export function agentProfile(a: Record<string, unknown>): Partial<Row> {
   const model = isObject(a.model) ? a.model : undefined;
-  const names = Array.isArray(a.tools) ? a.tools.flatMap((t) => {
-    const label = typeof t === "string" ? t : isObject(t) ? (isObject(t.tool) ? t.tool.name : t.name) : null;
-    return typeof label === "string" && /^[a-z0-9._:/-]{1,96}$/i.test(label) ? [label] : [];
-  }) : [];
   const status = text(a.status, 20)?.toLowerCase();
   const stopped = a.enabled === false || status === "disabled" || status === "stopped";
   const blocked = status === "blocked" || status === "error";
   return {
     role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240),
     modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model, 96),
-    toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length === names.length ? names.length : undefined),
-    toolNames: names.length ? [...new Set(names)].slice(0, 24) : undefined,
+    // With includeTools=false an empty array means omitted, not zero assignments.
+    toolsCount: count(a.toolsCount),
     state: stopped ? "stopped" : blocked ? "blocked" : "ok",
     catalogOnly: !stopped && !blocked && !["ok", "running", "active", "ready"].includes(status ?? ""),
   };
@@ -118,7 +111,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
   const links: Link[] = [];
   const removed: string[] = [];
   for (let offset = 0; offset < 2000; offset += 100) {
-    const query = `agentTypes=agent,mcp_gateway&includeTools=true&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
+    const query = `agentTypes=agent,mcp_gateway&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
     const page = await getJson(`${t.url}/api/agents?${query}`, archestraHeaders(t));
     if (!isObject(page) || !isObject(page.pagination)) throw new ReadError("unreadable", "agents page has another shape");
     for (const a of list(page.data, "agents")) {
@@ -242,12 +235,18 @@ export async function archestraSkills(t: Target): Promise<Reading> {
   return { rows };
 }
 
-/** With "read" alone Archestra answers only with the rows of the asking account. For the whole factory "admin" is needed too. */
-async function seesOnlyOwn(t: Target, resource: "log" | "guardrailsLog"): Promise<boolean> {
-  const rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t));
-  if (!isObject(rights)) throw new ReadError("unreadable", "permissions have another shape");
-  const own = rights[resource];
-  return !(Array.isArray(own) && own.includes("admin"));
+export type LogScope = "own" | "admin" | "unknown";
+
+/** Optional user metadata, not the log itself. A service account may get 404 here even when both logs are readable. */
+export async function archestraLogScopes(t: Target): Promise<Record<Act["from"], LogScope>> {
+  const rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t)).catch(() => undefined);
+  const scopeFor = (resource: "log" | "guardrailsLog"): LogScope => {
+    const grants = isObject(rights) ? rights[resource] : undefined;
+    if (!Array.isArray(grants) || !grants.every((g) => typeof g === "string")) return "unknown";
+    if (grants.includes("admin")) return "admin";
+    return grants.includes("read") ? "own" : "unknown";
+  };
+  return { actions: scopeFor("log"), guardrails: scopeFor("guardrailsLog") };
 }
 
 /** Who called which tool. The arguments and the answer are never taken, only whether it was an error. */
@@ -266,7 +265,7 @@ export async function archestraActions(t: Target): Promise<Reading> {
       why: failed ? "Инструментът върна грешка. Подробностите са в Archestra." : undefined,
     }];
   });
-  return { rows: [], acts, own: await seesOnlyOwn(t, "log") };
+  return { rows: [], acts };
 }
 
 const NO = new Set(["deny", "denied", "block", "blocked", "reject", "rejected", "refuse", "refused"]);
@@ -306,7 +305,7 @@ export async function archestraGuardrails(t: Target): Promise<Reading> {
         : result === "unclear" ? "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." : undefined,
     }];
   });
-  return { rows: [], acts, own: await seesOnlyOwn(t, "guardrailsLog") };
+  return { rows: [], acts };
 }
 
 const amount = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);

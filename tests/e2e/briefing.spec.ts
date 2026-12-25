@@ -192,10 +192,15 @@ for (const width of [375, 768, 1440]) test(`Archestra visible roster: ${width}px
   await expect(entries).toHaveCount(1);await entries.first().press("Enter");
   const details = page.getByTestId("node-panel");
   await expect(page.locator("#node-title")).toHaveText("Агент 50");
-  for (const label of ["Преглежда решенията", "Workers combo", "tasks__read", "Изправно", "Последна активност"]) await expect(details).toContainText(label);
+  for (const label of ["Преглежда решенията", "Workers combo", "Изправно", "Последна активност"]) await expect(details).toContainText(label);
+  await expect(details.locator("dt", { hasText: "Инструменти" }).locator("+ dd")).toHaveText("2");
+  await expect(details).not.toContainText(/tasks__read|reports__get|Достъпни инструменти|скрито/);
+  await details.locator("dt", { hasText: "Инструменти" }).scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `test-results/shots/agent-count-${width}.png` });
   await details.getByRole("button", { name: "Към Archestra" }).click();
   await expect(roster).toBeVisible(); await roster.locator('[data-agent="agent-0"]').click();
   await expect(details).toContainText("Описанието не се чете");
+  await expect(details).not.toContainText("Имената на инструментите");
   await expect(details).toContainText("Не се чете");
 });
 

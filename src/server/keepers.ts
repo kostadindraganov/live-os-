@@ -11,7 +11,7 @@ import {
 } from "@/lib/contract";
 import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
-import { publicId, scrub, scrubDeep } from "./scrub";
+import { publicId, scrubDeep } from "./scrub";
 import { readRatings } from "./audit";
 import { readSupplies } from "./supplies";
 import { readWork, type Work } from "./work";
@@ -127,8 +127,7 @@ export class SnapshotKeeper extends Keeper {
       const problemSince = parsed.data.state !== "blocked" ? undefined
         : problem && Date.parse(problem) <= Date.parse(observedAt) ? problem
         : prior?.state === "blocked" ? prior.problemSince ?? prior.observedAt : observedAt;
-      valid.set(id, scrubDeep({ ...parsed.data, observedAt, stoppedSince, problemSince,
-        toolNames: parsed.data.kind === "agent" ? parsed.data.toolNames?.map(scrub) : undefined }));
+      valid.set(id, scrubDeep({ ...parsed.data, observedAt, stoppedSince, problemSince }));
     }
     if (envelope.nodes.length > 0 && valid.size === 0) throw new UnusablePayload("no readable nodes");
 

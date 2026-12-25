@@ -26,13 +26,21 @@ const PART: Record<SightId, { name: string; needs: string }> = {
   usage: { name: "Разход", needs: "usage:read" },
 };
 
-/** Why a part is not read, or null when it is. */
+/** A readable log without an explicit resource grant is not a complete view, even on an older snapshot. */
+function visibility(sight: Sight) {
+  if (sight.state !== "ok" || (sight.id !== "actions" && sight.id !== "guardrails")) return sight.state;
+  if (!sight.readAt) return "pending";
+  return sight.scope === "admin" ? "ok" : sight.scope ?? "unknown";
+}
+
+/** Why this part cannot be taken as complete, or null when it can. */
 function gap(sights: Sight[] | null, id: SightId, now: number): string | null {
   const sight = sights?.find((s) => s.id === id);
   if (!sight) return "Събирачът още не го изпраща. Трябва новата му версия.";
   const last = sight.readAt ? ` Последно прочетено ${ageText(sight.readAt, now)}.` : "";
-  switch (sight.state) {
-    case "denied": return `Ролята на събирача няма право да го чете.${last}`;
+  switch (visibility(sight)) {
+    case "denied": return `Ролята на събирача няма право да го чете.${id === "limits" ? " За екипните лимити Archestra може да изисква и администратор на екипа." : ""}${last}`;
+    case "unknown": return `Дневникът се чете, но не знаем дали включва всички агенти.${last}`;
     case "own": return "Ролята на събирача вижда само своите записи, не тези на другите. Тишината тук не значи, че няма спрени действия.";
     case "unreachable": return `Archestra не отговори на събирача.${last}`;
     case "unreadable": return `Archestra отговори във вид, който събирачът не разбира.${last}`;
@@ -42,10 +50,12 @@ function gap(sights: Sight[] | null, id: SightId, now: number): string | null {
 }
 
 function Gap({ id, why, sights }: { id: SightId; why: string; sights: Sight[] | null }) {
-  const state = sights?.find((s) => s.id === id)?.state;
+  const sight = sights?.find((s) => s.id === id);
+  const state = sight && visibility(sight);
+  const label = state === "unknown" ? "неизвестен обхват" : state === "own" ? "вижда се само част" : "не се чете";
   return (
     <div data-gap={id} className="py-4 text-lg">
-      <p className="flex items-center gap-2 font-semibold"><CircleHelp aria-hidden="true" className="size-5 shrink-0 text-soft" /> {PART[id].name}: {state === "own" ? "вижда се само част" : "не се чете"}</p>
+      <p className="flex items-center gap-2 font-semibold"><CircleHelp aria-hidden="true" className="size-5 shrink-0 text-soft" /> {PART[id].name}: {label}</p>
       <p className="mt-1 text-soft">{why}</p>
       {(state === "denied" || state === "own") && <p className="mt-1 text-soft">Трябва право <span className="num break-words text-ink">{PART[id].needs}</span></p>}
     </div>
@@ -115,6 +125,8 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
   const [logGaps, numberGaps, skillGaps] = [missing(["guardrails", "actions"]), missing(["limits", "usage"]),
     // Skills that are on the map age there by themselves, also when the collector is too old to say how it reads them.
     hasSkills && !sights?.some((s) => s.id === "skills") ? [] : missing(["skills"])];
+  const readableLog = sights?.some((s) => (s.id === "actions" || s.id === "guardrails") && (s.state === "ok" || s.state === "own"));
+  const incomplete = logGaps.length > 0 || view.rejected > 0;
   const bad = events.filter(flagged);
   const unclear = events.filter((e) => e.result === "unclear").length;
   const list = all ? events : bad;
@@ -128,11 +140,12 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
       ))}
       <Fold part="log" title="Кой какво направи" badge={
         bad.length > 0 ? <span className="inline-flex items-center gap-1 text-ink"><span className="num">{bad.length}</span>{bad.some((e) => e.result === "blocked") && <OctagonX aria-hidden="true" className="size-5 text-blocked" />}</span>
-          : logGaps.length === 2 && events.length === 0 ? "не се чете" : logGaps.length > 0 || doubt ? "непълно" : <span className="num">0</span>
+          : !readableLog && events.length === 0 ? "не се чете" : incomplete || doubt ? "непълно" : <span className="num">0</span>
       }>
         {doubt && <p role="status" className="py-2 text-lg font-semibold"><Num>{doubt}</Num></p>}
+        {logGaps.map((g) => <Gap key={g.id} {...g} sights={sights} />)}
         {list.length > 0 && <ul className="divide-y divide-edge">{list.slice(0, shown).map((e) => <Event key={e.id} event={e} onSelect={onSelect} />)}</ul>}
-        {list.length === 0 && logGaps.length === 0 && !doubt && (
+        {list.length === 0 && !incomplete && !doubt && (
           <p className="py-2 text-lg">{all ? "Още няма записи." : "Няма спрени или подозрителни действия в последните записи."}</p>
         )}
         {!all && unclear > 0 && <p className="py-2 text-soft">С неясен резултат: <span className="num">{unclear}</span>. Те са в „Покажи всичко“.</p>}
@@ -145,7 +158,6 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
             </button>
           )}
         </div>
-        {logGaps.map((g) => <Gap key={g.id} {...g} sights={sights} />)}
       </Fold>
       <Fold part="numbers" title="Лимити и разход" badge={numberGaps.length === 2 ? "не се чете" : numberGaps.length === 1 ? "непълно" : null}>
         {facts.length > 0 && (

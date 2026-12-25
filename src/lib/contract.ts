@@ -37,7 +37,6 @@ const SourceNodeShape = z.object({
   independentFault: z.literal(true).optional(),
   role: Text(60).optional(),
   modelName: Text(96).optional(),
-  toolNames: z.array(Text(96)).max(24).optional(),
   catalogOnly: z.boolean().optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
@@ -83,6 +82,8 @@ export const Sight = z.object({
   id: z.enum(SIGHTS),
   /** own: it answers, but only with the reader's own rows, so silence proves nothing. pending: not read yet. */
   state: z.enum(["ok", "own", "denied", "unreachable", "unreadable", "pending"]),
+  /** Only the scope of this log read. Successful transport is not proof of organization-wide access. */
+  scope: z.enum(["admin", "own", "unknown"]).optional().catch("unknown"),
   /** The last time it was really read. */
   readAt: Time.optional(),
   facts: z.array(z.object({ label: Text(60), value: Text(60) })).max(6).optional(),
