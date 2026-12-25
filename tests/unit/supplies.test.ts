@@ -54,10 +54,12 @@ describe("what one row may claim", () => {
   it("the most urgent is first, and a kind that nobody reports is named", () => {
     const { rows, missing } = judgeAll({ file: "ok", rejected: 0, rows: [
       row({ id: "a", left: 50, total: 100 }), row({ id: "b", kind: "bonus", expiresAt: iso(T0 + 8.5 * DAY) }), row({ id: "c", kind: "bonus", expiresAt: iso(T0 + 2.5 * DAY) }), row({ id: "d", kind: "quota", tier: "paid" }),
+      // Kostadin does not want certificate validity shown here, however urgent it is.
+      row({ id: "e", kind: "certificate", renews: true, expiresAt: iso(T0 + 1.5 * DAY) }),
     ] }, T0);
     expect(rows.map((r) => r.supply.id)).toEqual(["d", "c", "b", "a"]);
-    expect(missing).toEqual(["subscription", "certificate"]);
-    expect(judgeAll(undefined, T0).missing).toHaveLength(5);
+    expect(missing).toEqual(["subscription"]);
+    expect(judgeAll(undefined, T0).missing).toHaveLength(4);
   });
 });
 

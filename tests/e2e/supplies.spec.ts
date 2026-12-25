@@ -13,11 +13,13 @@ for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     await line.click();
     const panel = page.getByTestId("supplies");
     await expect(panel.getByRole("heading", { name: "Срокове и запаси" })).toBeFocused();
-    await expect(panel.locator("[data-supply]")).toHaveCount(5);
+    await expect(panel.locator("[data-supply]")).toHaveCount(4);
+    // The mock still sends a certificate row; Kostadin does not want it shown.
+    await expect(panel).not.toContainText("example.invalid");
     await expect(panel.locator('[data-tone="soon"]')).toHaveCount(2);
     await expect(panel.locator('[data-supply="quota/two"]')).toContainText("Последно известно 151 млн.");
     await expect(panel.locator("[data-missing]")).toHaveAttribute("data-missing", "subscription");
-    await expect(panel.getByText("Източник")).toHaveCount(5);
+    await expect(panel.getByText("Източник")).toHaveCount(4);
     await expect(panel.getByText("Източник").first()).toBeHidden();
     await panel.locator('[data-supply="bonus/sample"] summary').click();
     await expect(panel.locator('[data-supply="bonus/sample"]')).toContainText("Примерна проверка");
