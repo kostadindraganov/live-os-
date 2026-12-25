@@ -29,10 +29,10 @@ function Terrain({ height }: { height: number }) {
   const steps = [0, 1, 2, 3, 4].map((i) =>
     contour(50 + i * 0.8, height * 0.47 - i * 0.6, 53 - i * 8.5, height * (0.53 - i * 0.085), 1.7 + i * 0.35),
   );
-  const tones = ["#e9eef6", "#eff3f9", "#f5f7fb", "#fafbfd", "#ffffff"];
+  const tones = ["#f1f4f8", "#f4f6fa", "#f7f9fc", "#fafbfd", "#ffffff"];
   return steps.map((d, i) => (
     <g key={i}>
-      <path d={d} fill="#b7c4d8" transform="translate(0.3 0.8)" />
+      <path d={d} fill="#d3dbe7" transform="translate(0.25 0.55)" />
       <path d={d} fill={tones[i]} />
     </g>
   ));
@@ -274,7 +274,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           );
         })}
         {units.length > 0 && (
-          <h2 className="map-sign flex items-center gap-2 rounded-xl bg-white px-3 py-2 shadow-sheet text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
+          <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
             MCP сървъри към Archestra <span className="num font-medium text-soft">{units.length}</span>
             {stopped > 0 && <span>, {stopped === 1 ? "1 спрян" : `${stopped} спрени`}</span>}
           </h2>
@@ -285,7 +285,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
-          className={`over-map btn btn-plain mt-4 ${foldable.join(" ")}`}
+          className={`over-map mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 ${foldable.join(" ")}`}
         >
           {showAll ? "Покажи по-малко MCP сървъри" : `Покажи всички ${units.length} MCP сървъра`}
         </button>

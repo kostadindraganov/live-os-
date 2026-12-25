@@ -26,7 +26,7 @@ export function ApprovalsList() {
       {source.state === "not_configured" ? <p className="mt-8 text-xl">Одобренията още не са свързани.</p>
         : waiting.length === 0 ? !doubt && <p className="mt-8 text-xl">Няма заявки, които чакат.</p>
         : (
-          <ul className="sheet mt-8 divide-y divide-edge px-6">
+          <ul className="mt-8 divide-y divide-edge border-y border-edge">
             {waiting.map((item) => <li key={item.id} className="py-8"><Request item={item} titleId={`request-${item.id}`} /></li>)}
           </ul>
         )}

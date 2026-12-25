@@ -1,11 +1,11 @@
 "use client";
 
-import { ChevronDown, ChevronRight, CircleHelp, OctagonX, TriangleAlert } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
 import { type Tree, ageText, isActive, stateOf, summarize, topAncestor } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
-import { NodeIcon, PROBLEM, Tile } from "./tile";
+import { StateMark } from "./state-mark";
 
 const where = (tree: Tree, node: NodeView) => {
   const top = topAncestor(tree, node.id);
@@ -29,8 +29,8 @@ export function TroubleGroups() {
     <ul className="divide-y divide-edge">
       {list.map((node) => (
         <li key={node.id}>
-          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="-mx-4 flex min-h-16 items-center gap-4 rounded-xl px-4 py-3 hover:bg-hollow">
-            <NodeIcon node={node} state={stateOf(node, now)} active={isActive(node, now)} />
+          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="-mx-4 flex min-h-16 items-center gap-4 rounded-lg px-4 py-2 hover:bg-white">
+            <StateMark state={stateOf(node, now)} active={isActive(node, now)} />
             <span className="min-w-0 flex-1 text-lg">
               <span className="block font-semibold break-words">{node.label}</span>
               <span className="block text-soft break-words">{note(node)}</span>
@@ -42,21 +42,21 @@ export function TroubleGroups() {
     </ul>
   );
   const folded = [
-    { id: "unknown", title: "Без свежи данни", Icon: CircleHelp, color: "#4a6c96", list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
-    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, color: "#5b63c9", list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
+    { id: "unknown", title: "Без свежи данни", Icon: CircleHelp, list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
+    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
   ];
   return (
-    <div className="sheet mt-4 divide-y divide-edge px-6 py-2">
+    <div className="mt-4 divide-y divide-edge">
       {blocked.length > 0 && (
         <div data-trouble="blocked">
-          <h3 className="flex items-center gap-3 py-3 text-xl font-bold text-blocked-deep"><Tile Icon={OctagonX} color={PROBLEM} className="size-10" /> С проблем <span className="num">{blocked.length}</span></h3>
+          <h3 className="py-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
           {rows(blocked, (n) => blockedNote(tree, n))}
         </div>
       )}
-      {folded.map(({ id, title, Icon, color, list, note }) => list.length > 0 && (
+      {folded.map(({ id, title, Icon, list, note }) => list.length > 0 && (
         <details key={id} name="trouble" data-trouble={id} className="group">
-          <summary className="flex min-h-16 list-none items-center gap-3 text-lg font-semibold [&::-webkit-details-marker]:hidden">
-            <Tile Icon={Icon} color={color} className="size-10" />
+          <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
+            <Icon aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.2} />
             <span className="flex-1">{title} <span className="num">{list.length}</span></span>
             <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
           </summary>

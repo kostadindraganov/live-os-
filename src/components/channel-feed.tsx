@@ -10,7 +10,6 @@ import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
 import { SampleNotice } from "./sample-notice";
 import { ScriptInventory } from "./script-inventory";
-import { PROBLEM, Tile } from "./tile";
 
 const COPY: Record<ChannelId, { title: string; about: string; empty: string }> = {
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
@@ -20,9 +19,9 @@ const COPY: Record<ChannelId, { title: string; about: string; empty: string }> =
   learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
 export const LEVEL = {
-  blocked: { Icon: OctagonX, color: PROBLEM, label: "Проблем" },
-  attention: { Icon: TriangleAlert, color: "#5b63c9", label: "Внимание" },
-  info: { Icon: Info, color: "#138da0", label: "Съобщение" },
+  blocked: { Icon: OctagonX, tone: "text-blocked", label: "Проблем" },
+  attention: { Icon: TriangleAlert, tone: "text-ink", label: "Внимание" },
+  info: { Icon: Info, tone: "text-soft", label: "Съобщение" },
 };
 const clock = new Intl.DateTimeFormat("bg-BG", {
   day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia",
@@ -68,13 +67,13 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       ) : items.length === 0 ? (
         complete && <p className="mt-8 text-xl">{copy.empty}</p>
       ) : (
-        <ol className="sheet mt-6 divide-y divide-edge px-4 sm:px-6">
+        <ol className="mt-6 divide-y divide-edge border-y border-edge">
           {items.map((item) => {
-            const { Icon, color, label } = LEVEL[item.level];
+            const { Icon, tone, label } = LEVEL[item.level];
             const node = item.nodeId ? byId.get(item.nodeId) : undefined;
             return (
               <li key={item.id} className="flex gap-4 py-6">
-                <Tile Icon={Icon} color={color} />
+                <Icon aria-hidden="true" className={`mt-1 size-6 shrink-0 ${tone}`} strokeWidth={2.2} />
                 <article className="min-w-0 flex-1">
                   <Heading className="text-xl leading-snug font-bold break-words"><span className="sr-only">{label}: </span>{item.title}</Heading>
                   {item.body && <p className="mt-2 text-lg break-words whitespace-pre-line">{item.body}</p>}

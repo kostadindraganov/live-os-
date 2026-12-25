@@ -26,7 +26,7 @@ export function ProfileMenu() {
   return (
     <div ref={box} className="relative -mr-2">
       <button ref={button} type="button" aria-expanded={open} aria-controls="profile-menu" onPointerEnter={() => setWanted(true)} onFocus={() => setWanted(true)} onClick={() => setOpenOn(open ? null : path)}
-        className="grid size-12 place-items-center rounded-full text-ink hover:bg-hollow aria-expanded:bg-hollow">
+        className="grid size-12 place-items-center rounded-full text-ink hover:bg-white aria-expanded:bg-white">
         <Tile Icon={UserRound} color="#a53fb8" className="size-10 !rounded-full" />
         <span className="sr-only">Профил</span>
       </button>

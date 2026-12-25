@@ -71,7 +71,7 @@ export function LiveMap(props: MapProps) {
           {mode === "fallback" ? "Картата остава в 2D за по-лек изглед." : loading ? "Зареждам 3D…" : null}
         </span>
         <button ref={switcher} type="button" data-map-switch="" disabled={!interactive}
-          className="btn btn-plain shrink-0"
+          className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border border-edge bg-white px-4 font-bold hover:border-ink"
           onClick={mounted ? () => setMode("flat") : start}>
           <Icon aria-hidden="true" className="size-5" />
           {loading ? "Отказ" : ready ? "Към 2D карта" : mode === "fallback" ? "Повтори 3D" : "Към 3D карта"}

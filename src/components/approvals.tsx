@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, Check, ShieldCheck, X } from "lucide-react";
+import { Check, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -10,7 +10,6 @@ import {
 import { ageText, sourceProblem } from "@/lib/state";
 import { leaveToLogin, useLive, useLiveStore, usePolling } from "./live-store";
 import { Num } from "./num";
-import { Tile } from "./tile";
 
 interface Desk {
   view: ApprovalsView;
@@ -135,9 +134,8 @@ export function Request({ item, titleId, armed = true, onLater }: { item: Approv
   ] as const;
   return (
     <article aria-labelledby={titleId} data-request={item.id}>
-      <h2 id={titleId} tabIndex={-1} className="flex items-center gap-4 text-2xl leading-tight font-bold outline-none">
-        <Tile Icon={Bot} color="#a53fb8" className="size-14" />
-        <span className="min-w-0 break-words">{item.agent} иска инструмент <span className="num inline-block max-w-full break-words">{item.tool}</span></span>
+      <h2 id={titleId} tabIndex={-1} className="text-2xl leading-tight font-bold break-words outline-none">
+        {item.agent} иска инструмент <span className="num inline-block max-w-full break-words">{item.tool}</span>
       </h2>
       <p className="mt-4 text-lg break-words whitespace-pre-line">{item.reason}</p>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-lg">
@@ -224,14 +222,14 @@ export function ApprovalsBell() {
   };
   return (
     <>
-      <Link href="/approvals" aria-current={path === "/approvals" ? "page" : undefined} className="flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-lg px-2 font-semibold hover:bg-hollow aria-[current=page]:font-extrabold aria-[current=page]:text-ink">
+      <Link href="/approvals" aria-current={path === "/approvals" ? "page" : undefined} className="flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-lg px-2 font-semibold hover:bg-white aria-[current=page]:font-extrabold aria-[current=page]:text-ink">
         <ShieldCheck aria-hidden="true" className="size-5" />
         <span className="max-sm:sr-only lg:max-xl:sr-only">Одобрения</span>
         {waiting.length > 0 && <span className="num grid size-7 place-items-center rounded-full bg-ink text-base font-bold text-white" data-waiting={waiting.length}>{waiting.length}<span className="sr-only"> чакат</span></span>}
         {/* No number would read as "nothing waits". */}
-        {doubt && waiting.length === 0 && <span className="grid size-7 place-items-center rounded-full bg-ground text-base font-bold text-ink" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
+        {doubt && waiting.length === 0 && <span className="grid size-7 place-items-center rounded-full bg-white text-base font-bold text-ink" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
       </Link>
-      <p role="status" className="fixed inset-x-4 bottom-[calc(9.25rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl rounded-2xl bg-ink px-6 py-4 text-lg font-semibold break-words text-white shadow-float empty:hidden lg:bottom-8">{notice}</p>
+      <p role="status" className="fixed inset-x-4 bottom-[calc(9.25rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl rounded-lg bg-ink px-6 py-4 text-lg font-semibold break-words text-white empty:hidden lg:bottom-8">{notice}</p>
       {next && <Popup key={next.id} item={next} onLater={() => postpone(next.id)} />}
     </>
   );

@@ -7,7 +7,7 @@ import { useLive } from "./live-store";
 
 const TONE = {
   problem: { Icon: OctagonX, look: "bg-blocked-wash text-blocked-deep hover:bg-[#fbd9dd]" },
-  doubt: { Icon: CircleAlert, look: "bg-hollow text-ink hover:bg-ground" },
+  doubt: { Icon: CircleAlert, look: "bg-white text-ink hover:bg-hollow" },
   fine: { Icon: CircleCheckBig, look: "bg-[#def3e7] text-[#0a4f32] hover:bg-[#cbebd9]" },
 };
 
