@@ -35,6 +35,9 @@ export default defineConfig({
   reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : [["list"]],
   use: { baseURL: "http://localhost:3101", locale: "bg-BG", timezoneId: "Europe/Sofia", trace: "retain-on-failure" },
   webServer: [
+    // Quiet alarms are kept on the server, so their test has a source and a server of its own.
+    { command: "node tests/e2e/fake-source.mjs 3198", url: "http://localhost:3198/ready", reuseExistingServer: false },
+    app(3128, { LIVEOS_DATA_MODE: "live", ARCHESTRA_STATUS_URL: "http://localhost:3198/status", ARCHESTRA_READ_KEY: "e2e-read-key" }),
     { command: "node tests/e2e/fake-source.mjs", url: "http://localhost:3190/ready", reuseExistingServer: false },
     app(3101, { LIVEOS_DATA_MODE: "mock" }),
     app(3102, {
@@ -72,9 +75,6 @@ export default defineConfig({
       APPROVALS_URL: "http://localhost:3194/approvals", APPROVALS_READ_KEY: workRead,
       LIVEOS_SIGNING_KEY: process.env.E2E_SIGNING_KEY!, LIVEOS_DECISIONS_KEY: randomUUID(),
     }),
-    // Quiet alarms are kept on the server, so their test has a source and a server of its own.
-    { command: "node tests/e2e/fake-source.mjs 3195", url: "http://localhost:3195/ready", reuseExistingServer: false },
-    app(3109, { LIVEOS_DATA_MODE: "live", ARCHESTRA_STATUS_URL: "http://localhost:3195/status", ARCHESTRA_READ_KEY: "e2e-read-key" }),
     // Two processes on one database file, as during a rolling deploy.
     ...[3106, 3107].map((port) => app(port, {
       LIVEOS_DATA_MODE: "live",
