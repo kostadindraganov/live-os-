@@ -63,13 +63,13 @@ Checks whose answer is in words we do not know are `unclear`, never "allowed". T
 ## Notify
 
 Real shape, seen live 2026-12-25 with `--probe`: events are `{id, ts, type, source, title, body}`.
-The type decides the channel: `info` and decisions go to Доклади, `alarm`, `bot_stuck` and
+The type decides the channel: `info` and decisions go to Доклади, `learning` goes to Учене, `alarm`, `bot_stuck` and
 `approval_request` go to Аларми. An unknown type is an error, never dropped in silence.
 To see the field names again, without any values: `node collector/main.mts --probe`.
 
 Test messages are left out: a title that begins with `TEST` or `ТЕСТ` in capitals, and an `info` event whose text begins so. Notify has no tool to
 delete an event, so any other one is named by its id in `NOTIFY_IGNORE_EVENTS`. That never touches an approval request, which is read on its own.
-Учене stays empty until somebody sends an event with `channel` or `topic` `learning`.
+Учене stays empty until somebody publishes an event with type `learning`. No `channel` field is needed.
 
 An `approval_request` can also carry the details for the approval card, see [`docs/APPROVALS.md`](../docs/APPROVALS.md).
 They are served at `/approvals`. One without details stays a plain message, and Live OS says that it cannot read it.
