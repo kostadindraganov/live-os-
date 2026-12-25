@@ -20,7 +20,6 @@ export interface Row {
   about?: string;
   role?: string;
   modelName?: string;
-  toolNames?: string[];
   catalogOnly?: boolean;
   toolsCount?: number;
   scope?: string;
@@ -57,8 +56,8 @@ export interface Item {
 export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
   work?: WorkSource;
   acts?: Act[];
-  /** Plain numbers about this part of Archestra. */
-  facts?: { label: string; value: string }[];
+  /** Plain numbers about this part of Archestra. With `agent` they are of that agent only, "" is for the agents that did nothing. */
+  facts?: { label: string; value: string; agent?: string }[];
   /** The key sees only its own rows here, so an empty list proves nothing. */
   own?: boolean;
 }
@@ -91,18 +90,14 @@ const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its manag
 /** Keep only public profile labels. Never forward prompt, tool settings, unstructured records or account fields. */
 export function agentProfile(a: Record<string, unknown>): Partial<Row> {
   const model = isObject(a.model) ? a.model : undefined;
-  const names = Array.isArray(a.tools) ? a.tools.flatMap((t) => {
-    const label = typeof t === "string" ? t : isObject(t) ? (isObject(t.tool) ? t.tool.name : t.name) : null;
-    return typeof label === "string" && /^[a-z0-9._:/-]{1,96}$/i.test(label) ? [label] : [];
-  }) : [];
   const status = text(a.status, 20)?.toLowerCase();
   const stopped = a.enabled === false || status === "disabled" || status === "stopped";
   const blocked = status === "blocked" || status === "error";
   return {
-    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240),
-    modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model, 96),
-    toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length === names.length ? names.length : undefined),
-    toolNames: names.length ? [...new Set(names)].slice(0, 24) : undefined,
+    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240) ?? (a.description === null || a.description === "" ? "Без описание в Archestra." : undefined),
+    modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model ?? a.llmModel, 96),
+    // Only how many. The names were a long list that nobody reads.
+    toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) ? a.tools.length : undefined),
     state: stopped ? "stopped" : blocked ? "blocked" : "ok",
     catalogOnly: !stopped && !blocked && !["ok", "running", "active", "ready"].includes(status ?? ""),
   };
@@ -257,7 +252,8 @@ export async function archestraActions(t: Target): Promise<Reading> {
     const [id, at, server] = [idPart(c.id), time(c.createdAt), text(c.mcpServerName, 60)];
     // Listing tools is housekeeping between programs, not something somebody did.
     if (!id || !at || !server || c.method !== "tools/call") return [];
-    const tool = isObject(c.toolCall) ? text(c.toolCall.name, 120) : undefined;
+    // "server__tool": the server is named on its own, so only the tool is left.
+    const tool = isObject(c.toolCall) ? text(text(c.toolCall.name, 200)?.split("__").at(-1), 120) : undefined;
     const failed = isObject(c.toolResult) && c.toolResult.isError === true;
     return [{
       id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId),
@@ -322,11 +318,27 @@ export async function archestraLimits(t: Target): Promise<Reading> {
   return { rows: [], facts: [{ label: "Лимити", value: String(limits.length) }, { label: "Достигнати лимити", value: String(reached) }] };
 }
 
+const AGENT_NUMBERS = [["Сесии за 24 часа", "sessions"], ["Грешки на модела за 24 часа", "failedRequests"], ["Ползвани инструменти за 24 часа", "toolCalls"], ["Разход за 24 часа", "billedCost"]] as const;
+const numbers = (agent: string, row: Json) => AGENT_NUMBERS.map(([label, field]) => {
+  const n = amount(row[field]);
+  return { agent, label, value: n === undefined ? "Не се чете" : field === "billedCost" ? `$${n.toFixed(2)}` : String(n) };
+});
+
 export async function archestraUsage(t: Target): Promise<Reading> {
-  const answer = await getJson(`${t.url}/api/statistics/overview?timeframe=24h`, archestraHeaders(t));
+  const [answer, byAgent] = await Promise.all([
+    getJson(`${t.url}/api/statistics/overview?timeframe=24h`, archestraHeaders(t)),
+    getJson(`${t.url}/api/statistics/agent-usage?timeframe=24h&groupBy=agent`, archestraHeaders(t)).catch(() => null),
+  ]);
   const [requests, tokens, cost] = isObject(answer) ? [amount(answer.totalRequests), amount(answer.totalTokens), amount(answer.totalCost)] : [];
   if (requests === undefined || tokens === undefined || cost === undefined) throw new ReadError("unreadable", "usage has another shape");
-  return { rows: [], facts: [
+  // Without member:read Archestra answers with the caller's own usage and does not say so. Then its total is
+  // smaller than that of the whole factory, and no agent gets a number.
+  const seen = isObject(byAgent) && isObject(byAgent.totals) && Array.isArray(byAgent.data) ? amount(byAgent.totals.requests) : undefined;
+  const whole = seen !== undefined && seen >= requests * 0.9;
+  const perAgent = !whole ? [] : [...numbers("", Object.fromEntries(AGENT_NUMBERS.map(([, field]) => [field, 0]))),
+    ...list((byAgent as Json).data, "usage by agent").flatMap((r) => { const id = idPart(r.agentId); return id ? numbers(id, r) : []; })];
+  return { rows: [], facts: [...perAgent,
+    ...(whole ? [] : [{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }]),
     { label: "Заявки за 24 часа", value: String(requests) }, { label: "Токени за 24 часа", value: String(tokens) },
     { label: "Разход за 24 часа", value: `$${cost.toFixed(2)}` },
   ] };

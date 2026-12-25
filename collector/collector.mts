@@ -108,7 +108,7 @@ export class Collector {
       if (!s.sight) return [];
       const m = this.of(s);
       const state = m.trouble ?? (m.readAt ? (m.own ? "own" as const : "ok" as const) : "pending" as const);
-      return [{ id: s.sight, state, readAt: m.readAt ?? undefined, facts: m.facts }];
+      return [{ id: s.sight, state, readAt: m.readAt ?? undefined, facts: m.facts?.filter((f) => f.agent === undefined) }];
     });
   }
 
@@ -117,6 +117,16 @@ export class Collector {
     const bell = this.sources.find((s) => s.target === "notify");
     const m = bell && this.of(bell);
     return m?.readAt ? JSON.stringify({ version: 1, generatedAt: m.readAt, requests: m.requests ?? [] }) : null;
+  }
+
+  /** The numbers of each agent, only while they are fresh. An agent that is not in the answer did nothing. */
+  private withUsage(node: Seen): Seen {
+    const source = this.sources.find((s) => s.sight === "usage");
+    const memory = source && this.of(source);
+    if (node.kind !== "agent" || !node.key || !memory || memory.trouble) return node;
+    const of = (agent: string) => (memory.facts ?? []).filter((f) => f.agent === agent).map(({ label, value }) => ({ label, value }));
+    const [own, none] = [of(node.key), of("")];
+    return none.length ? { ...node, stats: own.length ? own : none } : node;
   }
 
   private of = (s: Source): Memory => this.memory.get(s.name) ?? EMPTY;
@@ -266,7 +276,7 @@ export class Collector {
       // The newer report wins; on a tie the reader's own row wins over the generic one.
       if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
     }
-    const nodes = [...byId.values()].slice(0, 3000);
+    const nodes = [...byId.values()].slice(0, 3000).map((n) => this.withUsage(n));
     const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
       .filter((id) => !byId.has(id)).slice(0, 3000);
     // The rest is what we last knew, kept for the map to age. It is no news.

@@ -308,7 +308,7 @@ describe("collector: skills, the log, limits and usage", () => {
       { type: "yell", yell: { id: uuid(4100), agentId: null, agent: { name: "Researcher" }, message: "Нямам достъп.", createdAt: ago(5), resolvedAt: null, caller: { email: CANARY } } },
     ], pagination: { hasNext: false } } });
     const call = (n: number, extra: object = {}) => ({ id: uuid(5000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: ago(n), userName: "Kostadin",
-      toolCall: { id: "t", name: "get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
+      toolCall: { id: "t", name: "github__get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
     routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data: [
       call(1), call(2, { toolResult: { isError: true, content: CANARY } }), call(3, { agentId: uuid(201), toolCall: { __redacted: "log_content_policy" } }), call(4, { method: "tools/list" }),
     ], pagination: { hasNext: false } } });
@@ -328,6 +328,25 @@ describe("collector: skills, the log, limits and usage", () => {
     later(1);
     await c.cycle();
     expect(status(c).nodes.filter((n) => n.kind === "skill")).toMatchObject([{ issues: 1, about: expect.stringContaining("не мина") }]);
+  });
+
+  it("gives each agent its own numbers, and none at all when Archestra answers for the asking account only", async () => {
+    const { c } = start();
+    open();
+    const usage = (requests: number) => () => ({ body: { totals: { requests }, data: [
+      { agentId: uuid(1), agentName: CANARY, requests, failedRequests: 2, toolCalls: 7, sessions: 3, totalTokens: 9, billedCost: 0.5, subscriptionCost: 0 },
+      { agentId: null, agentName: CANARY, requests: 1, failedRequests: 0, toolCalls: 0, sessions: 1, totalTokens: 1, billedCost: 0, subscriptionCost: 0 },
+    ] } });
+    routes["/arch/api/statistics/agent-usage"] = usage(12);
+    await c.cycle();
+    const values = (n: number) => (find(c, `archestra/agent/${uuid(n)}`) as { stats?: { value: string }[] }).stats?.map((s) => s.value);
+    expect(values(1)).toEqual(["3", "2", "7", "$0.50"]);
+    expect(values(2)).toEqual(["0", "0", "0", "$0.00"]);
+    expect(c.documents!.status).not.toContain(CANARY);
+    routes["/arch/api/statistics/agent-usage"] = usage(4); // the factory made 12
+    later(1); await c.cycle();
+    expect(values(1)).toBeUndefined();
+    expect(JSON.stringify(sight(c, "usage")?.facts)).toContain("member:read");
   });
 
   it("a refused permission is said on the map, without an alarm, a failed run or a number", async () => {
@@ -359,7 +378,7 @@ describe("collector: skills, the log, limits and usage", () => {
       ["Researcher", "Каза, че правилата му пречат да си свърши работата", "suspicious", undefined],
     ]);
     expect(sight(c, "limits")?.facts).toEqual([{ label: "Лимити", value: "2" }, { label: "Достигнати лимити", value: "1" }]);
-    expect(sight(c, "usage")?.facts).toEqual([{ label: "Заявки за 24 часа", value: "12" }, { label: "Токени за 24 часа", value: "3400" }, { label: "Разход за 24 часа", value: "$1.24" }]);
+    expect(sight(c, "usage")?.facts).toEqual([{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }, { label: "Заявки за 24 часа", value: "12" }, { label: "Токени за 24 часа", value: "3400" }, { label: "Разход за 24 часа", value: "$1.24" }]);
     expect(c.documents!.status).not.toContain(CANARY);
     const site = new SnapshotKeeper();
     site.ingest(status(c), Date.now());

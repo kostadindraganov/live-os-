@@ -37,7 +37,6 @@ const SourceNodeShape = z.object({
   independentFault: z.literal(true).optional(),
   role: Text(60).optional(),
   modelName: Text(96).optional(),
-  toolNames: z.array(Text(96)).max(24).optional(),
   catalogOnly: z.boolean().optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),

@@ -26,7 +26,7 @@ test.beforeAll(async ({ browser, request }) => {
       ...Array.from({ length: 10 }, (_, i) => ({ ...node, id: `tool-${i}`, parentId: "archestra", kind: "mcp", label: `Инструмент ${i}`, blockedBy: "archestra" })),
       ...Array.from({ length: 51 }, (_, i) => ({ id: `agent-${i}`, parentId: "archestra", kind: "agent", observedAt: t,
         label: `Агент ${i}`, state: "ok", role: i === 50 ? "Архитект" : roles[i % roles.length],
-        ...(i === 50 ? { about: "Преглежда решенията", modelName: "Workers combo", toolsCount: 2, toolNames: ["reports__get", "tasks__read"], lastUsedAt: new Date(Date.now() - 420000).toISOString() } : {}),
+        ...(i === 50 ? { about: "Преглежда решенията", modelName: "Workers combo", toolsCount: 2, toolNames: ["reports__get", "tasks__read"], stats: [{ label: "Сесии за 24 часа", value: "3" }, { label: "Грешки на модела за 24 часа", value: "1" }], lastUsedAt: new Date(Date.now() - 420000).toISOString() } : {}),
       })),
       { ...node, id: "agent-lab", parentId: "archestra", kind: "agent", label: "Проверител", state: "blocked" }] },
     "/approvals": { version: 1, generatedAt: t, requests: [
@@ -192,10 +192,13 @@ for (const width of [375, 768, 1440]) test(`Archestra visible roster: ${width}px
   await expect(entries).toHaveCount(1);await entries.first().press("Enter");
   const details = page.getByTestId("node-panel");
   await expect(page.locator("#node-title")).toHaveText("Агент 50");
-  for (const label of ["Преглежда решенията", "Workers combo", "tasks__read", "Изправно", "Последна активност"]) await expect(details).toContainText(label);
+  for (const label of ["Преглежда решенията", "Workers combo", "Инструменти", "Изправно", "Последна активност", "Сесии за 24 часа", "Оценка от одита"]) await expect(details).toContainText(label);
+  for (const gone of ["tasks__read", "[скрито]", "Достъпни инструменти"]) await expect(details).not.toContainText(gone);
+  await expect(details.getByTestId("agent-log")).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/agent-${width}.png`, fullPage: true });
   await details.getByRole("button", { name: "Към Archestra" }).click();
   await expect(roster).toBeVisible(); await roster.locator('[data-agent="agent-0"]').click();
-  await expect(details).toContainText("Описанието не се чете");
+  await expect(details).toContainText("Няма запис");
   await expect(details).toContainText("Не се чете");
 });
 

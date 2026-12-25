@@ -63,7 +63,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
               <span className="min-w-0 flex-1">
                 <span className="block font-bold wrap-anywhere">{agent.label}</span>
                 <span className={`block text-base leading-tight ${state === "blocked" ? "font-semibold text-blocked-deep" : active ? "font-semibold text-ink" : "text-soft"}`}>
-                  {active ? ACTIVE_LABEL : state === "ok" && agent.catalogOnly ? "Статусът не се чете" : STATE_LABEL[state]}
+                  {active ? ACTIVE_LABEL : state === "ok" && agent.catalogOnly ? "Наличен" : STATE_LABEL[state]}
                 </span>
               </span>
               <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />

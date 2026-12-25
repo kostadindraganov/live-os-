@@ -19,11 +19,11 @@ import { NodeRow } from "./node-row";
 import { Repair } from "./repair";
 import { useChunk } from "./use-chunk";
 
-const loadLog = () => import("./archestra-log").then((m) => m.ArchestraLog);
+const loadLog = () => import("./archestra-log");
 
-function Log({ onSelect }: { onSelect: (id: string) => void }) {
-  const { part: ArchestraLog, failed, retry } = useChunk(loadLog, true);
-  if (ArchestraLog) return <ArchestraLog onSelect={onSelect} />;
+function Log({ agent, onSelect }: { agent?: string; onSelect: (id: string) => void }) {
+  const { part, failed, retry } = useChunk(loadLog, true);
+  if (part) return agent ? <part.AgentLog id={agent} /> : <part.ArchestraLog onSelect={onSelect} />;
   return failed ? (
     <p role="status" className="py-4 text-lg">Дневникът не се зареди. <button type="button" onClick={retry} className="min-h-12 font-semibold underline underline-offset-4">Опитай пак</button></p>
   ) : null;
@@ -80,7 +80,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Роля", agent ? node.role : undefined, Users],
     ["Модел / combo", agent ? node.modelName ?? "Не се чете" : undefined, Layers],
     ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
-    [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Не се чете" : undefined, History],
+    [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
     ["Код от последното пускане", node.exitCode?.toString(), Hash],
     ["Инструменти", node.toolsCount?.toString() ?? (agent ? "Не се чете" : undefined), Wrench],
@@ -114,7 +114,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       </div>
 
       <div className="px-6 pt-4 pb-6">
-      <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "unknown" : state} active={isActive(node, now)}>{isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Статусът не се чете" : STATE_LABEL[state]}</StatePill>
+      <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
@@ -140,7 +140,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}</ul>
       </section>}
 
-      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] wrap-anywhere gap-x-4 gap-y-3 text-lg">
+      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(55%)] gap-x-4 [&_dd]:wrap-anywhere gap-y-3 text-lg">
         {facts.map(([name, value, Icon]) => value && (
           <div key={name} className="contents">
             <dt className="flex items-center gap-3 text-soft">{Icon && <Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />}{name}</dt>
@@ -149,11 +149,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}
       </dl>
 
-      {agent && node.toolNames?.length ? <section className="mt-4">
-        <h3 className="font-bold">Достъпни инструменти</h3>
-        <ul className="mt-2 space-y-1 text-soft">{node.toolNames.map((name) => <li key={name} className="wrap-anywhere">{name}</li>)}</ul>
-        {(node.toolsCount ?? 0) > node.toolNames.length && <p className="mt-2 text-soft">Показани са {node.toolNames.length} имена.</p>}
-      </section> : agent && node.toolsCount !== 0 && <p className="mt-4 text-soft">Имената на инструментите не се четат.</p>}
+      {agent && <Log key={node.id} agent={node.id} onSelect={onSelect} />}
       {troubled.length > 0 && (
         <div className="mt-8">
           <h3 className="text-xl font-bold">С проблем вътре</h3>

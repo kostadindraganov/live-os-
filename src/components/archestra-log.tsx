@@ -69,7 +69,7 @@ function Fold({ title, badge, children, part }: { title: string; badge: ReactNod
   );
 }
 
-function Event({ event, onSelect }: { event: ActionEvent; onSelect: (id: string) => void }) {
+function Event({ event, onSelect }: { event: ActionEvent; onSelect?: (id: string) => void }) {
   const now = useLive((s) => s.now);
   const name = useLive((s) => s.status.nodes.find((n) => n.id === event.nodeId)?.label);
   const { Icon, color, label } = RESULT[event.result];
@@ -77,7 +77,7 @@ function Event({ event, onSelect }: { event: ActionEvent; onSelect: (id: string)
     <li data-event={event.result} className="flex gap-4 py-4 text-lg">
       <Tile Icon={Icon} color={color} className="size-10" />
       <div className="min-w-0 flex-1">
-        {name && event.nodeId
+        {!onSelect ? null : name && event.nodeId
           ? <button type="button" onClick={() => onSelect(event.nodeId!)} className="-my-2 min-h-12 text-left font-semibold break-words underline underline-offset-4">{name}</button>
           : <p className="font-semibold break-words">{event.who ?? "Не се знае кой"}</p>}
         <p className="break-words">{event.what}</p>
@@ -89,6 +89,29 @@ function Event({ event, onSelect }: { event: ActionEvent; onSelect: (id: string)
 }
 
 const PAGE = 20;
+
+/** What this one agent did last. The log is shared, so an agent that was quiet for long is not in it. */
+export function AgentLog({ id }: { id: string }) {
+  const now = useLive((s) => s.now);
+  const [view, setView] = useState<ActivityView | null>(null);
+  const [failed, setFailed] = useState(false);
+  usePolling<ActivityView>("/api/activity", (next) => {
+    if (next) setView(next);
+    setFailed(next === null);
+  }, true);
+  if (!view) return failed ? <p role="status" className="mt-6 text-soft">Последните действия не се заредиха.</p> : null;
+  const own = view.events.filter((e) => e.nodeId === id);
+  const why = failed ? "Няма връзка с Live OS." : sourceProblem(view.source, now) ?? gap(view.sights, "actions", now);
+  const wrong = own.filter((e) => e.result === "failed" || e.result === "blocked").length;
+  return (
+    <section className="mt-6" data-testid="agent-log">
+      <h3 className="text-xl font-bold">Последни действия</h3>
+      {own.length > 0 && <p className="mt-1 text-soft">{wrong ? <>С грешка или спрени: <span className="num">{wrong}</span> от <span className="num">{own.length}</span></> : why ? null : "Без грешки в последните записи."}</p>}
+      {own.length > 0 && <ul className="divide-y divide-edge">{own.slice(0, 5).map((e) => <Event key={e.id} event={e} />)}</ul>}
+      {why ? <p className="mt-2 text-soft"><Num>{why}</Num></p> : own.length === 0 && <p className="mt-2 text-soft">Няма негови записи сред последните в Archestra.</p>}
+    </section>
+  );
+}
 
 /** Who did what in Archestra. What was stopped comes first, the rest is one press away. */
 export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {

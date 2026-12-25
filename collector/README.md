@@ -11,7 +11,7 @@ Deployed on ops-scripts 2026-12-25.
 | Archestra | `/api/agents`, `/api/internal_mcp_catalog`, `/api/mcp_server` | Service account with `agent:read`, `mcpGateway:read`, `mcpServerInstallation:read` |
 | Archestra: skills | `/api/skills`, without their text | the same account, `skill:read` |
 | Archestra: who did what | `/api/mcp-tool-calls`, `/api/openappa/guardrail-events`, `/api/user/permissions` | `log:read` + `log:admin`, `guardrailsLog:read` + `guardrailsLog:admin` |
-| Archestra: limits and cost | `/api/limits`, `/api/statistics/overview` | `llmLimit:read`, `usage:read` |
+| Archestra: limits and cost | `/api/limits`, `/api/statistics/overview`, `/api/statistics/agent-usage` | `llmLimit:read`, `usage:read`, and `member:read` for the numbers of each agent |
 | 9Router | `/v1/models` | API key. 9Router has no read-only kind, so make a separate one: whoever holds it can also call models. |
 | Coolify | `/api/v1/resources` | API token with `read` only |
 | TrueForge | `/api/v1/agents` | None, unless login is switched on there |
