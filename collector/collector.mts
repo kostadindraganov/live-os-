@@ -1,4 +1,5 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { History, type HistoryMemory } from "./history.mts";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import { readAudit, readAuditGateway } from "./audit.mts";
 import { Certificates, readFacts } from "./facts.mts";
@@ -7,7 +8,7 @@ import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import {
   type Act, type Item, type Link, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails, archestraLimits, archestraMcp,
-  archestraSkills, archestraUsage, coolify, ninerouter, notify, pillars, proxmox, trueforge,
+  archestraSkills, archestraUsage, coolify, coolifyDeploys, ninerouter, notify, pillars, proxmox, trueforge,
 } from "./readers.mts";
 import { type Show, timers } from "./timers.mts";
 
@@ -56,6 +57,7 @@ const WHY: Record<Trouble, string> = {
 
 function sources(config: Config, show?: Show): Source[] {
   const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell, proxmox: prox, board } = config.targets;
+  const deploys = coolifyDeploys();
   const make = (name: string, target: TargetName, system: string, read: () => Promise<Reading>): Source => ({ name, target, system, label: LABEL[target], read });
   return [
     archestra && make("archestra-agents", "archestra", "archestra", () => archestraAgents(archestra)),
@@ -64,7 +66,7 @@ function sources(config: Config, show?: Show): Source[] {
       ["skills", archestraSkills], ["actions", archestraActions], ["guardrails", archestraGuardrails], ["limits", archestraLimits], ["usage", archestraUsage],
     ] as const).map(([sight, read]) => ({ ...make(`archestra-${sight}`, "archestra", "archestra", () => read(archestra)), sight })) : []),
     router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router)),
-    cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
+    cool && make("coolify", "coolify", "coolify", () => coolify(cool, deploys)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
     archestra && make("pillars", "archestra", "archestra", () => pillars(archestra, config.gatewaySlug)),
@@ -79,6 +81,7 @@ export class Collector {
   readonly sources: Source[];
   private readonly memory = new Map<string, Memory>();
   private readonly changes = new Changes();
+  private readonly history = new History();
   private lastMade = 0;
   private readonly certificates: Certificates;
   documents: { status: string; feed: string } | null = null;
@@ -269,6 +272,7 @@ export class Collector {
     const nodes = [...byId.values()].slice(0, 3000);
     const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
       .filter((id) => !byId.has(id)).slice(0, 3000);
+    this.history.note(nodes.filter((n) => n.observedAt === startedAt), startedAt);
     // The rest is what we last knew, kept for the map to age. It is no news.
     this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);
     // One happening, one message: the same change is not shown in both Скриптове and Диагностика.
@@ -288,7 +292,7 @@ export class Collector {
     };
     const work = available("board") ?? available("notify");
     this.documents = {
-      status: JSON.stringify({ ...envelope, audit, supplies, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined })), links: this.links(), sights: this.sights, events: this.acts(nodes) }),
+      status: JSON.stringify({ ...envelope, audit, supplies, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined, marks: undefined })), history: this.history.document, links: this.links(), sights: this.sights, events: this.acts(nodes) }),
       feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
@@ -298,7 +302,7 @@ export class Collector {
     if (!this.config.stateFile) return;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, history: this.history.saved }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
     } catch {
       this.log("[collector] cannot save its state");
@@ -308,9 +312,10 @@ export class Collector {
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory };
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; history?: HistoryMemory };
       for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
       this.changes.restore(saved.changes);
+      this.history.restore(saved.history);
       // A clock that was far ahead must not push our times into the future for good.
       if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;
     } catch (error) {

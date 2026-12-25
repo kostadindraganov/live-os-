@@ -13,6 +13,7 @@ import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
 import { KIND, Tile } from "./tile";
+import { BeforeProblem } from "./before-problem";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
 import { Repair } from "./repair";
@@ -116,6 +117,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
+      {(state === "blocked" || state === "affected") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>

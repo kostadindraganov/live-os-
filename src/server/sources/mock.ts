@@ -23,7 +23,7 @@ export function mockSnapshot(now = Date.now()) {
     node("archestra", null, "system", "Archestra", { active: true }),
     ...under("archestra", "agent", [
       ["DevOps Agent", { active: true, about: "Прави промените по системата.", scope: "org", toolsCount: 24, lastUsedAt: at(2 * MINUTE) }],
-      ["Researcher", { state: "blocked", blockedReason: "Липсва достъп до инструмента за търсене. Чака решение от теб.", scope: "org", toolsCount: 18, lastUsedAt: at(41 * MINUTE) }],
+      ["Researcher", { state: "blocked", blockedReason: "Липсва достъп до инструмента за търсене. Чака решение от теб.", problemSince: at(41 * MINUTE), scope: "org", toolsCount: 18, lastUsedAt: at(41 * MINUTE) }],
       ["Audit Agent", { about: "Проверява кой харчи излишно.", scope: "org", toolsCount: 16, lastUsedAt: at(6 * 60 * MINUTE) }],
       ["UI-Designer", { about: "Рисува и проверява екрани.", scope: "org", toolsCount: 19, lastUsedAt: at(27 * MINUTE) }],
       ["My Assistant", { scope: "org", toolsCount: 21, lastUsedAt: at(12 * MINUTE) }],
@@ -125,7 +125,11 @@ export function mockSnapshot(now = Date.now()) {
     { id: "quota/two", kind: "quota", label: "Квота, акаунт 2", left: 151_000_000, total: 200_000_000, unit: "токена", tier: "free", ...checked, checkedAt: at(5 * 24 * 60 * MINUTE) },
     { id: "certificate/example.invalid", kind: "certificate", label: "example.invalid", renews: true, expiresAt: ahead(71), ...checked },
   ] };
-  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events, supplies };
+  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events, supplies,
+    history: { since: at(7 * 24 * 60 * MINUTE), watched: ["archestra/agent/researcher", "coolify/service/kaneo"], turns: [
+      { nodeId: "archestra/agent/researcher", what: "config", from: at(53 * MINUTE), at: at(52 * MINUTE) },
+      { nodeId: "proxmox/host/amd", what: "restart", from: at(90 * MINUTE), at: at(90 * MINUTE), exact: true },
+    ] } };
 }
 
 const boxes = (running: number, stopped: number) => [
