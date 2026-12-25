@@ -5,14 +5,18 @@ import Link from "next/link";
 import { useState } from "react";
 import type { ChannelId, ChannelView } from "@/lib/contract";
 import { sourceProblem } from "@/lib/state";
+import { Diagnosis } from "./diagnosis";
 import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
 import { SampleNotice } from "./sample-notice";
+import { ScriptInventory } from "./script-inventory";
 
 const COPY: Record<ChannelId, { title: string; about: string; empty: string }> = {
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
   reports: { title: "Доклади", about: "Какво е свършено и проверено.", empty: "Още няма доклади." },
-  learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци." },
+  scripts: { title: "Скриптове", about: "Таймерите на машината ops-scripts и как мина всяко последно пускане.", empty: "Няма промени, откакто събирачът гледа." },
+  diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма промени, откакто събирачът гледа." },
+  learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
 const LEVEL = {
   blocked: { Icon: OctagonX, tone: "text-blocked", label: "Спряно" },
@@ -30,6 +34,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const { byId } = useTree();
   const { channel, items, source } = view;
   const copy = COPY[channel];
+  /** Two channels show the state of things first, and the messages under it. */
+  const board = channel === "scripts" || channel === "diagnostics";
+  const Heading = board ? "h3" : "h2";
 
   usePolling<ChannelView>(`/api/channels/${channel}`, (next) => {
     if (next) setView(next);
@@ -46,6 +53,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       {view.mode === "mock" && <SampleNotice className="mb-5 rounded-lg" />}
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
+      {channel === "scripts" && <ScriptInventory />}
+      {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
+      {board && <h2 className="mt-10 text-2xl font-bold">Какво се промени</h2>}
       {trouble && <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">{trouble}</p>}
       {source.rejected > 0 && (
         <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">
@@ -65,7 +75,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
               <li key={item.id} className="flex gap-4 py-6">
                 <Icon aria-hidden="true" className={`mt-1 size-6 shrink-0 ${tone}`} strokeWidth={2.2} />
                 <article className="min-w-0 flex-1">
-                  <h2 className="text-xl leading-snug font-bold break-words"><span className="sr-only">{label}: </span>{item.title}</h2>
+                  <Heading className="text-xl leading-snug font-bold break-words"><span className="sr-only">{label}: </span>{item.title}</Heading>
                   {item.body && <p className="mt-2 text-lg break-words whitespace-pre-line">{item.body}</p>}
                   <p className="mt-3 flex flex-wrap items-center gap-x-4 text-soft">
                     <span>{item.source}</span>

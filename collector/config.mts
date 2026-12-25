@@ -13,6 +13,8 @@ export interface Config {
   /** Ids stopped on purpose. While stopped they are left out, so a planned stop is not an alarm. */
   quiet: Set<string>;
   notifyTools: { status: string; events: string };
+  /** Read the systemd timers of this machine. */
+  scripts: boolean;
   targets: Partial<Record<TargetName, Target>>;
 }
 
@@ -50,6 +52,9 @@ export function readConfig(env: Env): Config {
   const readKey = readKeyFrom(env, "COLLECTOR_READ_KEY");
   if (readKey.length < 32) throw new Error("COLLECTOR_READ_KEY needs at least 32 characters");
 
+  const scripts = env.COLLECTOR_SCRIPTS?.trim() || "off";
+  if (scripts !== "off" && scripts !== "systemd") throw new Error("COLLECTOR_SCRIPTS must be systemd or off");
+
   const targets: Config["targets"] = {};
   for (const [name, prefix, keyNeeded] of NAMES) {
     const raw = env[`${prefix}_URL`]?.trim();
@@ -66,7 +71,7 @@ export function readConfig(env: Env): Config {
     targets[name] = { url: url.href.replace(/\/$/, ""), key };
   }
   return {
-    host, port, readKey, targets,
+    host, port, readKey, targets, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },

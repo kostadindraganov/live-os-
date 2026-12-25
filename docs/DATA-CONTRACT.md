@@ -41,6 +41,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
 | `issues` | no | Number of small errors that did not stop it. Grey count. |
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
+| `exitCode`, `nextRunAt` | no | Scripts only: exit code of the last finished run (0 to 255) and when the next one is due. `lastUsedAt` is the last start. |
 | `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
@@ -58,6 +59,8 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 - **One bad row** is refused, and the site says how many. The rest is used. If the row has a usable `id`, that item
   keeps its last good state and ages. A bad row never counts as a removal. Send no `null`: leave the field out.
 - **Nothing readable**, or a bad envelope, keeps the previous state and shows "Данните от източника не се четат".
+- **Scripts** (`kind: "script"`) are also listed in Скриптове. Exit code 10 means the script worked and found a problem:
+  send `state: "ok"` with `issues: 1`. Any other failure is `blocked`.
 - **Vault:** send health only. Everything else about it, and everything under it, is dropped. This row is complete:
 
   ```json
@@ -80,7 +83,7 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 
 | Field | Needed | Meaning |
 |---|---|---|
-| `channel` | yes | `alerts` (Аларми), `reports` (Доклади), `learning` (Учене) |
+| `channel` | yes | `alerts` (Аларми), `reports` (Доклади), `learning` (Учене), `scripts` (Скриптове), `diagnostics` (Диагностика) |
 | `level` | no | `info`, `attention`, or `blocked`. Only `blocked` is red. |
 | `title`, `source`, `occurredAt`, `id` | yes | Title up to 200 characters. |
 | `body` | no | Plain text, up to 4000 characters. Line breaks are kept. No HTML or Markdown. |

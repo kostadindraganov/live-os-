@@ -1,12 +1,15 @@
 "use client";
 
 import { ArrowLeft, ChevronRight, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf, summarize, topAncestor } from "@/lib/state";
+import { untilText } from "@/lib/scripts";
+import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf, summarize } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark } from "./state-mark";
+import { TroubleGroups, useOpenGroups } from "./trouble";
 
 type Select = (id: string | null) => void;
 
@@ -33,15 +36,10 @@ function NodeRow({ node, note, opener, onSelect }: { node: NodeView; note?: stri
   );
 }
 
-function Attention({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string) => void }) {
+function Attention({ doubt, groups, onOpen }: { doubt: string | null; groups: ReturnType<typeof useOpenGroups>; onOpen: (id: string) => void }) {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
-  const tree = useTree();
   const { blocked, unknown, withIssues, notConnected } = summarize(nodes, now);
-  const parent = (node: NodeView) => {
-    const top = topAncestor(tree, node.id);
-    return top && top.id !== node.id ? `${top.label}. ` : "";
-  };
   const empty = blocked.length + unknown.length + withIssues.length === 0;
 
   return (
@@ -56,18 +54,16 @@ function Attention({ doubt, onOpen }: { doubt: string | null; onOpen: (id: strin
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-edge">
-          {blocked.map((n) => (
-            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}${n.blockedReason ?? "Спряно, без посочена причина."}`} />
-          ))}
-          {unknown.map((n) => (
-            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}Последни данни ${n.observedAt ? ageText(n.observedAt, now) : ""}.`} />
-          ))}
-          {withIssues.map((n) => (
-            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}Работи, но има дребни грешки: ${n.issues}.`} />
-          ))}
-        </ul>
+        <TroubleGroups
+          limit={6}
+          groups={groups}
+          row={(n, note) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={note} />}
+          more={(hidden) => <p className="py-3 text-soft">Още {hidden} са в Диагностика.</p>}
+        />
       )}
+      <Link href="/channels/diagnostics" className="mt-3 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4">
+        Виж Диагностика
+      </Link>
     </section>
   );
 }
@@ -101,7 +97,9 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
 
   const facts: [string, string | undefined][] = [
     ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined],
-    ["Последно ползвано", node.lastUsedAt && ageText(node.lastUsedAt, now)],
+    [node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt && ageText(node.lastUsedAt, now)],
+    ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined],
+    ["Код от последното пускане", node.exitCode?.toString()],
     ["Инструменти", node.toolsCount?.toString()],
     ["Обхват", scopeText(node.scope)],
     ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined],
@@ -187,12 +185,13 @@ export function NodePanel({ doubt, selectedId, onSelect, onOpen }: {
   onOpen: (id: string) => void;
 }) {
   const tree = useTree();
+  const groups = useOpenGroups();
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
   if (node) return <Details node={node} onSelect={onSelect} />;
   return (
     <>
       {selectedId && <p role="status" className="mb-5 rounded-lg bg-white px-4 py-3 text-lg">Тази част вече не е на картата.</p>}
-      <Attention doubt={doubt} onOpen={onOpen} />
+      <Attention doubt={doubt} groups={groups} onOpen={onOpen} />
     </>
   );
 }

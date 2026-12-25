@@ -2,7 +2,8 @@
 
 Частно табло за фабриката на Костадин. Показва всички системи на една карта, казва кое е спряно и колко стари са данните.
 
-Версия v1: само за четене. Няма одобрения, 3D и чат. Те идват в следващите фази.
+Версия v1.1: само за четене. Канали: Аларми, Доклади, Учене, Скриптове и Диагностика.
+Няма одобрения, 3D и чат. Те идват в следващите фази.
 
 ## Run it
 
@@ -39,6 +40,7 @@ The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deploy
 - **Old data is never shown as healthy.** After 3 minutes without a report a system becomes "Неизвестно", with its age.
 - **A failed source never empties the map.** The last state stays and ages. A part disappears only after 3 good snapshots without it, and an unreadable row is not an absence. The 14 known systems never disappear.
 - **Red means stopped.** Small errors are a grey count. Form errors are not red either.
+- **A script that found a problem is not a broken script.** Exit code 10 is a grey note. Any other failure is red.
 - **Movement means traffic.** A path pulses once per new snapshot that reports activity. Asking again for the same one does not count. Nothing moves on its own.
 - **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.
 - **No secrets in this repository.** Settings live in the server environment only.

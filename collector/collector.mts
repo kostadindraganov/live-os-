@@ -1,7 +1,9 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import { type Item, type Link, type Reading, type Row, archestraAgents, archestraMcp, coolify, ninerouter, notify, trueforge } from "./readers.mts";
+import { type Show, timers } from "./timers.mts";
 
 export const POLL_MS = 60_000;
 /** One missed answer is not an alarm. Three in a row, about 3 minutes, are. */
@@ -18,7 +20,8 @@ interface Memory {
   trouble: Trouble | null;
   failingSince: string | null;
 }
-interface Source { name: string; target: TargetName; system: string; label: string; read: () => Promise<Reading> }
+/** "local" is this machine itself. It always answers, so it proves nothing about the network. */
+interface Source { name: string; target: TargetName | "local"; system: string; label: string; read: () => Promise<Reading> }
 
 const EMPTY: Memory = { rows: [], links: [], items: [], readAt: null, fails: 0, trouble: null, failingSince: null };
 const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify" };
@@ -28,7 +31,7 @@ const WHY: Record<Trouble, string> = {
   unreadable: "Отговаря, но във вид, който събирачът не разбира. Системата може да работи, но не я виждаме.",
 };
 
-function sources(config: Config): Source[] {
+function sources(config: Config, show?: Show): Source[] {
   const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell } = config.targets;
   const make = (name: string, target: TargetName, system: string, read: () => Promise<Reading>): Source => ({ name, target, system, label: LABEL[target], read });
   return [
@@ -38,12 +41,14 @@ function sources(config: Config): Source[] {
     cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
-  ].filter((s) => s !== undefined);
+    config.scripts && { name: "scripts", target: "local" as const, system: "ops-scripts", label: "скриптовете", read: timers(show) },
+  ].filter((s) => s !== undefined && s !== false);
 }
 
 export class Collector {
   readonly sources: Source[];
   private readonly memory = new Map<string, Memory>();
+  private readonly changes = new Changes();
   private lastMade = 0;
   documents: { status: string; feed: string } | null = null;
   madeAt = 0;
@@ -51,10 +56,10 @@ export class Collector {
   private readonly config: Config;
   private readonly log: (line: string) => void;
 
-  constructor(config: Config, log: (line: string) => void = console.error) {
+  constructor(config: Config, log: (line: string) => void = console.error, show?: Show) {
     this.config = config;
     this.log = log;
-    this.sources = sources(config);
+    this.sources = sources(config, show);
     this.restore();
   }
 
@@ -102,8 +107,8 @@ export class Collector {
 
   /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */
   private systems(now: string): Seen[] {
-    const someoneAnswers = this.sources.some((s) => this.of(s).fails === 0);
-    const names = new Set(this.sources.filter((s) => s.target !== "notify").map((s) => s.system));
+    const someoneAnswers = this.sources.some((s) => s.target !== "local" && this.of(s).fails === 0);
+    const names = new Set(this.sources.filter((s) => s.target !== "notify" && s.target !== "local").map((s) => s.system));
     const rows = [...names].flatMap((id): Seen[] => {
       const own = this.sources.filter((s) => s.system === id && s.target !== "notify").map((s) => this.of(s));
       if (own.some((m) => m.fails === 0)) return [{ id, state: "ok", observedAt: now, active: own.some((m) => m.rows.some((r) => r.active)) }];
@@ -157,10 +162,12 @@ export class Collector {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
-    const rows = this.sources.flatMap((s) => this.of(s).rows);
+    const nodes = [...this.systems(startedAt), ...this.sources.flatMap((s) => this.of(s).rows)].slice(0, 3000);
+    this.changes.note(nodes, (id) => (Object.hasOwn(LABEL, id) ? LABEL[id as TargetName] : id));
+    const own: (Item | Change)[] = [...this.notices(startedAt), ...this.changes.items];
     this.documents = {
-      status: JSON.stringify({ ...envelope, nodes: [...this.systems(startedAt), ...rows].slice(0, 3000), links: this.links() }),
-      feed: JSON.stringify({ ...envelope, items: [...this.notices(startedAt), ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
+      status: JSON.stringify({ ...envelope, nodes, links: this.links() }),
+      feed: JSON.stringify({ ...envelope, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
 
@@ -169,7 +176,7 @@ export class Collector {
     if (!this.config.stateFile) return;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory] }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
     } catch {
       this.log("[collector] cannot save its state");
@@ -179,8 +186,9 @@ export class Collector {
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][] };
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory };
       for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
+      this.changes.restore(saved.changes);
       // A clock that was far ahead must not push our times into the future for good.
       if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;
     } catch (error) {

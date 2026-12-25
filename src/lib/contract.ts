@@ -32,6 +32,9 @@ const SourceNodeShape = z.object({
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
+  /** Scripts only: how the last run ended, and when the next one is due. */
+  exitCode: z.number().int().min(0).max(255).optional(),
+  nextRunAt: Time.optional(),
 });
 /** Known systems have a fixed name, so their rows may leave the label out. */
 export const SourceNode = z.preprocess((raw) => {
@@ -55,7 +58,7 @@ export const SnapshotEnvelope = z.object({
   links: z.array(z.unknown()).max(6000).default([]),
 });
 
-export const CHANNELS = ["alerts", "reports", "learning"] as const;
+export const CHANNELS = ["alerts", "reports", "scripts", "diagnostics", "learning"] as const;
 export const ChannelId = z.enum(CHANNELS);
 export type ChannelId = z.output<typeof ChannelId>;
 

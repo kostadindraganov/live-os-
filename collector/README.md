@@ -12,10 +12,11 @@ Deployed on ops-scripts 2026-12-25.
 | 9Router | `/v1/models` | API key. 9Router has no read-only kind, so make a separate one: whoever holds it can also call models. |
 | Coolify | `/api/v1/resources` | API token with `read` only |
 | TrueForge | `/api/v1/agents` | None, unless login is switched on there |
+| This machine | `systemctl show` for its timers | None. On with `COLLECTOR_SCRIPTS=systemd` |
 | Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
 
 What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
-None of these addresses reports whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
+Archestra, 9Router and TrueForge do not report whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
 
 ## Notify
 
@@ -23,6 +24,29 @@ Real shape, seen live 2026-12-25 with `--probe`: events are `{id, ts, type, sour
 The type decides the channel: `info` and decisions go to Доклади, `alarm`, `bot_stuck` and
 `approval_request` go to Аларми. An unknown type is an error, never dropped in silence.
 To see the field names again, without any values: `node collector/main.mts --probe`.
+
+## Scripts
+
+`timers.mts` lists the timers in `/etc/systemd/system`, so a new one appears by itself. Timers of the Linux packages are left out.
+It reads the exit code, the last start, the next start and the description. Never the command line, environment or log.
+
+| Last run | On the site |
+|---|---|
+| 0 | "Мина успешно" |
+| 10 | "Откри проблем", grey. The alarm itself comes through Notify. |
+| 1 | Red: the check could not see |
+| Any other code, a timeout, a crash, or a stopped timer | Red, with the reason |
+
+- A timer that is switched off (`disabled`) is left out. One stopped on purpose for a while: add its id to `COLLECTOR_QUIET`.
+- "Next start" is known only for timers with `OnCalendar`.
+- Scripts started by cron, by hand, in Muse or on another machine are not seen.
+
+## What changed
+
+`changes.mts` compares each look with the one before and sends a message when a part breaks or works again: scripts to
+Скриптове, the rest to Диагностика. The latest 100 of each are kept over a restart. The first look makes no messages.
+
+**Update the site before the collector.** An older site does not know these two channels and counts their messages as unreadable.
 
 ## When something fails
 

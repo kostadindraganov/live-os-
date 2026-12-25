@@ -18,7 +18,7 @@ for (const size of SIZES) {
       const offsite: string[] = [];
       page.on("request", (r) => { if (!r.url().startsWith("http://localhost:3101") && !r.url().startsWith("data:")) offsite.push(r.url()); });
       await login(page);
-      for (const path of ["/", "/?node=archestra", "/?node=corpus", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning"]) {
+      for (const path of ["/", "/?node=archestra", "/?node=corpus", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning", "/channels/scripts", "/channels/diagnostics"]) {
         await page.goto(path);
         await expect(page.getByTestId("mock-notice")).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
@@ -90,10 +90,10 @@ test("stale, unconnected and stopped look different", async ({ page }) => {
   await expect(page.locator('[data-node="archestra"]')).toContainText("1 спряно вътре");
 });
 
-test("channels: three feeds, each message leads to its place on the map", async ({ page }) => {
+test("channels: five feeds, each message leads to its place on the map", async ({ page }) => {
   await login(page);
   const nav = page.getByRole("navigation");
-  for (const name of ["Доклади", "Учене", "Аларми"]) {
+  for (const name of ["Доклади", "Учене", "Скриптове", "Диагностика", "Аларми"]) {
     await nav.getByRole("link", { name }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await expect(page.getByRole("article").first()).toBeVisible();

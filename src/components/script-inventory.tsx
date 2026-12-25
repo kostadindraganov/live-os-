@@ -1,0 +1,84 @@
+"use client";
+
+import { ChevronDown, TriangleAlert } from "lucide-react";
+import Link from "next/link";
+import type { NodeView } from "@/lib/contract";
+import { runText, scriptsOf, untilText } from "@/lib/scripts";
+import { ageText, doubtAbout, stateOf } from "@/lib/state";
+import { useLive, useTree } from "./live-store";
+import { Num } from "./num";
+import { StateMark } from "./state-mark";
+
+function Script({ node }: { node: NodeView }) {
+  const now = useLive((s) => s.now);
+  const { byId } = useTree();
+  const state = stateOf(node, now);
+  const facts: [string, string | undefined][] = [
+    ["Последно пускане", node.lastUsedAt && ageText(node.lastUsedAt, now)],
+    ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined],
+    ["Код от последното пускане", node.exitCode?.toString()],
+    ["Проверено", node.observedAt ? ageText(node.observedAt, now) : undefined],
+    ["Къде", node.parentId ? byId.get(node.parentId)?.label : undefined],
+  ];
+  return (
+    <li>
+      <details className="group" data-script={node.id} data-state={state}>
+        <summary className="flex min-h-16 list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
+          {state === "ok" && node.issues > 0 ? <TriangleAlert aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.2} /> : <StateMark state={state} />}
+          <span className="min-w-0 flex-1">
+            <span className="block text-lg font-semibold break-words">{node.label}</span>
+            <span className={`block ${state === "blocked" ? "font-semibold text-blocked" : "text-soft"}`}><Num>{runText(node, now)}</Num></span>
+          </span>
+          {node.lastUsedAt && <span className="text-right text-soft"><Num>{ageText(node.lastUsedAt, now)}</Num></span>}
+          <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="pb-5 pl-8 text-lg">
+          {state === "blocked" && <p className="rounded-lg bg-blocked-wash px-4 py-3">{node.blockedReason ?? "Не е посочена причина."}</p>}
+          {node.about && <p className="mt-2 text-soft">{node.about}</p>}
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
+            {facts.map(([name, value]) => value && (
+              <div key={name} className="contents">
+                <dt className="text-soft">{name}</dt>
+                <dd className="text-right font-semibold"><Num>{value}</Num></dd>
+              </div>
+            ))}
+          </dl>
+          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="mt-2 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4">
+            Покажи на картата
+          </Link>
+        </div>
+      </details>
+    </li>
+  );
+}
+
+/** Every script the sources report, those that need attention first. */
+export function ScriptInventory() {
+  const nodes = useLive((s) => s.status.nodes);
+  const source = useLive((s) => s.status.source);
+  const online = useLive((s) => s.online);
+  const now = useLive((s) => s.now);
+  const { trouble, fine } = scriptsOf(nodes, now);
+  const doubt = doubtAbout(source, now, online);
+  const list = (scripts: NodeView[]) => (
+    <ul className="mt-2 divide-y divide-edge border-y border-edge">{scripts.map((n) => <Script key={n.id} node={n} />)}</ul>
+  );
+  return (
+    <>
+      {doubt && <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">{doubt}. Списъкът може да е стар или непълен.</p>}
+      {trouble.length + fine.length === 0 && !doubt && <p className="mt-8 text-xl">Още никой скрипт не изпраща данни.</p>}
+      {trouble.length > 0 && (
+        <section aria-labelledby="trouble-title" className="mt-8">
+          <h2 id="trouble-title" className="text-2xl font-bold">Искат внимание <span className="num font-medium text-soft">{trouble.length}</span></h2>
+          {list(trouble)}
+        </section>
+      )}
+      {fine.length > 0 && (
+        <section aria-labelledby="fine-title" className="mt-8">
+          <h2 id="fine-title" className="text-2xl font-bold">Наред <span className="num font-medium text-soft">{fine.length}</span></h2>
+          {list(fine)}
+        </section>
+      )}
+    </>
+  );
+}
