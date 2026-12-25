@@ -68,10 +68,10 @@ test("a stopped MCP comes first, is red and is counted once; a new one appears b
   ], 30);
   const stopped = page.locator('.map-unit[data-node="archestra/mcp/vercel"]');
   await expect(stopped).toHaveAttribute("data-state", "blocked");
-  await expect(stopped).toContainText("Спряно");
+  await expect(stopped).toContainText("Има проблем");
   await expect(units(page).first()).toHaveAttribute("data-node", "archestra/mcp/vercel");
   await expect(page.getByRole("heading", { name: /MCP сървъри към Archestra/ })).toContainText("21, 1 спрян");
-  await expect(page.locator('[data-node="archestra"]')).toContainText("1 спряно вътре"); // Researcher only
+  await expect(page.locator('[data-node="archestra"]')).toContainText("1 проблем вътре"); // Researcher only
   await expect(page.locator('.map-unit[data-node="archestra/mcp/aaa-new"]')).toBeVisible();
 });
 
