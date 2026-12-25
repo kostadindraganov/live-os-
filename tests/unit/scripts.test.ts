@@ -162,6 +162,57 @@ describe("scripts: in the collector", () => {
     expect(changes(third)).toMatchObject([{ occurredAt: at(1) }]);
   });
 
+  it.each([[0, "отново е наред", "info"], [21, "има проблем", "blocked"]] as const)(
+    "a restart during the next run is no recovery; only the finished run is, with code %i", async (code, title, level) => {
+      const STATE_DIRECTORY = mkdtempSync(join(tmpdir(), "collector-"));
+      const first = collector({ STATE_DIRECTORY });
+      await cycle(first, 0);
+      machine = [script("backup-check", failed(21))];
+      await cycle(first, 1);
+      const incident = { title: "backup check: има проблем", level: "blocked", occurredAt: at(1) };
+      machine = [script("backup-check", { ActiveState: "activating", ExecMainStartTimestamp: stamp(2) })];
+      const second = collector({ STATE_DIRECTORY });
+      for (const minute of [2, 3]) {
+        await cycle(second, minute);
+        expect(changes(second)).toHaveLength(1);
+        expect(changes(second)[0]).toMatchObject(incident);
+        const view = new SnapshotKeeper();
+        view.ingest(status(second), Date.now());
+        expect(stateOf(view.view().nodes.find((n) => n.id === "ops-scripts/script/backup-check")!, Date.now())).toBe("unknown");
+      }
+      machine = [script("backup-check", { ...(code ? failed(code) : {}), ExecMainStartTimestamp: stamp(2) })];
+      await cycle(second, 4);
+      expect(changes(second)).toHaveLength(code ? 1 : 2);
+      expect(changes(second)[0]).toMatchObject({ title: `backup check: ${title}`, level, occurredAt: at(code ? 1 : 4) });
+    });
+
+  it("a machine restart is no recovery either, and a script that never ran and then fails is news", async () => {
+    const c = collector();
+    machine = [script("a", failed(21)), script("b", { ExecMainStartTimestamp: "" })];
+    await cycle(c, 0);
+    machine = [script("a", { ExecMainStartTimestamp: "" }), script("b", failed(2))];
+    await cycle(collector(), 1); // reads the same machine with no memory: nothing to compare with
+    await cycle(c, 1);
+    expect(changes(c).map((i) => i.title)).toEqual(["b: има проблем"]);
+  });
+
+  it.each([["nightly@eu", "nightly_eu"], [`${"x".repeat(80)}-one`, `${"x".repeat(80)}-two`], ["a@b", "a+b"]])(
+    "two timers never share a row, in either order: %s and %s", async (bad, good) => {
+      for (const flip of [false, true]) {
+        machine = [script(bad, failed(21)), script(good)];
+        if (flip) machine.reverse();
+        const c = collector();
+        await cycle(c, 0);
+        const view = new SnapshotKeeper();
+        view.ingest(status(c), Date.now());
+        expect(view.rejected).toBe(0);
+        const rows = view.view().nodes.filter((n) => n.kind === "script" && n.exitCode !== undefined);
+        expect(rows).toHaveLength(2);
+        expect(rows.filter((n) => n.state === "blocked").map((n) => n.exitCode)).toEqual([21]);
+      }
+      expect((await read())[good]?.id ?? "changed").toBe(/^[\w-]{1,80}$/.test(good) ? `ops-scripts/script/${good}` : "changed"); // plain names keep their id
+    });
+
   it("a silent systemd: old rows age, it is said out loud, and it is no proof about other systems", async () => {
     let up = true;
     const c = collector({ COOLIFY_URL: "http://127.0.0.1:1", COOLIFY_KEY: "k" }, (args) => (up ? show(args) : Promise.reject(new Error("x"))));
@@ -197,6 +248,26 @@ describe("changes", () => {
     expect(seen("blocked")).toEqual([["site: има проблем", "blocked"]]);
     expect(seen("stopped")).toEqual([["site: има проблем", "attention"]]);
     expect(seen("ok")).toEqual([["site: отново е наред", "info"], ["site: има проблем", "attention"]]);
+  });
+
+  it("a new fault after a stop is a new message, also over a restart", () => {
+    let c = new Changes();
+    const seen = (state: "ok" | "blocked" | "stopped", minute: number) => c.note([row("site", state, { observedAt: at(minute) })], String);
+    seen("ok", 0); seen("blocked", 1); seen("stopped", 2);
+    const memory = JSON.parse(JSON.stringify(c.memory)) as typeof c.memory;
+    c = new Changes();
+    c.restore(memory);
+    seen("blocked", 3); seen("blocked", 4);
+    expect(c.items.map((i) => [i.level, i.occurredAt])).toEqual([["blocked", at(3)], ["attention", at(1)]]);
+    seen("ok", 5);
+    expect(c.items.map((i) => i.title)).toEqual(["site: отново е наред", "site: има проблем", "site: има проблем"]);
+  });
+
+  it("reads the memory of the version before", () => {
+    const c = new Changes();
+    c.restore({ known: [["site", "blocked"]], items: [] });
+    c.note([row("site", "ok")], String);
+    expect(c.items.map((i) => i.title)).toEqual(["site: отново е наред"]);
   });
 
   it("is bounded per channel, so a noisy one cannot push out the other", () => {

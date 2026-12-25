@@ -293,6 +293,53 @@ describe("collector: when something cannot be read", () => {
     expect(log).toEqual(["[collector] coolify: unreachable, answered 502", "[collector] coolify: works again"]);
   });
 
+  const news = (c: Collector) => feed(c).items.filter((i) => String(i.id).startsWith("change/") && i.nodeId === "trueforge").map((i) => [i.title, i.level, i.occurredAt]);
+
+  it("losing the network is no recovery: only a new answer from the system itself is", async () => {
+    const { c } = start();
+    const real = { ...routes };
+    const silence = (on: boolean, but = "") => { for (const path of Object.keys(real)) routes[path] = on && path !== but ? () => ({ status: 502 }) : real[path]!; };
+    const forge = "/forge/api/v1/agents";
+    await c.cycle();
+    routes[forge] = () => ({ status: 502 });
+    await run(c, 1, 3);
+    const incident = ["TrueForge: има проблем", "blocked", ago(-3)];
+    expect(news(c)).toEqual([incident]);
+    silence(true); // now nobody answers
+    await run(c, 4, 8);
+    expect(find(c, "trueforge")).toMatchObject({ observedAt: ago(0) }); // the map still ages from the last real answer
+    expect(news(c)).toEqual([incident]);
+    silence(false);
+    routes[forge] = () => ({ status: 502 }); // the others are back, TrueForge is not
+    await run(c, 9, 12);
+    expect(news(c)).toEqual([incident]);
+    routes[forge] = () => ({ status: 403 }); // it answers, but we still see nothing
+    await run(c, 13, 13);
+    expect(news(c)).toEqual([incident]);
+    routes[forge] = real[forge]!;
+    await run(c, 14, 14);
+    expect(news(c)).toEqual([["TrueForge: отново е наред", "info", ago(-14)], ["TrueForge: има проблем", "attention", ago(-3)]]);
+  });
+
+  it("Coolify without its security list is no recovery", async () => {
+    const { c } = start();
+    const path = "/cool/api/v1/vulnerabilities";
+    const real = routes[path]!;
+    const titles = () => feed(c).items.filter((i) => i.nodeId === "coolify").map((i) => i.title);
+    await c.cycle();
+    routes[path] = () => ({ status: 502 });
+    await run(c, 1, 1);
+    expect(find(c, "coolify")).toMatchObject({ state: "ok", issues: 1 });
+    expect(find(c, "coolify")).not.toHaveProperty("unproven");
+    expect(titles()).toEqual([]);
+    routes[path] = real;
+    await run(c, 2, 2);
+    expect(titles()).toEqual([]);
+    routes[path] = () => ({ body: { resources: [] } });
+    await run(c, 3, 3);
+    expect(titles()).toEqual(["Coolify: отново е наред"]);
+  });
+
   it("a refused key is our problem, not a stopped system", async () => {
     const { c } = start();
     await c.cycle();

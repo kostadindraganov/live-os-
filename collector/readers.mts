@@ -16,6 +16,8 @@ export interface Row {
   scope?: string;
   lastUsedAt?: string;
   stats?: { label: string; value: string }[];
+  /** Part of the answer was missing, so an "ok" here does not prove that an earlier problem is solved. Not sent. */
+  unproven?: boolean;
 }
 export interface Link { from: string; to: string; active: boolean }
 export interface Item {
@@ -220,6 +222,7 @@ export async function coolify(t: Target): Promise<Reading> {
     blockedReason,
     issues: vulnRows ? checkNeeded : 1,
     about: vulnRows ? undefined : "Алертите за сигурност не се четат в момента.",
+    unproven: !vulnRows || !Array.isArray(serversAnswer),
     stats,
   });
   return { rows };

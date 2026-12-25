@@ -183,10 +183,11 @@ export class Collector {
       if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
     }
     const nodes = [...byId.values()].slice(0, 3000);
-    this.changes.note(nodes, (id) => SYSTEM[id] ?? id);
+    // The rest is what we last knew, kept for the map to age. It is no news.
+    this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);
     const own: (Item | Change)[] = [...this.notices(startedAt), ...this.changes.items];
     this.documents = {
-      status: JSON.stringify({ ...envelope, nodes, links: this.links() }),
+      status: JSON.stringify({ ...envelope, nodes: nodes.map((n) => ({ ...n, unproven: undefined })), links: this.links() }),
       feed: JSON.stringify({ ...envelope, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }

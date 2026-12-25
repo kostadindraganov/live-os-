@@ -5,35 +5,47 @@ import type { Item, Row } from "./readers.mts";
 export type Change = Omit<Item, "channel"> & { channel: "scripts" | "diagnostics"; nodeId: string };
 type Seen = Row & { observedAt: string; exitCode?: number };
 type Health = "ok" | "attention" | "blocked";
-export interface ChangesMemory { known: [id: string, health: Health][]; items: Change[] }
+/** The last health that was really seen, or "unproven" when there was none yet. `stopped`: it was stopped after that. */
+interface Known { health: Health | "unproven"; stopped: boolean }
+export interface ChangesMemory { known: [id: string, health: Known["health"], stopped?: boolean][]; items: Change[] }
 
 const KEEP = 100;
 const KNOWN = 3000;
 
-/** For a script a found problem counts too. Elsewhere small errors come and go with every restart. */
-const healthOf = (row: Seen): Health =>
-  row.state === "blocked" ? "blocked" : row.kind === "script" && row.exitCode === 10 ? "attention" : "ok";
+/**
+ * What a row proves, or null when it proves nothing: a script without a finished run, or an answer with a part missing.
+ * For a script a found problem counts too. Elsewhere small errors come and go with every restart.
+ */
+const healthOf = (row: Seen): Health | null =>
+  row.state === "blocked" ? "blocked"
+    : row.unproven || (row.kind === "script" && !row.lastUsedAt) ? null
+    : row.kind === "script" && row.exitCode === 10 ? "attention" : "ok";
 
 /**
  * What changed between two looks: something broke, or works again. Nothing is guessed about the
  * time before the first look, so a part seen for the first time makes no message.
  */
 export class Changes {
-  private known = new Map<string, Health>();
+  private known = new Map<string, Known>();
   items: Change[] = [];
 
+  /** Only rows that were read just now. An old row that is shown again says nothing new. */
   note(rows: Seen[], nameOf: (id: string) => string): void {
     for (const row of rows) {
       const before = this.known.get(row.id);
       // Stopped is a statistic: no message, and it is no proof that an earlier problem is solved.
-      const health = row.state === "stopped" ? before ?? "ok" : healthOf(row);
+      const stopped = row.state === "stopped";
+      const health = stopped ? null : healthOf(row);
       this.known.delete(row.id); // what is still seen moves to the end, what is long gone is forgotten first
-      this.known.set(row.id, health);
+      this.known.set(row.id, { health: health ?? before?.health ?? "unproven", stopped: stopped || (health === null && before?.stopped === true) });
+
+      const changed = before !== undefined && health !== null && !(before.health === "unproven" && health === "ok")
+        && (before.health !== health || (before.stopped && health === "blocked"));
       // It is another time now, so the earlier message is history and no longer red.
-      if (before !== health || row.state === "stopped") {
+      if (changed || stopped) {
         this.items = this.items.map((i) => (i.nodeId === row.id && i.level === "blocked" ? { ...i, level: "attention" } : i));
       }
-      if (before === undefined || before === health) continue;
+      if (!changed) continue;
 
       const name = row.label ?? nameOf(row.id);
       const channel = row.kind === "script" ? "scripts" as const : "diagnostics" as const;
@@ -58,11 +70,11 @@ export class Changes {
   }
 
   get memory(): ChangesMemory {
-    return { known: [...this.known], items: this.items };
+    return { known: [...this.known].map(([id, k]) => [id, k.health, k.stopped]), items: this.items };
   }
 
   restore(memory: ChangesMemory | undefined): void {
-    this.known = new Map(memory?.known);
+    this.known = new Map(memory?.known.map(([id, health, stopped = false]) => [id, { health, stopped }]));
     this.items = memory?.items ?? [];
   }
 }

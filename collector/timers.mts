@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { ReadError } from "./http.mts";
 import type { Reading, Row } from "./readers.mts";
 
@@ -39,6 +40,13 @@ const ENDED: Record<string, string> = {
   "core-dump": "Срина се.",
   watchdog: "Спря да отговаря и беше прекъснат.",
 };
+
+/** A plain name stays as it is. One that must be changed gets a mark made from the whole name, so no two timers share an id. */
+function idOf(name: string): string {
+  const plain = name.replace(/[^a-z0-9._:-]/gi, "_");
+  if (plain === name && name.length <= 80) return name;
+  return `${plain.slice(0, 67)}-${createHash("sha256").update(name).digest("hex").slice(0, 12)}`;
+}
 
 /** The exit codes of the factory: 0 all is well, 10 found a problem, 1 could not see. Anything else is a crash. */
 function verdict(result: string, code: number): Pick<ScriptRow, "state" | "issues" | "blockedReason" | "about"> {
@@ -89,7 +97,7 @@ export function timers(run: Show = systemctl): () => Promise<Reading> {
         : startedAt ? "Първото му пускане още не е свършило." : "Още не е пускан след последния рестарт на машината."]
         .filter((part) => part !== undefined).map((part) => part.replace(/(?<![.!?…])$/, ".")).join(" ");
       return [{
-        id: `ops-scripts/script/${name.replace(/[^a-z0-9._:-]/gi, "_").slice(0, 80)}`,
+        id: `ops-scripts/script/${idOf(name)}`,
         parentId: "ops-scripts", kind: "script",
         // Words, not a file name: "archestra-…" would look like a key and be hidden.
         label: name.replace(/[-_]+/g, " ").trim().slice(0, 60),
