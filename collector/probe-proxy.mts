@@ -2,7 +2,8 @@
 // 9Router names the underlying model in its answer, not the combo that was asked, so the collector cannot
 // confirm the route. This program lets one tiny question through to one allowed combo, and confirms which one.
 //
-// Order of safety: key, exact shape of the question, allowlist, one slot a minute, and only then 9Router.
+// Order of safety: key, the exact control question, allowlist and its cost, one slot a minute
+// (a paid route also needs the operator's yes here and then one slot in six hours), and only then 9Router.
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { type IncomingMessage, type Server, createServer } from "node:http";
@@ -11,11 +12,13 @@ import { aliases } from "./answers.mts";
 import { isPrivateHost } from "./config.mts";
 import { ReadError, request } from "./http.mts";
 
-export interface ProxyConfig { host: string; port: number; key: string; upstream: { url: string; key: string }; routes: Set<string> }
+export interface ProxyConfig { host: string; port: number; key: string; upstream: { url: string; key: string }; routes: Map<string, "free" | "metered">; allowMetered: boolean }
 
 const PATH = "/v1/chat/completions";
 const COMBO = "ninerouter/combo/";
 const EVERY_MS = 60_000;
+/** The same paid budget the collector keeps, kept here too: this door must not be a way around it. */
+const PAID_EVERY_MS = 6 * 3600_000;
 /** Shorter than the 10 seconds of the collector, so that it hears our answer and not a silence. */
 const TIMEOUT_MS = 9_000;
 const MAX_QUESTION = 4096;
@@ -55,9 +58,11 @@ export function readProxyConfig(env: Env): ProxyConfig {
   let rows: unknown;
   try { rows = JSON.parse(readFileSync(env.PROBE_PROXY_ALLOWLIST_FILE ?? "", "utf8")); } catch { throw new Error("PROBE_PROXY_ALLOWLIST_FILE is not readable JSON"); }
   // The collector may share this file, so agents and single models can stand in it. They are never let through here.
-  const routes = new Set(aliases(rows).filter((a) => a.node.startsWith(COMBO)).map((a) => a.route));
+  const routes = new Map(aliases(rows).filter((a) => a.node.startsWith(COMBO)).map((a) => [a.route, a.cost] as const));
   if (routes.size === 0) throw new Error(`PROBE_PROXY_ALLOWLIST_FILE has no ${COMBO}... route`);
-  return { host, port, key, upstream: { url: url.href, key: upstreamKey }, routes };
+  // A paid route is asked only with the operator's yes at this door too, not only in the collector.
+  const allowMetered = env.PROBE_PROXY_ALLOW_METERED?.trim() === "yes";
+  return { host, port, key, upstream: { url: url.href, key: upstreamKey }, routes, allowMetered };
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -75,7 +80,9 @@ function question(text: string): { model: string; content: string; max_tokens: n
   const message: unknown = Array.isArray(messages) && messages.length === 1 ? messages[0] : null;
   if (!isObject(message) || !only(message, ["role", "content"]) || message.role !== "user") return null;
   const { content } = message;
-  if (typeof content !== "string" || !content.trim() || content.length > 64) return null;
+  // The control question of the collector, word for word. Anything else is a general question
+  // bought with the upstream key, however tiny, and is refused here.
+  if (typeof content !== "string" || !/^Reply only: OK[0-9a-f]{4}$/.test(content)) return null;
   return { model, content, max_tokens };
 }
 
@@ -95,6 +102,7 @@ const digest = (value: string) => createHash("sha256").update(value).digest();
 export function serveProxy(config: ProxyConfig, log: (line: string) => void = console.error, clock = () => performance.now()): Server {
   const expected = digest(`Bearer ${config.key}`);
   let last: number | undefined;
+  let lastPaid: number | undefined;
   return createServer({ requestTimeout: 10_000, maxHeaderSize: 8192 }, async (req, res) => {
     const send = (status: number, body: string, headers: Record<string, string> = {}) => {
       // An unread rest of a question must not be taken for the next one.
@@ -109,12 +117,17 @@ export function serveProxy(config: ProxyConfig, log: (line: string) => void = co
       const asked = text === null ? null : question(text);
       if (!asked) return send(400, '{"error":"bad_request"}');
       const route = asked.model;
-      if (!config.routes.has(route)) return send(403, '{"error":"route_not_allowed"}');
+      const cost = config.routes.get(route);
+      if (cost === undefined || (cost === "metered" && !config.allowMetered)) return send(403, '{"error":"route_not_allowed"}');
       const now = clock();
       if (last !== undefined && now - last < EVERY_MS) {
         return send(429, '{"error":"rate_limited"}', { "Retry-After": String(Math.ceil((EVERY_MS - now + last) / 1000)) });
       }
+      if (cost === "metered" && lastPaid !== undefined && now - lastPaid < PAID_EVERY_MS) {
+        return send(429, '{"error":"rate_limited"}', { "Retry-After": String(Math.ceil((PAID_EVERY_MS - now + lastPaid) / 1000)) });
+      }
       last = now; // Taken before sending: a failed question has cost its minute too.
+      if (cost === "metered") lastPaid = now;
 
       const started = performance.now();
       const note = (result: string) => log(`[probe-proxy] ${route}: ${result}, ${Math.round(performance.now() - started)} ms`);
@@ -158,3 +171,4 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
 }
+

@@ -17,9 +17,9 @@
 | Случай | Отговор |
 |---|---|
 | Липсващ или грешен ключ | 401 |
-| Тялото не е точно контролният въпрос: 1 съобщение от `user` до 64 знака, `max_tokens` до 8, `stream: false`, без инструменти и непознати полета | 400 |
-| Маршрут извън списъка, агент или единичен модел | 403, без заявка към 9Router |
-| Втора заявка в рамките на 60 секунди | 429 |
+| Тялото не е точно контролният въпрос дума по дума (`Reply only: OK` + 4 hex знака): 1 съобщение от `user`, `max_tokens` до 8, `stream: false`, без инструменти и непознати полета | 400 |
+| Маршрут извън списъка, агент, единичен модел или платена комбинация без `PROBE_PROXY_ALLOW_METERED=yes` | 403, без заявка към 9Router |
+| Втора заявка в рамките на 60 секунди, или втора платена в рамките на 6 часа | 429 |
 | 9Router не отговаря или връща 5xx | 502 |
 | 9Router отказва (ключ, лимит, непознат маршрут) или отговорът е нечетим | 502 с `X-LiveOS-Upstream: refused`. Колекторът показва неизвестно, не проблем |
 
@@ -31,7 +31,7 @@
 
 | Файл | Съдържание |
 |---|---|
-| `settings.env` | `PROBE_PROXY_HOST`, `PROBE_PROXY_PORT`, `PROBE_PROXY_UPSTREAM_URL`. Образец: `collector/probe-proxy.settings.example.env` |
+| `settings.env` | `PROBE_PROXY_HOST`, `PROBE_PROXY_PORT`, `PROBE_PROXY_UPSTREAM_URL`, `PROBE_PROXY_ALLOW_METERED` (само `yes` пуска платени комбинации и тук, най-много една на 6 часа). Образец: `collector/probe-proxy.settings.example.env` |
 | `client-key` | Нов ключ между колектора и посредника: `openssl rand -hex 32` |
 | `upstream-key` | Отделен ограничен ключ за 9Router, само за тези комбинации |
 | `allowlist.json` | `[{"node":"ninerouter/combo/Workers","route":"Workers","cost":"free"}]` |
@@ -69,3 +69,4 @@ systemctl disable --now live-os-probe-proxy
 ```
 
 После отменете ограничения ключ в 9Router.
+

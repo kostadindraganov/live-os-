@@ -84,6 +84,9 @@ it("refuses everything that is not the tiny question", async () => {
     ["not JSON", "{"], ["list", []], ["too big", "x".repeat(5000)], ["no model", { ...good, model: undefined }],
     ["two messages", { ...good, messages: [user, user] }], ["no message", { ...good, messages: [] }], ["system", { ...good, messages: [{ ...user, role: "system" }] }],
     ["long", { ...good, messages: [{ ...user, content: "x".repeat(65) }] }], ["empty", { ...good, messages: [{ ...user, content: " " }] }],
+    ["a general question", { ...good, messages: [{ ...user, content: "What is 2+2?" }] }],
+    ["another marker", { ...good, messages: [{ ...user, content: "Reply only: hello" }] }],
+    ["marker with words after", { ...good, messages: [{ ...user, content: "Reply only: OK12ab please" }] }],
     ["parts", { ...good, messages: [{ ...user, content: [{ type: "text", text: "x" }] }] }], ["message field", { ...good, messages: [{ ...user, name: "x" }] }],
     ["9 tokens", { ...good, max_tokens: 9 }], ["no limit", { ...good, max_tokens: undefined }], ["0 tokens", { ...good, max_tokens: 0 }], ["text limit", { ...good, max_tokens: "8" }],
     ["stream", { ...good, stream: true }], ["stream not said", { ...good, stream: undefined }], ["store", { ...good, store: true }],
@@ -143,6 +146,22 @@ it("lights a combo up in the collector, and a refusal stays unknown instead of a
   expect(asked).toHaveLength(3);
 });
 
+it("a paid route needs the operator's yes at this door too, and then one slot in six hours", async () => {
+  const paid = { ...good, model: "Paid" };
+  const list = file("paid-list", JSON.stringify([...LIST, { node: "ninerouter/combo/Paid", route: "Paid", cost: "metered" }]));
+  const shut = await listen(serveProxy(readProxyConfig({ ...env, PROBE_PROXY_ALLOWLIST_FILE: list }), () => {}, () => clock));
+  const ask = (at: string) => fetch(`${at}/v1/chat/completions`, { method: "POST", headers: { Authorization: `Bearer ${KEY}` }, body: JSON.stringify(paid) });
+  expect((await ask(shut)).status).toBe(403);
+  expect(asked).toEqual([]);
+  const open = await listen(serveProxy(readProxyConfig({ ...env, PROBE_PROXY_ALLOWLIST_FILE: list, PROBE_PROXY_ALLOW_METERED: "yes" }), () => {}, () => clock));
+  expect((await ask(open)).status).toBe(200);
+  clock += 60_000; // the minute is over, the paid budget is not
+  expect((await ask(open)).status).toBe(429);
+  clock += 6 * 3600_000;
+  expect((await ask(open)).status).toBe(200);
+  expect(asked).toHaveLength(2);
+});
+
 it("does not start with unsafe settings", () => {
   const start = (extra: Record<string, string>) => () => readProxyConfig({ ...env, ...extra });
   for (const host of ["0.0.0.0", "::", "8.8.8.8", "ops.example.com"]) expect(start({ PROBE_PROXY_HOST: host }), host).toThrow("PROBE_PROXY_HOST");
@@ -157,3 +176,4 @@ it("does not start with unsafe settings", () => {
   expect(start({ PROBE_PROXY_ALLOWLIST_FILE: file("agents", JSON.stringify([LIST[1]])) })).toThrow("no ninerouter/combo");
   expect(start({ PROBE_PROXY_ALLOWLIST_FILE: file("broken", "{") })).toThrow("PROBE_PROXY_ALLOWLIST_FILE");
 });
+
