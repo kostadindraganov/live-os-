@@ -281,8 +281,8 @@ export class Collector {
     });
     const own: (Item | Change)[] = [...this.notices(startedAt), ...changes];
     // Absence/failure is not an empty task list. Prefer the board; the Notify fallback is explicitly partial.
-    const available = (name: TargetName) => {
-      const source = this.sources.find((s) => s.target === name);
+    const available = (name: string) => {
+      const source = this.sources.find((s) => s.name === name);
       const memory = source && this.of(source);
       return memory && !memory.trouble ? memory.work : undefined;
     };
