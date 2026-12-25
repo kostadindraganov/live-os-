@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Overview requests ./live-map. Keep both shared map files intact; the switch imports the original via @/components/live-map.
+  turbopack: { resolveAlias: { "./live-map": "./src/components/live-map-3d.tsx" } },
   output: "standalone",
   poweredByHeader: false,
   reactStrictMode: true,
