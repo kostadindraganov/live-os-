@@ -199,9 +199,9 @@ test("an older collector and a refused permission are both said plainly, without
   await expect(part("numbers").locator("dl")).toHaveCount(0);
   await page.screenshot({ path: "test-results/shots/log-denied.png", fullPage: true });
 
-  // Only its own rows: silence is not called good news.
+  // One log is limited and the other has unverified coverage: silence is not called good news.
   const at = new Date().toISOString();
-  extra = { sights: [{ id: "actions", state: "own", readAt: at }, { id: "guardrails", state: "ok", readAt: at }, { id: "limits", state: "ok", readAt: at, facts: [{ label: "Лимити", value: "4" }] }], events: [{ id: "call/1", from: "actions", at, what: "Ползва x от Y", result: "allowed", secret: "LEAK-CANARY" }] };
+  extra = { sights: [{ id: "actions", state: "own", readAt: at }, { id: "guardrails", state: "ok", scope: "unknown", readAt: at }, { id: "limits", state: "ok", readAt: at, facts: [{ label: "Лимити", value: "4" }] }], events: [{ id: "call/1", from: "actions", at, what: "Ползва x от Y", result: "allowed", secret: "LEAK-CANARY" }] };
   await page.waitForTimeout(3100);
   await openProfile(page);
   await page.getByRole("button", { name: "Обнови сега" }).click();
@@ -209,7 +209,13 @@ test("an older collector and a refused permission are both said plainly, without
   await expect(part("numbers").locator("dl")).toContainText("Лимити4");
   await part("log").locator("summary").click();
   await expect(part("log")).toContainText("само своите записи");
+  await expect(part("log").locator('[data-gap="guardrails"]')).toContainText("неизвестен обхват");
+  await expect(part("log").locator('[data-gap="guardrails"]')).not.toContainText("не се чете");
+  await expect(part("log").locator("summary")).toContainText("непълно");
   await expect(part("log")).not.toContainText("Няма спрени");
+  await part("log").getByRole("button", { name: "Покажи всичко (1)" }).click();
+  await expect(part("log")).toContainText("Ползва x от Y");
+  await part("log").screenshot({ path: "test-results/shots/log-scope.png" });
   expect(await (await page.request.get(`${base}/api/activity`)).text()).not.toContain("LEAK-CANARY");
 });
 
@@ -217,12 +223,13 @@ test("the log opens with what was stopped, and the rest only when asked", async 
   await login(page, "", "/?node=archestra");
   const part = page.locator('[data-part="log"]');
   await part.locator("summary").click();
-  await expect(part.locator("[data-event]")).toHaveCount(2);
-  await expect(part.locator("[data-event]").first()).toContainText("Правилата спряха действието");
+  await expect(part.locator("[data-event]")).toHaveCount(3);
+  await expect(part.locator('[data-status="blocked"]').first()).toContainText("Блокирано");
+  await expect(part.locator('[data-status="error"]').first()).toContainText("Грешка");
   await part.getByRole("button", { name: "Покажи всичко (5)" }).click();
   await expect(part.locator("[data-event]")).toHaveCount(5);
-  await part.getByRole("button", { name: "Само спрените и подозрителните" }).click();
-  await expect(part.locator("[data-event]")).toHaveCount(2);
+  await part.getByRole("button", { name: "Само проблемите" }).click();
+  await expect(part.locator("[data-event]")).toHaveCount(3);
   await part.getByRole("button", { name: "Researcher" }).click();
   await expect(page.getByRole("heading", { level: 2, name: "Researcher" })).toBeFocused();
 });
@@ -301,4 +308,81 @@ test("the chat code that did not download has a way out", async ({ page }) => {
   await page.unroute("**/_next/static/**");
   await page.getByRole("button", { name: "Опитай пак" }).click();
   await expect(page.getByRole("textbox", { name: "Съобщение" })).toBeVisible();
+});
+
+/** "Обясни" and "Оправи" against the contract in docs/PROBLEMS.md. The server side has its own tests. */
+const V = "a".repeat(64);
+const url = "https://board.invalid/tasks/901";
+
+async function contract(page: Page) {
+  const posts: Record<string, string>[] = [];
+  const reads: string[] = [];
+  const cases = new Map<string, string>();
+  await page.route("**/api/repairs*", (route) => {
+    const request = route.request();
+    if (request.method() === "POST") {
+      const body = request.postDataJSON() as Record<string, string>;
+      posts.push(body);
+      cases.set(`${body.kind}:${body.id}`, body.action === "later" ? "deferred" : "created");
+    }
+    const q = request.method() === "POST" ? request.postDataJSON() as Record<string, string> : Object.fromEntries(new URL(request.url()).searchParams);
+    if (request.method() === "GET") reads.push(`${q.kind}:${q.id}`);
+    const problem = { kind: q.kind, id: q.id, source: "Archestra", title: "x", error: "x", at: new Date().toISOString(), severity: "blocked", status: "blocked", incident: V, owner: "Jarvis", approval: false, repairable: true };
+    const status = cases.get(`${q.kind}:${q.id}`);
+    return route.fulfill({ json: status ? { state: "recorded", problem, receipt: { id: "#901", url, status, incident: V } } : { state: "available", problem } });
+  });
+  await page.route("**/api/chat", (route) => {
+    const { threadId, runId, problem, nodeId } = route.request().postDataJSON() as { threadId: string; runId: string; nodeId?: string; problem?: { kind: string; id: string } };
+    const about = problem ?? { kind: "node", id: nodeId };
+    const events = [{ type: "RUN_STARTED", threadId, runId }, { type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" }, { type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "Ето какво става." },
+      { type: "TEXT_MESSAGE_END", messageId: "m" }, { type: "RUN_FINISHED", threadId, runId, result: { problem: { ...about, incident: V, repairable: true } } }];
+    return route.fulfill({ contentType: "text/event-stream", body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") });
+  });
+  return { posts, reads };
+}
+
+for (const width of [375, 1440]) test(`${width}px: every problem has both buttons, and one press gives one task with a link`, async ({ page }) => {
+  const { posts, reads } = await contract(page);
+  await page.setViewportSize({ width, height: 900 });
+  const at = new Date().toISOString();
+  extra = { sights: ["actions", "guardrails"].map((id) => ({ id, state: "ok", scope: "admin", readAt: at })), events: (["blocked", "suspicious", "failed", "unclear", "allowed"] as const).map((result, i) => (
+    { id: `call/${i}`, from: "actions", at, who: "Researcher", what: "Ползва search от Web", result })) };
+  await page.waitForTimeout(3100);
+  await login(page, base);
+  await openProfile(page); await page.getByRole("button", { name: "Обнови сега" }).click(); await page.keyboard.press("Escape");
+  const row = page.locator('[data-critical] [data-actions="node:archestra/agent/researcher"]');
+  await expect(row.getByRole("button", { name: /^Обясни/ })).toBeVisible();
+  await row.scrollIntoViewIfNeeded(); // a row asks the server only when it is on the screen
+  await row.getByRole("button", { name: /^Оправи/ }).click();
+  await expect(row.getByRole("link", { name: /Задача създадена/ })).toHaveAttribute("href", url);
+  expect(posts).toEqual([{ kind: "node", id: "archestra/agent/researcher", incident: V, action: "fix" }]);
+  await page.screenshot({ path: `test-results/shots/problems-map-${width}.png` });
+
+  await page.goto(`${base}/?node=archestra`);
+  const log = page.locator('[data-part="log"]');
+  await expect(log).toContainText("Observability");
+  expect(reads.filter((r) => r.startsWith("event:"))).toEqual([]); // closed, so nobody asked for its rows
+  await log.locator("summary").click();
+  await log.locator("[data-event]").first().scrollIntoViewIfNeeded();
+  await expect(log.locator("[data-event] [data-actions]").first().getByRole("button")).toHaveCount(2);
+  await log.getByRole("button", { name: /Покажи всичко/ }).click();
+  await expect(log.locator('[data-status="success"]').first()).toContainText("Успешно");
+  await expect(log.locator('[data-status="success"] [data-actions]')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+  await log.screenshot({ path: `test-results/shots/observability-${width}.png` });
+
+  await page.goto(`${base}/channels/alerts`);
+  await page.locator('[data-actions^="feed:"]').first().scrollIntoViewIfNeeded();
+  await expect(page.locator('[data-actions^="feed:"]').first().getByRole("button")).toHaveCount(2);
+  await page.screenshot({ path: `test-results/shots/problems-alerts-${width}.png` });
+
+  // Explained in the chat, and then left for later through the same way.
+  await page.locator('[data-actions^="feed:"]').first().getByRole("button", { name: /^Обясни/ }).click();
+  const chat = panel(page);
+  await expect(chat).toContainText("Ето какво става.");
+  await expect(chat.getByRole("button", { name: "Оправи" })).toBeVisible();
+  await page.screenshot({ path: `test-results/shots/problems-chat-${width}.png` });
+  await chat.getByRole("button", { name: "Остави за по-късно" }).click();
+  await expect(chat.getByRole("link", { name: /Проблем за оправяне/ })).toHaveAttribute("href", url);
+  expect(posts.at(-1)).toMatchObject({ kind: "feed", incident: V, action: "later" });
 });

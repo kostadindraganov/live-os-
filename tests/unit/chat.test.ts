@@ -208,7 +208,7 @@ describe("Live OS boundary", () => {
     const first = vi.fn();
     for (const continued of [false, true]) {
       const agent = new WorkersAgent(prompt.threadId, "test", continued);
-      expect(await agent.ask(prompt.text, first)).toBe("Завършен отговор");
+      expect(await agent.ask(prompt.text, first)).toEqual({ answer: "Завършен отговор", problem: undefined });
     }
     expect(first).toHaveBeenCalledTimes(2);
     expect(wire).toHaveLength(2);

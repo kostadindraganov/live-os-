@@ -5,11 +5,13 @@ import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import { readAudit, readAuditGateway } from "./audit.mts";
 import { Certificates, readFacts } from "./facts.mts";
 import { readBoard, readBoardGateway, type WorkSource } from "./work.mts";
+import { AnswerChecks, type AnswerMemory } from "./answers.mts";
+import { readReports } from "./reports.mts";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import {
-  type Act, type Item, type Link, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails, archestraLimits, archestraMcp,
-  archestraSkills, archestraUsage, calledByUs, coolify, coolifyDeploys, ninerouter, notify, pillars, proxmox, trueforge,
+  type Act, type Item, type Link, type LogScope, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails,
+  archestraLimits, archestraLogScopes, archestraMcp, archestraSkills, archestraUsage, calledByUs, coolify, coolifyDeploys, ninerouter, notify, pillars, proxmox, trueforge,
 } from "./readers.mts";
 import { type Show, timers } from "./timers.mts";
 
@@ -30,6 +32,7 @@ interface Memory {
   own?: boolean;
   /** Calls that were not there at the look before. */
   news?: Act[];
+  logScope?: LogScope;
   /** The last time it was read. null: never. */
   readAt: string | null;
   fails: number;
@@ -70,7 +73,7 @@ function sources(config: Config, show?: Show): Source[] {
     ...(archestra ? ([
       ["skills", archestraSkills], ["actions", archestraActions], ["guardrails", archestraGuardrails], ["limits", archestraLimits], ["usage", archestraUsage],
     ] as const).map(([sight, read]) => ({ ...make(`archestra-${sight}`, "archestra", "archestra", () => read(archestra)), sight })) : []),
-    router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router)),
+    router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router, config.probes)),
     cool && make("coolify", "coolify", "coolify", () => coolify(cool, deploys)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools, config.notifyIgnore)),
@@ -87,6 +90,7 @@ export class Collector {
   private readonly memory = new Map<string, Memory>();
   private readonly changes = new Changes();
   private readonly history = new History();
+  private readonly answers = new AnswerChecks();
   private lastMade = 0;
   private readonly certificates: Certificates;
   private readonly machines: ReturnType<typeof machineBackups>;
@@ -119,8 +123,10 @@ export class Collector {
     return this.sources.flatMap((s) => {
       if (!s.sight) return [];
       const m = this.of(s);
-      const state = m.trouble ?? (m.readAt ? (m.own ? "own" as const : "ok" as const) : "pending" as const);
-      return [{ id: s.sight, state, readAt: m.readAt ?? undefined, facts: m.facts }];
+      // A failed log read must not inherit the scope of a previous successful poll.
+      const scope = !m.trouble && m.readAt && (s.sight === "actions" || s.sight === "guardrails") ? m.logScope ?? "unknown" : undefined;
+      const state = m.trouble ?? (!m.readAt ? "pending" : scope === "own" ? "own" : "ok");
+      return [{ id: s.sight, state, scope, readAt: m.readAt ?? undefined, facts: m.facts?.filter((f) => f.agent === undefined) }];
     });
   }
 
@@ -131,21 +137,40 @@ export class Collector {
     return m?.readAt ? JSON.stringify({ version: 1, generatedAt: m.readAt, requests: m.requests ?? [] }) : null;
   }
 
+  /** The numbers of each agent, only while they are fresh. An agent that is not in the answer did nothing. */
+  private withUsage(node: Seen): Seen {
+    const source = this.sources.find((s) => s.sight === "usage");
+    const memory = source && this.of(source);
+    if (node.kind !== "agent" || !node.key || !memory || memory.trouble) return node;
+    const of = (agent: string) => (memory.facts ?? []).filter((f) => f.agent === agent).map(({ label, value }) => ({ label, value }));
+    const [own, none] = [of(node.key), of("")];
+    return none.length ? { ...node, stats: own.length ? own : none } : node;
+  }
+
   private of = (s: Source): Memory => this.memory.get(s.name) ?? EMPTY;
 
   async cycle(now = Date.now()): Promise<void> {
     const startedAt = new Date(now).toISOString();
     // A failed quality report cannot turn a healthy system red. No audit data in state.json.
+    const reports = this.config.reports ? readReports(this.config.reports, now).catch(() => null) : undefined;
     const target = this.config.audit;
     const audit = target ? readAudit(target, target.view, target.datesView).catch(() => null) : undefined;
     const supplies = this.facts(now);
+    const archestra = this.config.targets.archestra;
+    // At most one permissions lookup per poll, and only after a log actually answered.
+    let scopes: ReturnType<typeof archestraLogScopes> | undefined;
     await Promise.all(this.sources.map(async (source) => {
       const before = this.of(source);
       const measuring = source.name === "pillars" ? { from: Date.now(), to: Infinity } : null;
       if (measuring) this.ownCalls = [...this.ownCalls.slice(-9), measuring];
       try {
         const reading = await source.read().finally(() => { if (measuring) measuring.to = Date.now(); });
-        this.memory.set(source.name, { ...this.digest(before, reading, startedAt), readAt: startedAt, fails: 0, trouble: null, failingSince: null });
+        let logScope: LogScope | undefined;
+        if (archestra && (source.sight === "actions" || source.sight === "guardrails")) {
+          scopes ??= archestraLogScopes(archestra);
+          logScope = (await scopes)[source.sight];
+        }
+        this.memory.set(source.name, { ...this.digest(before, reading, startedAt), logScope, readAt: startedAt, fails: 0, trouble: null, failingSince: null });
         if (before.trouble) this.log(`[collector] ${source.name}: works again`);
       } catch (error) {
         // Old rows stay with their old time, so the map shows their real age and nothing vanishes.
@@ -154,7 +179,15 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
-    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies);
+    if (this.config.probes) {
+      const fresh = this.sources.flatMap((s) => {
+        const m = this.of(s);
+        return m.readAt === startedAt && !m.trouble ? m.rows : [];
+      });
+      // A read-only/--once collector can label selected rows as unproven but can never spend a slot.
+      await this.answers.tick(this.config.probes, this.config.stateFile ? fresh : [], now, () => this.save());
+    }
+    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies, await reports);
     this.save();
   }
 
@@ -306,7 +339,8 @@ export class Collector {
     return { file: file.state, machine: machine.state, rows: [...machine.rows, ...file.rows], covered: [...new Set([...this.config.guests.values()].flat())] };
   }
 
-  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups }: { supplies: object; backups: object }): void {
+  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups }: { supplies: object; backups: object },
+    reports: Awaited<ReturnType<typeof readReports>> | null | undefined): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
@@ -319,7 +353,7 @@ export class Collector {
       // The newer report wins; on a tie the reader's own row wins over the generic one.
       if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
     }
-    const nodes = [...byId.values()].slice(0, 3000);
+    const nodes = [...byId.values()].slice(0, 3000).map((n) => this.withUsage(this.answers.project(n, Date.parse(startedAt))));
     const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
       .filter((id) => !byId.has(id)).slice(0, 3000);
     this.history.note(nodes.filter((n) => n.observedAt === startedAt), startedAt);
@@ -346,31 +380,38 @@ export class Collector {
     };
     const work = available("board") ?? available("notify");
     this.documents = {
-      status: JSON.stringify({ ...envelope, audit, supplies, backups, removed: removed.length ? removed : undefined, nodes: shown, history: this.history.document, links: this.links(used), sights: this.sights, events: this.acts(nodes) }),
+      status: JSON.stringify({ ...envelope, audit, supplies, backups, weekly: reports === null ? null : reports?.weekly, removed: removed.length ? removed : undefined, nodes: shown, history: this.history.document, links: this.links(used), sights: this.sights, events: this.acts(nodes) }),
       feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
 
   /** Kept over a restart, so a system that is down at that moment does not vanish from the map. */
-  private save(): void {
-    if (!this.config.stateFile) return;
+  private save(): boolean {
+    if (!this.config.stateFile) return false;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)) }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)), answers: this.answers.memory }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
+      return true;
     } catch {
       this.log("[collector] cannot save its state");
+      return false;
     }
   }
 
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[] };
-      for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[]; answers?: AnswerMemory };
+      for (const [name, memory] of saved.memory) {
+        // Drop old profile lists before the first poll, including when the upstream stays offline.
+        for (const row of memory.rows) if ("toolNames" in row) delete row.toolNames;
+        this.memory.set(name, { ...EMPTY, ...memory });
+      }
       this.changes.restore(saved.changes);
       this.history.restore(saved.history);
       this.ownCalls = saved.ownCalls ?? [];
+      if (Array.isArray(saved.answers?.results)) this.answers.memory = saved.answers;
       // A clock that was far ahead must not push our times into the future for good.
       if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;
     } catch (error) {

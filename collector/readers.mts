@@ -21,8 +21,8 @@ export interface Row {
   about?: string;
   role?: string;
   modelName?: string;
-  toolNames?: string[];
   catalogOnly?: boolean;
+  answerCheck?: import("./answers.mts").Answer;
   toolsCount?: number;
   scope?: string;
   lastUsedAt?: string;
@@ -62,8 +62,8 @@ export interface Item {
 export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
   work?: WorkSource;
   acts?: Act[];
-  /** Plain numbers about this part of Archestra. */
-  facts?: { label: string; value: string }[];
+  /** Plain numbers about this part of Archestra. With `agent` they are of that agent only, "" is for the agents that did nothing. */
+  facts?: { label: string; value: string; agent?: string }[];
   /** The key sees only its own rows here, so an empty list proves nothing. */
   own?: boolean;
 }
@@ -96,18 +96,14 @@ const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its manag
 /** Keep only public profile labels. Never forward prompt, tool settings, unstructured records or account fields. */
 export function agentProfile(a: Record<string, unknown>): Partial<Row> {
   const model = isObject(a.model) ? a.model : undefined;
-  const names = Array.isArray(a.tools) ? a.tools.flatMap((t) => {
-    const label = typeof t === "string" ? t : isObject(t) ? (isObject(t.tool) ? t.tool.name : t.name) : null;
-    return typeof label === "string" && /^[a-z0-9._:/-]{1,96}$/i.test(label) ? [label] : [];
-  }) : [];
   const status = text(a.status, 20)?.toLowerCase();
   const stopped = a.enabled === false || status === "disabled" || status === "stopped";
   const blocked = status === "blocked" || status === "error";
   return {
-    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240),
-    modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model, 96),
-    toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length === names.length ? names.length : undefined),
-    toolNames: names.length ? [...new Set(names)].slice(0, 24) : undefined,
+    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240) ?? (a.description === null || a.description === "" ? "Без описание в Archestra." : undefined),
+    modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model ?? a.llmModel, 96),
+    // Only how many. The names were a long list that nobody reads.
+    toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.length : undefined),
     state: stopped ? "stopped" : blocked ? "blocked" : "ok",
     catalogOnly: !stopped && !blocked && !["ok", "running", "active", "ready"].includes(status ?? ""),
   };
@@ -123,7 +119,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
   const links: Link[] = [];
   const removed: string[] = [];
   for (let offset = 0; offset < 2000; offset += 100) {
-    const query = `agentTypes=agent,mcp_gateway&includeTools=true&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
+    const query = `agentTypes=agent,mcp_gateway&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
     const page = await getJson(`${t.url}/api/agents?${query}`, archestraHeaders(t));
     if (!isObject(page) || !isObject(page.pagination)) throw new ReadError("unreadable", "agents page has another shape");
     for (const a of list(page.data, "agents")) {
@@ -250,20 +246,18 @@ export async function archestraSkills(t: Target): Promise<Reading> {
   return { rows };
 }
 
-/** With "read" alone Archestra answers only with the rows of the asking account. For the whole factory "admin" is needed too. */
-async function seesOnlyOwn(t: Target, resource: "log" | "guardrailsLog"): Promise<boolean> {
-  let rights: unknown;
-  try {
-    rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t));
-  } catch (error) {
-    // A service account has no user permissions page (404), yet with log/guardrailsLog
-    // admin its event pages answer for the whole factory. Do not break the reading.
-    if (error instanceof ReadError && error.message === "answered 404") return false;
-    throw error;
-  }
-  if (!isObject(rights)) throw new ReadError("unreadable", "permissions have another shape");
-  const own = rights[resource];
-  return !(Array.isArray(own) && own.includes("admin"));
+export type LogScope = "own" | "admin" | "unknown";
+
+/** Optional user metadata, not the log itself. A service account may get 404 here even when both logs are readable. */
+export async function archestraLogScopes(t: Target): Promise<Record<Act["from"], LogScope>> {
+  const rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t)).catch(() => undefined);
+  const scopeFor = (resource: "log" | "guardrailsLog"): LogScope => {
+    const grants = isObject(rights) ? rights[resource] : undefined;
+    if (!Array.isArray(grants) || !grants.every((g) => typeof g === "string")) return "unknown";
+    if (grants.includes("admin")) return "admin";
+    return grants.includes("read") ? "own" : "unknown";
+  };
+  return { actions: scopeFor("log"), guardrails: scopeFor("guardrailsLog") };
 }
 
 /** Who called which tool. The arguments and the answer are never taken, only whether it was an error. */
@@ -273,7 +267,8 @@ export async function archestraActions(t: Target): Promise<Reading> {
     const [id, at, server] = [idPart(c.id), time(c.createdAt), text(c.mcpServerName, 60)];
     // Listing tools is housekeeping between programs, not something somebody did.
     if (!id || !at || !server || c.method !== "tools/call") return [];
-    const tool = isObject(c.toolCall) ? text(c.toolCall.name, 120) : undefined;
+    // "server__tool": the server is named on its own, so only the tool is left.
+    const tool = isObject(c.toolCall) ? text(text(c.toolCall.name, 200)?.split("__").at(-1), 120) : undefined;
     const failed = isObject(c.toolResult) && c.toolResult.isError === true;
     return [{
       id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId), server,
@@ -282,7 +277,7 @@ export async function archestraActions(t: Target): Promise<Reading> {
       why: failed ? "Инструментът върна грешка. Подробностите са в Archestra." : undefined,
     }];
   });
-  return { rows: [], acts, own: await seesOnlyOwn(t, "log") };
+  return { rows: [], acts };
 }
 
 const NO = new Set(["deny", "denied", "block", "blocked", "reject", "rejected", "refuse", "refused"]);
@@ -322,7 +317,7 @@ export async function archestraGuardrails(t: Target): Promise<Reading> {
         : result === "unclear" ? "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." : undefined,
     }];
   });
-  return { rows: [], acts, own: await seesOnlyOwn(t, "guardrailsLog") };
+  return { rows: [], acts };
 }
 
 const amount = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
@@ -338,11 +333,27 @@ export async function archestraLimits(t: Target): Promise<Reading> {
   return { rows: [], facts: [{ label: "Лимити", value: String(limits.length) }, { label: "Достигнати лимити", value: String(reached) }] };
 }
 
+const AGENT_NUMBERS = [["Сесии за 24 часа", "sessions"], ["Грешки на модела за 24 часа", "failedRequests"], ["Ползвани инструменти за 24 часа", "toolCalls"], ["Разход за 24 часа", "billedCost"]] as const;
+const numbers = (agent: string, row: Json) => AGENT_NUMBERS.map(([label, field]) => {
+  const n = amount(row[field]);
+  return { agent, label, value: n === undefined ? "Не се чете" : field === "billedCost" ? `$${n.toFixed(2)}` : String(n) };
+});
+
 export async function archestraUsage(t: Target): Promise<Reading> {
-  const answer = await getJson(`${t.url}/api/statistics/overview?timeframe=24h`, archestraHeaders(t));
+  const [answer, byAgent] = await Promise.all([
+    getJson(`${t.url}/api/statistics/overview?timeframe=24h`, archestraHeaders(t)),
+    getJson(`${t.url}/api/statistics/agent-usage?timeframe=24h&groupBy=agent`, archestraHeaders(t)).catch(() => null),
+  ]);
   const [requests, tokens, cost] = isObject(answer) ? [amount(answer.totalRequests), amount(answer.totalTokens), amount(answer.totalCost)] : [];
   if (requests === undefined || tokens === undefined || cost === undefined) throw new ReadError("unreadable", "usage has another shape");
-  return { rows: [], facts: [
+  // Without member:read Archestra answers with the caller's own usage and does not say so. Then its total is
+  // smaller than that of the whole factory, and no agent gets a number.
+  const seen = isObject(byAgent) && isObject(byAgent.totals) && Array.isArray(byAgent.data) ? amount(byAgent.totals.requests) : undefined;
+  const whole = seen !== undefined && seen >= requests * 0.9;
+  const perAgent = !whole ? [] : [...numbers("", Object.fromEntries(AGENT_NUMBERS.map(([, field]) => [field, 0]))),
+    ...list((byAgent as Json).data, "usage by agent").flatMap((r) => { const id = idPart(r.agentId); return id ? numbers(id, r) : []; })];
+  return { rows: [], facts: [...perAgent,
+    ...(whole ? [] : [{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }]),
     { label: "Заявки за 24 часа", value: String(requests) }, { label: "Токени за 24 часа", value: String(tokens) },
     { label: "Разход за 24 часа", value: `$${cost.toFixed(2)}` },
   ] };
@@ -351,13 +362,20 @@ export async function archestraUsage(t: Target): Promise<Reading> {
 /* ---------- 9Router ---------- */
 
 /** The list shows what can be asked for, not whether a model answers. The rows say so. */
-export async function ninerouter(t: Target): Promise<Reading> {
+export async function ninerouter(t: Target, probes?: Config["probes"]): Promise<Reading> {
   const answer = await getJson(`${t.url}/v1/models`, { Authorization: `Bearer ${t.key}` });
   const models = list(isObject(answer) ? answer.data : undefined, "models");
   if (models.length === 0) throw new ReadError("unreadable", "the list of models is empty");
   const rows = models.filter((m) => m.owned_by === "combo").flatMap((m) => row("ninerouter", "combo", m.id, m.id, {
     kind: "model", state: "ok", about: "Комбинация от модели. Тук се вижда, че е настроена, не дали всеки модел отговаря.",
   }));
+  // Only a selected, currently listed model gets a separate row. A provider is not a model.
+  for (const a of probes?.aliases ?? []) {
+    if (!a.node.startsWith("ninerouter/model/") || (!probes?.paid && a.cost !== "free")) continue;
+    if (models.some((m) => m.owned_by !== "combo" && m.id === a.route)) {
+      rows.push(...row("ninerouter", "model", a.node.slice("ninerouter/model/".length), a.route, { kind: "model", state: "ok" }));
+    }
+  }
   // Hundreds of single models would bury the map, so they are counted by provider.
   const providers = Map.groupBy(models.filter((m) => m.owned_by !== "combo"), (m) => String(m.owned_by ?? ""));
   for (const [name, own] of providers) {

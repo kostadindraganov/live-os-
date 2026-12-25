@@ -100,9 +100,9 @@ export function mockSnapshot(now = Date.now()) {
     { from: "coolify", to: "proxmox", active: false },
   ];
 
-  // Two parts are refused on purpose: the screen must show how a missing permission looks.
+  // One part is refused on purpose: the screen must show how a missing permission looks.
   const sights: Sight[] = [
-    { id: "skills", state: "ok", readAt: fresh }, { id: "actions", state: "ok", readAt: fresh }, { id: "guardrails", state: "ok", readAt: fresh },
+    { id: "skills", state: "ok", readAt: fresh }, { id: "actions", state: "ok", scope: "admin", readAt: fresh }, { id: "guardrails", state: "ok", scope: "admin", readAt: fresh },
     { id: "limits", state: "ok", readAt: fresh, facts: [{ label: "Лимити", value: "4" }, { label: "Достигнати лимити", value: "0" }] },
     { id: "usage", state: "denied" },
   ];

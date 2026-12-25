@@ -1,4 +1,14 @@
 import { AbstractAgent, type AgentStateMutation, type RunAgentInput, runHttpRequest, transformHttpEventStream } from "@ag-ui/client";
+import { PROBLEM_KINDS, type Problem, type Target } from "@/lib/repair";
+
+type About = ({ nodeId: string } | { problem: Target }) & { explain?: true };
+/** The version of the problem that this very answer was about. Nothing else of the reply is trusted. */
+export type Explained = Pick<Problem, "kind" | "id" | "incident" | "repairable">;
+function explained(result: unknown): Explained | undefined {
+  const p = (result as { problem?: Partial<Explained> } | null | undefined)?.problem;
+  return p && PROBLEM_KINDS.includes(p.kind!) && typeof p.id === "string" && typeof p.incident === "string"
+    ? { kind: p.kind!, id: p.id, incident: p.incident, repairable: p.repairable === true } : undefined;
+}
 
 /** The only transport the browser knows is our authenticated, same-origin endpoint. */
 export class WorkersAgent extends AbstractAgent {
@@ -6,11 +16,11 @@ export class WorkersAgent extends AbstractAgent {
   private readonly csrf: string;
   private readonly continued: boolean;
   private readonly remember?: (token: string) => void;
-  private readonly about?: { nodeId: string; explain?: true };
+  private readonly about?: About;
   failure = "interrupted";
 
   constructor(threadId: string, csrf: string, continued: boolean, remember?: (token: string) => void,
-    about?: { nodeId: string; explain?: true }) {
+    about?: About) {
     super({ threadId, debug: false });
     this.csrf = csrf;
     this.continued = continued;
@@ -74,15 +84,16 @@ export class WorkersAgent extends AbstractAgent {
     this.addMessage({ id, role: "user", content: text });
     let answer = "";
     let completed = false;
+    let problem: Explained | undefined;
     await this.runAgent({ runId: crypto.randomUUID() }, {
       onStepStartedEvent: () => { receiving(); },
       onTextMessageEndEvent: ({ textMessageBuffer }) => { answer = textMessageBuffer; },
-      onRunFinishedEvent: ({ outcome }) => { completed = outcome === "success"; },
+      onRunFinishedEvent: ({ outcome, event }) => { completed = outcome === "success"; problem = explained(event.result); },
       onRunErrorEvent: ({ event }) => { this.failure = event.code ?? "interrupted"; },
       // Refusals are handled in the conversation. Don't also log them as uncaught SDK errors.
       onRunFailed: (): AgentStateMutation => ({ stopPropagation: true }),
     });
     if (!completed || !answer || this.request.signal.aborted) throw new Error("not completed");
-    return answer;
+    return { answer, problem };
   }
 }

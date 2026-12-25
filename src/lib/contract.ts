@@ -1,5 +1,7 @@
 import { z } from "zod";
+import type { AgentWeeks } from "./agent-week";
 import type { Audit } from "./scores";
+import type { ProblemStatus } from "./repair";
 import type { Supplies } from "./supplies";
 import { PILLARS, isPillar } from "./pillars";
 
@@ -39,8 +41,8 @@ const SourceNodeShape = z.object({
   independentFault: z.literal(true).optional(),
   role: Text(60).optional(),
   modelName: Text(96).optional(),
-  toolNames: z.array(Text(96)).max(24).optional(),
   catalogOnly: z.boolean().optional(),
+  answerCheck: z.object({ outcome: z.enum(["answered", "empty", "wrong", "transport", "unavailable", "pending"]), at: Time.optional() }).optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),
   lastUsedAt: Time.optional(),
@@ -74,6 +76,7 @@ export const SnapshotEnvelope = z.object({
   supplies: z.unknown().optional(),
   history: z.unknown().optional(),
   backups: z.unknown().optional(),
+  weekly: z.unknown().optional(),
   removed: z.array(Id).max(3000).optional(),
   links: z.array(z.unknown()).max(6000).default([]),
   // Both came later than the rest. A bad list here must not cost us the map, so it only counts as not sent.
@@ -88,6 +91,8 @@ export const Sight = z.object({
   id: z.enum(SIGHTS),
   /** own: it answers, but only with the reader's own rows, so silence proves nothing. pending: not read yet. */
   state: z.enum(["ok", "own", "denied", "unreachable", "unreadable", "pending"]),
+  /** Only the scope of this log read. Successful transport is not proof of organization-wide access. */
+  scope: z.enum(["admin", "own", "unknown"]).optional().catch("unknown"),
   /** The last time it was really read. */
   readAt: Time.optional(),
   facts: z.array(z.object({ label: Text(60), value: Text(60) })).max(6).optional(),
@@ -106,7 +111,8 @@ export const ActionEvent = z.object({
   result: z.enum(["blocked", "suspicious", "failed", "unclear", "allowed"]),
   why: Text(400).optional(),
 });
-export type ActionEvent = z.output<typeof ActionEvent>;
+/** The site derives status from the result; a collector-supplied UI status is never trusted. */
+export type ActionEvent = z.output<typeof ActionEvent> & { status?: ProblemStatus };
 
 export const CHANNELS = ["alerts", "reports", "scripts", "diagnostics", "learning"] as const;
 export const ChannelId = z.enum(CHANNELS);
@@ -163,6 +169,7 @@ export interface StatusView {
   audit?: Audit | null;
   /** undefined: the collector does not send it. null: unreadable. */
   supplies?: Supplies | null;
+  weekly?: AgentWeeks | null;
   nodes: NodeView[];
   links: SourceLink[];
 }

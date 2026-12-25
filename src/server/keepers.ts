@@ -11,7 +11,8 @@ import {
 } from "@/lib/contract";
 import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
-import { publicId, scrub, scrubDeep } from "./scrub";
+import { publicId, scrubDeep } from "./scrub";
+import { readWeek } from "./agent-week";
 import { readRatings } from "./audit";
 import { readBackups } from "./backups";
 import { readHistory } from "./history";
@@ -89,6 +90,7 @@ export class SnapshotKeeper extends Keeper {
   supplies: ReturnType<typeof readSupplies>;
   history: ReturnType<typeof readHistory> = null;
   backups: ReturnType<typeof readBackups> = null;
+  weekly: ReturnType<typeof readWeek>;
   private lastAudit = -Infinity;
   private retired = new Set<string>();
   private nodes = new Map<string, { node: SourceNode; misses: number }>();
@@ -131,8 +133,7 @@ export class SnapshotKeeper extends Keeper {
       const problemSince = parsed.data.state !== "blocked" ? undefined
         : problem && Date.parse(problem) <= Date.parse(observedAt) ? problem
         : prior?.state === "blocked" ? prior.problemSince ?? prior.observedAt : observedAt;
-      valid.set(id, scrubDeep({ ...parsed.data, observedAt, stoppedSince, problemSince,
-        toolNames: parsed.data.kind === "agent" ? parsed.data.toolNames?.map(scrub) : undefined }));
+      valid.set(id, scrubDeep({ ...parsed.data, observedAt, stoppedSince, problemSince }));
     }
     if (envelope.nodes.length > 0 && valid.size === 0) throw new UnusablePayload("no readable nodes");
 
@@ -164,6 +165,7 @@ export class SnapshotKeeper extends Keeper {
     this.backups = readBackups(envelope.backups, latest);
     this.history = readHistory(envelope.history, latest);
     this.supplies = readSupplies(envelope.supplies, latest);
+    this.weekly = readWeek(envelope.weekly, latest);
     const audit = readRatings(envelope.audit, latest);
     this.audit = audit && Date.parse(audit.auditedAt) < this.lastAudit ? null : audit;
     if (this.audit) this.lastAudit = Date.parse(this.audit.auditedAt);

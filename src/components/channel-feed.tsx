@@ -9,6 +9,7 @@ import { Inbox, useApprovalNotices } from "./inbox";
 import { Diagnosis } from "./diagnosis";
 import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
+import { ProblemActions } from "./problem-actions";
 import { SampleNotice } from "./sample-notice";
 import { ScriptInventory } from "./script-inventory";
 
@@ -86,6 +87,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
                       </Link>
                     )}
                   </p>
+                  {item.level !== "info" && !item.approvalNotice && item.transition !== "recovered" && <ProblemActions kind="feed" id={item.id} label={item.title} row />}
                 </article>
               </li>
             );

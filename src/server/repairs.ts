@@ -15,7 +15,7 @@ import { scrub } from "./scrub";
 import { isAllowedSourceUrl } from "./source-url";
 
 const receipt = z.object({ id: z.string().regex(/^[a-z0-9._:#-]{1,80}$/i), url: z.url(), status: z.enum(["created", "working", "done", "blocked", "awaiting_approval"]), incident: z.string().regex(/^[a-f0-9]{64}$/) });
-export interface Incident extends Target { title: string; description: string; since: string; owner: string; approval: boolean }
+export interface Incident extends Omit<Target, "kind"> { kind: "node" | "task"; title: string; description: string; since: string; owner: string; approval: boolean }
 const sensitive = (text: string) => !!forbiddenIn(text) || /security|сигурност|уязвим|изтичане|breach|unauthori[sz]ed|достъп|сертификат|\bcve-/iu.test(text);
 
 /** The caller identifies a target. Neither routing, error text nor authority comes from the client. */
