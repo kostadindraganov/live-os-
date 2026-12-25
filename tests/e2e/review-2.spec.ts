@@ -98,12 +98,12 @@ test("leaving the map during a pulse does not play it again", async ({ page }) =
     w.starts = [];
     w.ends = 0;
     document.addEventListener("animationstart", (e) => {
-      if (e.animationName !== "pulse") return;
+      if (e.animationName !== "flow") return;
       w.starts.push(performance.now());
       // Held at its start, so that a slow machine can still leave before the end.
       for (const a of (e.target as Element).getAnimations()) a.pause();
     });
-    document.addEventListener("animationend", (e) => { if (e.animationName === "pulse") w.ends++; });
+    document.addEventListener("animationend", (e) => { if (e.animationName === "flow") w.ends++; });
   });
   const read = () => page.evaluate(() => {
     const { starts, ends } = window as unknown as { starts: number[]; ends: number };

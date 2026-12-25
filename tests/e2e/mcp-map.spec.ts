@@ -11,7 +11,8 @@ async function scripted(page: Page) {
   await page.route("**/api/status", (route) => route.fulfill({ json: current }));
   return async (change: (nodes: StatusView["nodes"]) => StatusView["nodes"], seconds: number) => {
     current = {
-      ...body, nodes: change(structuredClone(body.nodes)),
+      // The lines are quiet too: a stream on one of them also moves the building at its end.
+      ...body, nodes: change(structuredClone(body.nodes)), links: body.links.map((l) => ({ ...l, active: false })),
       source: { ...body.source, generatedAt: new Date(Date.parse(body.source.generatedAt!) + seconds * 1000).toISOString() },
     };
     const done = page.waitForResponse("**/api/status");

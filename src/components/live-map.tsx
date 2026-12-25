@@ -3,6 +3,7 @@
 import { Building2, User, Users, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { NodeView } from "@/lib/contract";
+import { receivers } from "@/lib/flow";
 import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
 import {
   ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, isActive, isUnit, scopeText, stateOf,
@@ -81,12 +82,31 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
     const at = spots.get(unit.id);
     if (!at) return [];
     const d = road(plan, { x: core.x, y: (core.y / 100) * height }, { x: at.x, y: (at.y / 100) * height });
-    return [{ id: unit.id, d, state: stateOf(unit, now), live: isActive(unit, now) }];
+    return [{ id: unit.id, d, live: isActive(unit, now), failed: unit.failed }];
   });
   const all = roads.map((r) => r.d).join(" ");
+  const systems = links.flatMap((link) => {
+    const [a, b] = [spots.get(link.from), spots.get(link.to)];
+    const [from, to] = [byId.get(link.from), byId.get(link.to)];
+    if (!a || !b || !from || !to) return [];
+    const [ay, by] = [(a.y / 100) * height, (b.y / 100) * height];
+    // Bend sideways only when a third building stands on the straight way.
+    const inTheWay = [...spots].some(([id, s]) =>
+      id !== link.from && id !== link.to && Math.abs(a.x - b.x) < 5 && Math.abs(s.x - a.x) < 5 &&
+      s.y > Math.min(a.y, b.y) && s.y < Math.max(a.y, b.y));
+    const bend = inTheWay ? (plan === NARROW ? 34 : 14) : 0;
+    const states = [stateOf(from, now), stateOf(to, now)];
+    const stale = states.includes("unknown") || states.includes("not_connected");
+    return [{
+      id: `${link.from}>${link.to}`, d: `M${a.x},${ay} Q${(a.x + b.x) / 2 + bend},${(ay + by) / 2} ${b.x},${by}`,
+      stale, live: link.active && !stale, failed: link.failed,
+    }];
+  });
+  const streams = [...roads, ...systems].filter((r) => r.live);
 
   // On a small map the rows are taller than drawn. The ground stretches with them, so the roads still end at the buildings.
   return (
+    <>
     <svg className={`absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
       <Terrain height={height} />
       {roads.length > 0 && (
@@ -96,45 +116,33 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
           {roads.filter((r) => r.live).map((r) => (
             <g key={r.id} data-road={r.id}>
               <path className="path-live" d={r.d} strokeWidth={0.32 * scale} />
-              {pulse && <path key={pulse} className="path-pulse" d={r.d} pathLength={100} strokeWidth={0.34 * scale} onAnimationEnd={onPulseEnd} />}
             </g>
           ))}
         </g>
       )}
-      {links.map((link) => {
-        const [a, b] = [spots.get(link.from), spots.get(link.to)];
-        const [from, to] = [byId.get(link.from), byId.get(link.to)];
-        if (!a || !b || !from || !to) return null;
-        const [ay, by] = [(a.y / 100) * height, (b.y / 100) * height];
-        // Bend sideways only when a third building stands on the straight way.
-        const inTheWay = [...spots].some(([id, s]) =>
-          id !== link.from && id !== link.to && Math.abs(a.x - b.x) < 5 && Math.abs(s.x - a.x) < 5 &&
-          s.y > Math.min(a.y, b.y) && s.y < Math.max(a.y, b.y));
-        const bend = inTheWay ? (plan === NARROW ? 34 : 14) : 0;
-        const d = `M${a.x},${ay} Q${(a.x + b.x) / 2 + bend},${(ay + by) / 2} ${b.x},${by}`;
-        const states = [stateOf(from, now), stateOf(to, now)];
-        const stale = states.includes("unknown") || states.includes("not_connected");
-        const live = link.active && !stale;
-        return (
-          <g key={`${link.from}>${link.to}`} data-link={live ? "active" : stale ? "stale" : "idle"}>
-            <path className="path-bed" d={d} strokeWidth={1.35 * scale} transform="translate(0 0.18)" />
-            <path className="path-top" d={d} strokeWidth={1.05 * scale} />
-            {stale && <path className="path-stale" d={d} strokeWidth={0.22 * scale} />}
-            {live && <path className="path-live" d={d} strokeWidth={0.42 * scale} />}
-            {live && pulse && (
-              <path
-                key={pulse}
-                className="path-pulse"
-                d={d}
-                pathLength={100}
-                strokeWidth={0.42 * scale}
-                onAnimationEnd={onPulseEnd}
-              />
-            )}
-          </g>
-        );
-      })}
+      {systems.map(({ id, d, live, stale }) => (
+        <g key={id} data-link={live ? "active" : stale ? "stale" : "idle"}>
+          <path className="path-bed" d={d} strokeWidth={1.35 * scale} transform="translate(0 0.18)" />
+          <path className="path-top" d={d} strokeWidth={1.05 * scale} />
+          {stale && <path className="path-stale" d={d} strokeWidth={0.22 * scale} />}
+          {live && <path className="path-live" d={d} strokeWidth={0.42 * scale} />}
+        </g>
+      ))}
     </svg>
+    {pulse && streams.length > 0 && (
+      <svg key={pulse} data-streams={streams.length} className={`flow-layer absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true"
+        onAnimationEnd={onPulseEnd}>
+        {streams.map(({ id, d, failed }) => (
+          <g key={id} className="flow" data-stream={id} data-failed={failed === true}>
+            <path className="flow-tail flow-glow" d={d} pathLength={100} strokeWidth={1.7 * scale} />
+            <path className="flow-tail" d={d} pathLength={100} strokeWidth={0.5 * scale} />
+            <path className="flow-body" d={d} pathLength={100} strokeWidth={0.95 * scale} />
+            <path className="flow-head" d={d} pathLength={100} strokeWidth={0.5 * scale} />
+          </g>
+        ))}
+      </svg>
+    )}
+    </>
   );
 }
 
@@ -163,11 +171,13 @@ function UnitFacts({ node }: { node: NodeView }) {
 
 const WAVE = { affected: "#78869d", snoozed: "#78869d", blocked: "var(--color-blocked)", stopped: "#78869d", unknown: "#78869d", not_connected: "#78869d" } as const;
 
-function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
+function MapNode({ node, narrow, wide, pressed, pulse, receives, isNew, onSelect }: {
   node: NodeView;
   narrow: { x: number; y: number } | undefined;
   wide: { x: number; y: number } | undefined;
   pressed: boolean;
+  /** A stream ends here, so it moves when the first packet arrives. */
+  receives: boolean;
   /** The snapshot whose traffic is being shown right now, if any. */
   pulse: string | null;
   /** It was not there when the map was opened. */
@@ -179,6 +189,8 @@ function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
   const state = stateOf(node, now);
   const unit = isUnit(node);
   const active = isActive(node, now);
+  const moving = pulse !== null && (active || receives) && state === "ok";
+  const late = receives ? "on-arrival" : "";
   // A change of state is an event too. It is noticed here once and shown once.
   const [shown, setShown] = useState({ state, changes: 0 });
   if (shown.state !== state) setShown({ state, changes: shown.changes + 1 });
@@ -212,10 +224,10 @@ function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
     >
       <span className={`relative block ${arriving ? "arrive" : ""}`} onAnimationEnd={(e) => e.animationName === "arrive" && setArriving(false)}>
         {shown.changes > 0 && (
-          <span key={shown.changes} className="wave" data-event="state" style={{ "--wave": state === "ok" ? glazeOf(node.id) : WAVE[state] } as CSSProperties} />
+          <span key={`change ${shown.changes}`} className="wave" data-event="state" style={{ "--wave": state === "ok" ? glazeOf(node.id) : WAVE[state] } as CSSProperties} />
         )}
-        {active && pulse && <span key={pulse} className="wave" data-event="traffic" style={{ "--wave": "var(--color-cobalt)" } as CSSProperties} />}
-        <span key={active && pulse ? pulse : "still"} className={`block ${active && pulse ? "hop" : ""}`}>
+        {moving && <span key={`wave ${pulse}`} className={`wave ${late}`} data-event="traffic" style={{ "--wave": "var(--color-cobalt)" } as CSSProperties} />}
+        <span key={moving ? pulse : "still"} className={`block ${moving ? `hop ${late}` : ""}`}>
           <Building id={node.id} shape={unit ? "mcp" : node.id} state={state} active={active} pegs={pegs} />
         </span>
         {unit ? null : blocked > 0 ? (
@@ -249,6 +261,10 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
   const [pulse, endPulse] = usePulse();
   const narrow = place(NARROW, ids, unitIds, showAll);
   const wide = place(WIDE, ids, unitIds, showAll);
+  const links = useLive((s) => s.status.links);
+  const received = receivers([
+    ...links.map((l) => { const from = tree.byId.get(l.from); return { to: l.to, live: l.active && !!from && stateOf(from, now) === "ok" }; }), ...units.map((u) => ({ to: u.id, live: isActive(u, now) })),
+  ]);
   const stopped = units.filter((n) => stateOf(n, now) === "blocked" || stateOf(n, now) === "stopped").length;
   const foldable = [
     units.length > NARROW.dock.shown || "only-wide",
@@ -270,7 +286,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           return (
             <MapNode
               key={node.id} node={node} narrow={n} wide={w} pressed={node.id === selectedId}
-              pulse={pulse} isNew={!known.has(node.id)} onSelect={onSelect}
+              pulse={pulse} receives={received.has(node.id)} isNew={!known.has(node.id)} onSelect={onSelect}
             />
           );
         })}
