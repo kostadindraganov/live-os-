@@ -39,7 +39,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
       ) : (
         <ul className="mt-2 divide-y divide-edge">
           {blocked.slice(0, SHOWN).map((n) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n, now)}>
-            {Actions && <Actions kind="node" id={n.id} label={n.label} row />}</NodeRow>)}
+            {Actions ? <Actions kind="node" id={n.id} label={n.label} row /> : <div className="h-15" />}</NodeRow>)}
         </ul>
       )}
       <Link href="/channels/diagnostics" className="btn btn-plain mt-4 w-full">
