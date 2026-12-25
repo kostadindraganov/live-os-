@@ -3,6 +3,7 @@
 import { ArrowUp, MapPin, MessagesSquare, Plus, Square, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { leaveToLogin, useLiveStore } from "../live-store";
+import type { ProblemRef } from "@/lib/repair";
 import { Tile } from "../tile";
 import { Repair, repairMessage, submitRepair } from "../repair";
 import { Answer } from "./answer";
@@ -28,7 +29,8 @@ const COPY: Record<string, string> = {
 };
 const UNSENT = new Set(["400", "403", "404", "409", "424", "415", "429", "503", "client", "looks_like_key", "routing", "not_sent"]);
 const QUESTIONS = ["Какво не работи в момента?", "Кое е най-важно да се оправи първо?"];
-type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string };
+/** `about`: the problem that this answer explained. The buttons under it are for that one, whatever is open now. */
+type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string; about?: ProblemRef };
 /** `text` is what was submitted. The box may change while the answer is on its way. */
 type Pending = { text: string; explain?: true; agent?: WorkersAgent };
 
@@ -47,19 +49,6 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   const [topic, setTopic] = useState<Topic | null>(null);
   const [phase, setPhase] = useState<"idle" | "sending" | "receiving">("idle");
   const busy = phase !== "idle";
-  const prepared = useChat((s) => s.prepared);
-  const fillPrepared = useEffectEvent(() => {
-    if (!prepared || busy || draft) return;
-    setTopic(null); setDraft(prepared);
-    chat.setState({ prepared: undefined });
-    box.current?.focus();
-  });
-  useEffect(() => {
-    if (!prepared || busy) return;
-    const frame = requestAnimationFrame(() => fillPrepared());
-    return () => cancelAnimationFrame(frame);
-  }, [prepared, busy]);
-
   useEffect(() => () => {
     pending.current?.agent?.abortRun();
     pending.current = null;
@@ -73,11 +62,11 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
     area.scrollTop = Math.min(top, area.scrollHeight);
   }, [lines]);
 
-  const append = (who: Line["who"], text: string) => {
+  const append = (who: Line["who"], text: string, about?: ProblemRef) => {
     const area = view.current;
     follow.current = who === "Ти" || !area || area.scrollHeight - area.scrollTop - area.clientHeight < 96;
     const id = crypto.randomUUID();
-    setLines((list) => [...list.slice(-79), { id, who, text }]);
+    setLines((list) => [...list.slice(-79), { id, who, text, about }]);
   };
   // Keep the original draft in the field until the turn may have reached Archestra.
   // A refusal must never be recorded as a sent message, even for a new conversation.
@@ -105,12 +94,14 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       if (pending.current !== job) return;
       const id = thread.current ?? crypto.randomUUID();
       job.agent = new WorkersAgent(id, store.getState().csrfToken, thread.current !== null,
-        (csrfToken) => store.setState({ csrfToken }), about ? { nodeId: about.id, explain } : undefined);
-      const answer = await job.agent.ask(text, () => { if (pending.current === job) setPhase("receiving"); });
+        (csrfToken) => store.setState({ csrfToken }), !about ? undefined
+          : about.kind === "node" ? { nodeId: about.id, explain } : { problem: { kind: about.kind, id: about.id }, explain });
+      const { answer, problem } = await job.agent.ask(text, () => { if (pending.current === job) setPhase("receiving"); });
       if (pending.current !== job) return;
       thread.current = id;
       commit(job);
-      append("Archestra", answer);
+      const fixable = explain && about && problem?.repairable !== false;
+      append("Archestra", answer, fixable ? { kind: problem?.kind ?? about.kind, id: problem?.id ?? about.id, incident: problem?.incident } : undefined);
       if (!chat.getState().open) chat.setState({ unread: true });
     } catch {
       if (pending.current !== job) return;
@@ -127,15 +118,16 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       }
     }
   };
-  const [ordered, setOrdered] = useState<string | null>(null);
+  const [ordered, setOrdered] = useState<ProblemRef | null>(null);
   const [creating, setCreating] = useState(false);
   const order = async (text: string) => {
-    const id = topic?.id ?? new URL(window.location.href).searchParams.get("node");
+    const open = new URL(window.location.href).searchParams.get("node");
+    const target: ProblemRef | null = topic ? { kind: topic.kind, id: topic.id } : open ? { kind: "node", id: open } : null;
     setDraft(""); append("Ти", text);
-    if (!id) return append("Състояние", "Отвори червения възел, за да знам кой проблем имаш предвид.");
+    if (!target) return append("Състояние", "Отвори червения възел, за да знам кой проблем имаш предвид.");
     setCreating(true);
-    const r = await submitRepair({ kind: "node", id }, store.getState().csrfToken);
-    setCreating(false); setOrdered(r.receipt ? id : null); append("Състояние", repairMessage(r));
+    const r = await submitRepair(target, store.getState().csrfToken);
+    setCreating(false); setOrdered(r.receipt ? target : null); append("Състояние", repairMessage(r));
   };
   const send = () => {
     const text = draft.trim();
@@ -167,7 +159,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
         <Tile Icon={MessagesSquare} color="#a53fb8" />
         <div className="ml-2 min-w-0 flex-1">
           <h2 id="chat-title" tabIndex={-1} className="text-xl leading-tight font-bold outline-none">Чат</h2>
-          <p className="text-soft">{ready ? "Само обяснява, нищо не променя" : "Не е свързан"}</p>
+          <p className="text-soft">{ready ? "Обяснява. Оправя само с бутон" : "Не е свързан"}</p>
         </div>
         {lines.length > 0 && (
           <button type="button" disabled={busy} className={HEAD} title="Нов разговор"
@@ -199,13 +191,14 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
           </>
         )}
         <div ref={log} role="log" aria-label="Съобщения" className="space-y-4">
-          {lines.map(({ id, who, text }) => (
+          {lines.map(({ id, who, text, about }) => (
             <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ask px-4 py-2 text-white"
               : who === "Archestra" ? "rounded-2xl rounded-bl-md bg-white px-4 py-4 shadow-sheet" : "border-l-2 border-soft pl-4"}>
               <h3 className={who === "Ти" ? "sr-only" : "font-bold text-soft"}>{who}</h3>
               <div className="text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {who === "Archestra" ? <Answer text={text} /> : text}
               </div>
+              {about && <div className="mt-4 empty:hidden"><Repair {...about} later /></div>}
             </article>
           ))}
         </div>
@@ -216,11 +209,6 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       </div>
       {ready && (
         <form className="border-t border-edge bg-white px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); send(); }}>
-          {prepared && !busy && draft && (
-            <button type="button" className="min-h-12 text-left font-semibold underline" onClick={() => {
-              setTopic(null); setDraft(prepared); chat.setState({ prepared: undefined }); box.current?.focus();
-            }}>Замени черновата с въпроса за задачата</button>
-          )}
           {topic && (
             <div data-topic={topic.id}>
               <p className="flex items-center gap-2 font-semibold">
@@ -229,10 +217,9 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
                   <X aria-hidden="true" className="size-5" /><span className="sr-only">Махни темата {topic.label}</span>
                 </button>
               </p>
-              <Repair key={`${topic.id}-${ordered}`} kind="node" id={topic.id} />
             </div>
           )}
-          {!topic && ordered && <Repair key={ordered} kind="node" id={ordered} />}
+          {ordered && <Repair key={`${ordered.kind}:${ordered.id}`} {...ordered} />}
           <label className="sr-only" htmlFor="chat-input">Съобщение</label>
           <div className="flex items-end gap-2">
             <textarea ref={box} id="chat-input" rows={1} maxLength={4000} readOnly={busy} value={draft}

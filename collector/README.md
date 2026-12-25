@@ -11,7 +11,7 @@ Deployed on ops-scripts 2026-12-25.
 | Archestra | `/api/agents`, `/api/internal_mcp_catalog`, `/api/mcp_server` | Service account with `agent:read`, `mcpGateway:read`, `mcpServerInstallation:read` |
 | Archestra: skills | `/api/skills`, without their text | the same account, `skill:read` |
 | Archestra: who did what | `/api/mcp-tool-calls`, `/api/openappa/guardrail-events`, `/api/user/permissions` | `log:read` + `log:admin`, `guardrailsLog:read` + `guardrailsLog:admin` |
-| Archestra: limits and cost | `/api/limits`, `/api/statistics/overview` | `llmLimit:read`, `usage:read` |
+| Archestra: limits and cost | `/api/limits`, `/api/statistics/overview`, `/api/statistics/agent-usage` | `llmLimit:read`, `usage:read`, and `member:read` for the numbers of each agent |
 | 9Router | `/v1/models` | API key. 9Router has no read-only kind, so make a separate one: whoever holds it can also call models. |
 | Coolify | `/api/v1/resources` | API token with `read` only |
 | TrueForge | `/api/v1/agents` | None, unless login is switched on there |
@@ -30,15 +30,32 @@ read/use grants (or grant the collector account read) and they appear within a m
 What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
 Archestra, 9Router and TrueForge do not report whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
 
-## Rights that are still missing
+## Archestra: reads and coverage
 
-Each of the last three rows above is read on its own. A refusal is not an alarm and does not fail `--once`: the panel of Archestra says
-"не се чете" and names the right. It lights up within a minute after the role gets it, without a change here.
+A 401/403 on a data endpoint stays `denied` for that source. Old rows keep their old `readAt`. This is neither a system outage nor a
+reason to change credentials. After a successful log read, the collector checks user permissions once per cycle for both logs:
 
-**`log:read` and `guardrailsLog:read` alone are not enough.** With them Archestra answers only with the rows of the asking account, so the log would
-look quiet whatever the others do. The collector asks for its own rights and then sends `own` instead of `ok`. `admin` on these two
-resources also lets the holder of the key read the content of every log. The collector takes only who, which tool, when and how it ended,
-but the key itself can do more. That is a decision for Kostadin.
+| Evidence for this resource | `state` | `scope` |
+|---|---|---|
+| Explicit `admin` | `ok` | `admin` (organization) |
+| `read` without `admin` | `own` | `own` (only this account) |
+| User lookup fails, e.g. a service account gets 404, or the grant is missing or malformed | `ok` | `unknown` |
+
+A successful read is not proof of coverage. The site shows the events even with unknown scope and does not declare the log clear.
+`log:admin` and `guardrailsLog:admin` allow broader access to log content. Do not add them just to remove a warning.
+The agent list requests `includeTools=false` and uses only `toolsCount`. Tool names are not part of profiles or cached rows.
+See upstream [agents](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/agent.ts#L302-L310),
+[tool calls](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/mcp-tool-call.ts)
+and [Guardrails](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/openappa-external-consults/openappa-external-consults.routes.ts#L138).
+
+### Verify an upgrade
+
+1. Deploy the site first: an old UI cannot distinguish unknown coverage from full coverage. Update the collector to the same reviewed revision.
+2. On the collector host, restart only `live-os-collector` and confirm the service is active. Keep its state and its own identity.
+3. After the operator changes the role, allow one fresh poll. Signed in, check `/api/activity`: `mode=live`, `source.state=ok`,
+   and `readAt` after both the restart and the grant for `actions`, `guardrails`, `limits` and `usage`. Inspect the log scopes separately.
+   `--once` with the existing settings prints the same sight fields for a new, independent read. Its exit status and `/health` alone do not prove access.
+4. Check `/api/status` and one agent panel: only the count is present. No need to export payloads, account data or event text.
 
 Checks whose answer is in words we do not know are `unclear`, never "allowed". The words were taken from the public source of Archestra
 (25.12.2026) and still have to be compared with real rows once the rights are there.

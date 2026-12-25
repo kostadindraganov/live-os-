@@ -43,7 +43,7 @@ export async function getStatus(): Promise<StatusView> {
   await statusPoller.refresh();
   const now = Date.now();
   const view = snapshot.view();
-  return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit, supplies: snapshot.supplies,
+  return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly,
     // Poll health describes this read. The last accepted observations have their own deadlines.
     nodes: withSnoozes(db(), groupFailures(view.nodes, now), now) };
 }

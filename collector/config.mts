@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
+import { reportFields, type ReportsTarget } from "./reports.mts";
+import { aliases, type Plan } from "./answers.mts";
 
 /** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
 export interface Target { url: string; key: string }
@@ -25,6 +27,8 @@ export interface Config {
   certificateHosts: string[];
   /** The number of a guest in Proxmox and the systems that live in it. */
   guests: Map<number, string[]>;
+  probes?: Plan;
+  reports?: ReportsTarget;
   audit?: Target & { view?: string; datesView?: string };
 }
 
@@ -97,6 +101,32 @@ export function readConfig(env: Env): Config {
     if (datesView && (!view || !/^[a-z0-9_-]{1,80}$/i.test(datesView))) throw new Error("Invalid audit dates view");
     audit = { url: url.href, key, view, datesView };
   }
+  let probes: Plan | undefined;
+  if (env.ANSWER_PROBES_FILE) {
+    const url = new URL(env.ANSWER_PROBE_URL ?? "");
+    const key = readKeyFrom(env, "ANSWER_PROBE_KEY");
+    if (url.search || url.username || url.password || url.hash ||
+        !(url.protocol === "https:" || (url.protocol === "http:" && isPrivateHost(url.hostname)))) throw Error("Invalid answer endpoint");
+    if (!key || key === readKey || key === audit?.key || Object.values(targets).some((t) => key === t.key)) throw Error("A dedicated probe credential is required");
+    let rows: unknown;
+    try { rows = JSON.parse(readFileSync(env.ANSWER_PROBES_FILE, "utf8")); } catch { throw Error("Unreadable probe allowlist"); }
+    probes = { url: url.href, key, aliases: aliases(rows), paid: env.ANSWER_ALLOW_METERED === "yes" };
+  }
+  let reports: ReportsTarget | undefined;
+  if (env.AGENT_REPORTS_URL) {
+    const url = new URL(env.AGENT_REPORTS_URL);
+    const view = env.AGENT_REPORTS_VIEW?.trim() || undefined;
+    if (url.username || url.password || url.search || url.hash || (view && !/^[a-z0-9_-]{1,80}$/i.test(view)) ||
+      !(url.protocol === "https:" || (url.protocol === "http:" && isPrivateHost(url.hostname)))) throw Error("Invalid agent reports source");
+    const key = readKeyFrom(env, "AGENT_REPORTS_KEY");
+    if (!key || key===readKey || key===probes?.key || key===audit?.key || Object.values(targets).some(t=>t.key===key)) throw Error("Dedicated report reader required");
+    let fields: ReportsTarget["fields"];
+    if (env.AGENT_REPORTS_COLUMNS_FILE) {
+      try { fields = reportFields(JSON.parse(readFileSync(env.AGENT_REPORTS_COLUMNS_FILE,"utf8"))); }
+      catch { throw Error("Invalid reports column mapping"); }
+    }
+    reports={url:url.href,key,view,fields};
+  }
   const factsDir = env.COLLECTOR_FACTS_DIR?.trim() || null;
   if (factsDir && !factsDir.startsWith("/")) throw new Error("COLLECTOR_FACTS_DIR must be a full path");
   const certificateHosts = [...new Set((env.COLLECTOR_CERT_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean))];
@@ -109,7 +139,7 @@ export function readConfig(env: Env): Config {
   }
   return {
     factsDir, certificateHosts, guests,
-    host, port, readKey, targets, audit, scripts: scripts === "systemd",
+    host, port, readKey, targets, audit, probes, reports, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyIgnore: new Set((env.NOTIFY_IGNORE_EVENTS ?? "").split(",").map((id) => id.trim()).filter(Boolean)),

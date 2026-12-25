@@ -6,6 +6,7 @@ import { type Judged, SUPPLY_LABEL, type SupplyKind, judgeAll } from "@/lib/supp
 import { ageText } from "@/lib/state";
 import { useLive } from "./live-store";
 import { Num } from "./num";
+import { ProblemActions } from "./problem-actions";
 import { PROBLEM, Tile } from "./tile";
 
 const SIGN: Record<SupplyKind, [LucideIcon, string]> = {
@@ -38,6 +39,7 @@ function Line({ item }: { item: Judged }) {
           <dt>Проверено</dt><dd className="text-right text-ink"><Num>{supply.checkedAt ? ageText(supply.checkedAt, now) : "Никога"}</Num>{supply.checkedAt && old && ". Стара проверка"}</dd>
           <dt>Източник</dt><dd className="text-right break-words text-ink">{supply.source}</dd>
         </dl>
+        {(tone === "problem" || tone === "soon") && <ProblemActions kind="supply" id={supply.id} label={supply.label} row />}
       </details>
     </li>
   );

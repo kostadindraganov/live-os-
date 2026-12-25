@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { type IncomingMessage, type Server, createServer } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -94,7 +94,9 @@ beforeEach(async () => {
   rights = { log: ["read"], guardrailsLog: ["read"] };
   routes = {
     "/arch/api/agents": (req) => {
-      const offset = Number(new URL(req.url!, "http://x").searchParams.get("offset"));
+      const query = new URL(req.url!, "http://x").searchParams;
+      if (query.get("includeTools") !== "false") return { status: 400 }; // only a count is needed
+      const offset = Number(query.get("offset"));
       const all = [...Array.from({ length: 101 }, (_, i) => agent(i + 1, `Агент ${i + 1}`)), agent(200, "Coding gateway", { agentType: "mcp_gateway", scope: "team" }), agent(201, "QM", { agentType: "mcp_gateway", scope: "org", slug: "qm" }), agent(202, "live-os-collector-2", { agentType: "mcp_gateway", scope: "org", slug: "live-os-collector-2" })];
       return { body: { data: all.slice(offset, offset + 100), pagination: { hasNext: offset + 100 < all.length } } };
     },
@@ -194,6 +196,8 @@ describe("collector: what it sends", () => {
     const view = snapshot.view().nodes;
     const kinds = (parent: string, kind: string) => view.filter((n) => n.parentId === parent && n.kind === kind).length;
     expect(kinds("archestra", "agent")).toBe(101); // both pages
+    expect(find(c, `archestra/agent/${uuid(1)}`)?.toolsCount).toBe(6);
+    expect(c.documents!.status).not.toContain("toolNames");
     expect(kinds("archestra", "service")).toBe(1); // only the collector's own gateway stays inside
     // A new bot gateway stands on the map by itself, with a line to Archestra. No manual list.
     expect(find(c, "client/qm")).toMatchObject({ label: "QM", kind: "client", state: "ok" });
@@ -308,7 +312,7 @@ describe("collector: skills, the log, limits and usage", () => {
       { type: "yell", yell: { id: uuid(4100), agentId: null, agent: { name: "Researcher" }, message: "Нямам достъп.", createdAt: ago(5), resolvedAt: null, caller: { email: CANARY } } },
     ], pagination: { hasNext: false } } });
     const call = (n: number, extra: object = {}) => ({ id: uuid(5000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: ago(n), userName: "Kostadin",
-      toolCall: { id: "t", name: "get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
+      toolCall: { id: "t", name: "github__get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
     routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data: [
       call(1), call(2, { toolResult: { isError: true, content: CANARY } }), call(3, { agentId: uuid(201), toolCall: { __redacted: "log_content_policy" } }), call(4, { method: "tools/list" }),
     ], pagination: { hasNext: false } } });
@@ -330,6 +334,25 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(status(c).nodes.filter((n) => n.kind === "skill")).toMatchObject([{ issues: 1, about: expect.stringContaining("не мина") }]);
   });
 
+  it("gives each agent its own numbers, and none at all when Archestra answers for the asking account only", async () => {
+    const { c } = start();
+    open();
+    const usage = (requests: number) => () => ({ body: { totals: { requests }, data: [
+      { agentId: uuid(1), agentName: CANARY, requests, failedRequests: 2, toolCalls: 7, sessions: 3, totalTokens: 9, billedCost: 0.5, subscriptionCost: 0 },
+      { agentId: null, agentName: CANARY, requests: 1, failedRequests: 0, toolCalls: 0, sessions: 1, totalTokens: 1, billedCost: 0, subscriptionCost: 0 },
+    ] } });
+    routes["/arch/api/statistics/agent-usage"] = usage(12);
+    await c.cycle();
+    const values = (n: number) => (find(c, `archestra/agent/${uuid(n)}`) as { stats?: { value: string }[] }).stats?.map((s) => s.value);
+    expect(values(1)).toEqual(["3", "2", "7", "$0.50"]);
+    expect(values(2)).toEqual(["0", "0", "0", "$0.00"]);
+    expect(c.documents!.status).not.toContain(CANARY);
+    routes["/arch/api/statistics/agent-usage"] = usage(4); // the factory made 12
+    later(1); await c.cycle();
+    expect(values(1)).toBeUndefined();
+    expect(JSON.stringify(sight(c, "usage")?.facts)).toContain("member:read");
+  });
+
   it("a refused permission is said on the map, without an alarm, a failed run or a number", async () => {
     const { c } = start();
     for (let m = 0; m < 5; m++) { later(m); await c.cycle(); }
@@ -340,6 +363,32 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(find(c, "archestra")).toMatchObject({ state: "ok" });
   });
 
+  it("keeps both event streams on a permissions 404 and never guesses their scope", async () => {
+    open();
+    const { c, log } = start();
+    const permissions = "/arch/api/user/permissions";
+    routes[permissions] = () => ({ status: 404, body: { message: CANARY } });
+    await c.cycle();
+    for (const id of ["actions", "guardrails"]) {
+      expect(sight(c, id)).toMatchObject({ state: "ok", scope: "unknown", readAt: ago(0) });
+    }
+    expect(seen.filter((r) => r.path === permissions)).toHaveLength(1);
+    const site = new SnapshotKeeper();
+    site.ingest(status(c), Date.now());
+    expect(site.activity.rejected).toBe(0);
+    expect(site.activity.events).toHaveLength(8);
+    expect(site.activity.sights?.find((s) => s.id === "guardrails")).toMatchObject({ scope: "unknown" });
+    expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
+
+    // A real denial wins. Other resources and the last good read retain their own times.
+    routes["/arch/api/mcp-tool-calls"] = () => ({ status: 403 });
+    routes[permissions] = () => ({ body: { log: ["read", "admin"] } });
+    later(1);
+    await c.cycle();
+    expect(sight(c, "actions")).toEqual({ id: "actions", state: "denied", readAt: ago(0) });
+    expect(sight(c, "guardrails")).toMatchObject({ state: "ok", scope: "unknown", readAt: ago(-1) });
+  });
+
   it("lights up by itself when the role gets the rights, with names from the list of agents and no content of a call", async () => {
     const { c } = start();
     await c.cycle();
@@ -348,6 +397,7 @@ describe("collector: skills, the log, limits and usage", () => {
     later(1);
     await c.cycle();
     for (const id of ["actions", "guardrails", "limits", "usage"]) expect(sight(c, id), id).toMatchObject({ state: "ok" });
+    for (const id of ["actions", "guardrails"]) expect(sight(c, id)?.scope).toBe("admin");
     expect(doc(c).events.map((e) => [e.who, e.what, e.result, e.nodeId])).toEqual([
       ["Агент 2", "Ползва get_file от GitHub", "allowed", `archestra/agent/${uuid(2)}`],
       ["Агент 1", "Проверка от delete-guard", "blocked", `archestra/agent/${uuid(1)}`],
@@ -359,7 +409,7 @@ describe("collector: skills, the log, limits and usage", () => {
       ["Researcher", "Каза, че правилата му пречат да си свърши работата", "suspicious", undefined],
     ]);
     expect(sight(c, "limits")?.facts).toEqual([{ label: "Лимити", value: "2" }, { label: "Достигнати лимити", value: "1" }]);
-    expect(sight(c, "usage")?.facts).toEqual([{ label: "Заявки за 24 часа", value: "12" }, { label: "Токени за 24 часа", value: "3400" }, { label: "Разход за 24 часа", value: "$1.24" }]);
+    expect(sight(c, "usage")?.facts).toEqual([{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }, { label: "Заявки за 24 часа", value: "12" }, { label: "Токени за 24 часа", value: "3400" }, { label: "Разход за 24 часа", value: "$1.24" }]);
     expect(c.documents!.status).not.toContain(CANARY);
     const site = new SnapshotKeeper();
     site.ingest(status(c), Date.now());
@@ -376,8 +426,8 @@ describe("collector: skills, the log, limits and usage", () => {
     open();
     const { c } = start();
     await c.cycle();
-    expect(sight(c, "actions")).toMatchObject({ state: "own" });
-    expect(sight(c, "guardrails")).toMatchObject({ state: "own" });
+    expect(sight(c, "actions")).toMatchObject({ state: "own", scope: "own" });
+    expect(sight(c, "guardrails")).toMatchObject({ state: "own", scope: "own" });
   });
 });
 
@@ -587,9 +637,17 @@ describe("collector: when something cannot be read", () => {
     const STATE_DIRECTORY = mkdtempSync(join(tmpdir(), "collector-"));
     const first = start({ STATE_DIRECTORY }).c;
     await first.cycle();
+    // A pre-upgrade cache must not reintroduce tool labels, even on a failed first poll.
+    const file = join(STATE_DIRECTORY, "state.json");
+    const saved = JSON.parse(readFileSync(file, "utf8")) as { memory: [string, { rows: Record<string, unknown>[] }][] };
+    saved.memory.find(([name]) => name === "archestra-agents")![1].rows[0]!.toolNames = ["legacy_tool"];
+    writeFileSync(file, JSON.stringify(saved));
+    routes["/arch/api/agents"] = () => ({ status: 503 });
     routes["/cool/api/v1/resources"] = () => ({ status: 503 });
     const second = start({ STATE_DIRECTORY }).c;
     await second.cycle();
+    expect(find(second, `archestra/agent/${uuid(1)}`)?.toolsCount).toBe(6);
+    expect(second.documents!.status + readFileSync(file, "utf8")).not.toMatch(/toolNames|legacy_tool/);
     expect(find(second, "coolify/app/a1b2c3d4")).toMatchObject({ observedAt: ago(0) });
     expect(Date.parse(status(second).generatedAt)).toBeGreaterThan(Date.parse(status(first).generatedAt));
     writeFileSync(join(STATE_DIRECTORY, "state.json"), "{broken");
