@@ -77,36 +77,33 @@ export function Overview({ latest }: { latest: LatestView }) {
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
   const open = openOnMapId !== undefined;
-  const full = open ? "max-lg:sr-only" : "";
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-x-12">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-8">
       <div className="lg:sticky lg:top-4 lg:self-start">
-        <h1 className={`relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl ${full}`} data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
-        {rest.length > 0 && <p className={`relative z-10 mt-2 text-lg text-soft ${full}`}>{rest.join(" ")}</p>}
-        {blocked.length > 0 && !open && (
-          <a href="#attention-title" className="relative z-10 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 lg:hidden">Виж грешките</a>
-        )}
+        {/* Said to a screen reader. On the screen the sign in the header says it. */}
+        <h1 className="sr-only" data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
+        {rest.length > 0 && <p className="sr-only">{rest.join(" ")}</p>}
         {/* Folded, not removed: a map that is drawn again would replay its last movements. */}
-        <div className={open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""} data-map-folded={open}>
-        <div className="mt-6 sm:mt-2">
+        <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open}>
+        <div>
           <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} />
         </div>
         {hidden > 0 && (
-          <p className="mt-4">
+          <p className="over-map mt-4">
             <Link href="/systems" className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
               Още {hidden} нови системи са в списъка
             </Link>
           </p>
         )}
-        <ul aria-label="Какво означават знаците" className="mt-12 flex flex-wrap gap-x-6 gap-y-2 text-soft">
+        <ul aria-label="Какво означават знаците" className="over-map mt-12 flex flex-wrap gap-x-6 gap-y-2 text-soft">
           {LEGEND.map((item) => (
             <li key={item.label} className="flex items-center gap-2"><StateMark {...item} /> {item.label}</li>
           ))}
         </ul>
         </div>
       </div>
-      <aside className={open ? "lg:mt-4" : "mt-8 lg:mt-4"} aria-label="Подробности">
+      <aside className={`over-map ${open ? "" : "max-lg:mt-8"}`} aria-label="Подробности">
         <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
         {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
         <div hidden={open}><Latest initial={latest} /></div>

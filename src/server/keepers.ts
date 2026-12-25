@@ -1,8 +1,10 @@
 import {
+  ActionEvent,
   FeedEnvelope,
   FeedItem,
   Id,
   type NodeView,
+  Sight,
   SnapshotEnvelope,
   SourceLink,
   SourceNode,
@@ -80,6 +82,8 @@ function idOf(raw: unknown): string | null {
 export class SnapshotKeeper extends Keeper {
   private nodes = new Map<string, { node: SourceNode; misses: number }>();
   private links: SourceLink[] = [];
+  /** null: this source does not send it. */
+  activity: { sights: Sight[] | null; events: ActionEvent[]; rejected: number } = { sights: null, events: [], rejected: 0 };
   /** Observations refused for a future time. A later document may repeat one, but it stays refused. */
   private refused = new Recent<true>();
 
@@ -126,6 +130,7 @@ export class SnapshotKeeper extends Keeper {
       if (parsed.success) this.links.push(scrubDeep(parsed.data));
       else rejected++;
     }
+    this.activity = readActivity(envelope.sights, envelope.events ?? [], latest);
     return this.accept(envelope.generatedAt, received, rejected);
   }
 
@@ -177,6 +182,26 @@ export class SnapshotKeeper extends Keeper {
     }
     return node.parentId;
   }
+}
+
+/** Counted apart from the map: an unreadable line in the log is no reason to doubt the systems. */
+function readActivity(sights: unknown[] | undefined, rows: unknown[], latest: number): SnapshotKeeper["activity"] {
+  if (!sights) return { sights: null, events: [], rejected: 0 };
+  let rejected = 0;
+  const read = <T extends object>(list: unknown[], schema: { safeParse(v: unknown): { success: true; data: T } | { success: false } }) =>
+    list.flatMap((raw) => {
+      const parsed = schema.safeParse(raw);
+      if (parsed.success) return [scrubDeep(parsed.data)];
+      rejected++;
+      return [];
+    });
+  const seen = read<Sight>(sights, Sight);
+  const events = read<ActionEvent>(rows, ActionEvent).filter((e) => Date.parse(e.at) <= latest + MAX_CLOCK_SKEW_MS);
+  return {
+    sights: seen,
+    events: [...new Map(events.map((e) => [e.id, e])).values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    rejected,
+  };
 }
 
 function vaultView(node: NodeView): NodeView {

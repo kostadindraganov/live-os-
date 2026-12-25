@@ -79,6 +79,8 @@ test.afterAll(async () => {
 /** Typing before the scripts run would go into a box that nobody listens to. */
 async function openChat(page: Page) {
   await login(page, base, "/chat");
+  await expect(page.locator("[data-chat-panel]")).toBeVisible();
+  await expect(page).toHaveURL(`${base}/`);
   await page.waitForLoadState("networkidle");
 }
 
@@ -98,8 +100,8 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
     const box = page.getByRole("textbox", { name: "Съобщение" });
     const log = page.getByRole("log");
     await page.screenshot({ path: `test-results/shots/chat-${width}-start.png` });
-    await page.getByRole("button", { name: "Как да опиша проблем ясно?" }).click();
-    await expect(page.getByText(/При излизане от чата или презареждане/)).toBeVisible();
+    await expect(page.getByText(/Разговорът се изтрива, когато презаредиш/)).toBeVisible();
+    await page.getByRole("button", { name: "Какво не работи в момента?" }).click();
     await expect(box).toBeFocused();
     expect(submissions).toHaveLength(0);
     await page.getByRole("button", { name: "Изпрати" }).click();
@@ -116,16 +118,16 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
     expect(outside).toEqual([]);
     const layout = await page.evaluate(() => ({
       overflow: document.documentElement.scrollWidth - innerWidth,
-      tooSmall: [...document.querySelectorAll("main button,textarea")].some((el) => {
+      tooSmall: [...document.querySelectorAll("dialog button,textarea")].some((el) => {
         const rect = el.getBoundingClientRect();
         return rect.width < 44 || rect.height < 44 || parseFloat(getComputedStyle(el).fontSize) < 16;
       }),
     }));
     expect(layout).toEqual({ overflow: 0, tooSmall: false });
-    await expect.poll(() => page.evaluate(() => {
-      const bar = document.querySelector("nav")!;
-      const limit = getComputedStyle(bar).position === "fixed" ? bar.getBoundingClientRect().top : innerHeight;
-      return document.querySelector("main button[type=submit]")!.getBoundingClientRect().bottom <= limit;
+    // The panel is inside the window, and nothing of the page lies over the send button.
+    expect(await page.getByRole("button", { name: "Изпрати" }).evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return r.bottom <= innerHeight && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
     })).toBe(true);
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map((v) => v.id)).toEqual([]);
@@ -193,9 +195,6 @@ for (const end of ["stop", "answer"] as const) {
     await box.press("Enter");
     await expect(page.getByText("Чакам отговор…")).toBeVisible();
     await expect.poll(() => sent).toEqual(["Истинският въпрос"]);
-    const samples = page.getByRole("button", { name: /^Как да / });
-    await expect(samples).toHaveCount(2);
-    for (const sample of await samples.all()) await expect(sample).toBeDisabled();
     // Even if the box changes in some other way, the log follows what was submitted.
     await box.evaluate((e: HTMLTextAreaElement) => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(e, "Друг въпрос");

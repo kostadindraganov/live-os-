@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
-import { login } from "./helpers";
+import { login, logout } from "./helpers";
 
 /** Every page and route handler, found on disk, so a new one cannot be forgotten. */
 const PUBLIC = new Set(["/login", "/api/health", "/api/auth/login"]);
@@ -115,7 +115,7 @@ test("cookie flags, security headers, CSRF and logout", async ({ page, context }
   expect(status).toBe(403);
   expect((await page.request.get("/api/status")).status()).toBe(200);
 
-  await page.getByRole("button", { name: "Изход" }).click();
+  await logout(page);
   await expect(page).toHaveURL(/\/login$/);
   // Replaying the stolen cookie after logout opens nothing.
   await context.addCookies([cookie]);

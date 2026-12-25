@@ -12,7 +12,7 @@ const Time = z.iso.datetime({ offset: true });
 const Text = (max: number) => z.string().trim().min(1).max(max);
 
 export const NODE_KINDS = [
-  "system", "agent", "bot", "model", "mcp", "client", "script", "service", "host", "store", "other",
+  "system", "agent", "bot", "model", "mcp", "client", "script", "service", "host", "store", "skill", "other",
 ] as const;
 export const NodeKind = z.enum(NODE_KINDS);
 export type NodeKind = z.output<typeof NodeKind>;
@@ -58,7 +58,37 @@ export const SnapshotEnvelope = z.object({
   generatedAt: Time,
   nodes: z.array(z.unknown()).max(3000),
   links: z.array(z.unknown()).max(6000).default([]),
+  // Both came later than the rest. A bad list here must not cost us the map, so it only counts as not sent.
+  sights: z.array(z.unknown()).max(20).optional().catch(undefined),
+  events: z.array(z.unknown()).max(300).optional().catch(undefined),
 });
+
+/** Parts of Archestra that need a permission of their own. */
+export const SIGHTS = ["skills", "actions", "guardrails", "limits", "usage"] as const;
+export type SightId = (typeof SIGHTS)[number];
+export const Sight = z.object({
+  id: z.enum(SIGHTS),
+  /** own: it answers, but only with the reader's own rows, so silence proves nothing. pending: not read yet. */
+  state: z.enum(["ok", "own", "denied", "unreachable", "unreadable", "pending"]),
+  /** The last time it was really read. */
+  readAt: Time.optional(),
+  facts: z.array(z.object({ label: Text(60), value: Text(60) })).max(6).optional(),
+});
+export type Sight = z.output<typeof Sight>;
+
+/** One thing somebody did in Archestra. Never the arguments or the answer of a call. */
+export const ActionEvent = z.object({
+  id: Id,
+  from: z.enum(["actions", "guardrails"]),
+  at: Time,
+  who: Text(80).optional(),
+  nodeId: Id.optional(),
+  what: Text(200),
+  /** unclear: it was recorded, but not in words this version understands. It is never counted as fine. */
+  result: z.enum(["blocked", "suspicious", "failed", "unclear", "allowed"]),
+  why: Text(400).optional(),
+});
+export type ActionEvent = z.output<typeof ActionEvent>;
 
 export const CHANNELS = ["alerts", "reports", "scripts", "diagnostics", "learning"] as const;
 export const ChannelId = z.enum(CHANNELS);
@@ -104,6 +134,17 @@ export interface StatusView {
   source: SourceHealth;
   nodes: NodeView[];
   links: SourceLink[];
+}
+
+export interface ActivityView {
+  mode: DataMode;
+  serverNow: string;
+  source: SourceHealth;
+  /** null: the collector does not send this yet. */
+  sights: Sight[] | null;
+  events: ActionEvent[];
+  /** Rows that could not be read. */
+  rejected: number;
 }
 
 export interface MessageView extends FeedItem {

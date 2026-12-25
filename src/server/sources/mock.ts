@@ -1,4 +1,4 @@
-import type { FeedItem, NodeKind, SourceLink, SourceNode } from "@/lib/contract";
+import type { ActionEvent, FeedItem, NodeKind, Sight, SourceLink, SourceNode } from "@/lib/contract";
 
 /**
  * SAMPLE DATA. Not a measurement of anything. The interface shows a permanent
@@ -51,6 +51,13 @@ export function mockSnapshot(now = Date.now()) {
       ["Vercel", { toolsCount: 15, scope: "personal" }],
       ["Archestra admin", { toolsCount: 36, scope: "personal" }],
     ]),
+    ...under("archestra", "skill", [
+      ["code-review", { about: "Как се преглежда код, преди да се слее.", scope: "org", lastUsedAt: at(18 * MINUTE) }],
+      ["ui-design", { about: "Правила за чист и четим екран.", scope: "org", lastUsedAt: at(55 * MINUTE) }],
+      ["design-review", { about: "Въпроси, на които екранът трябва да отговори.", scope: "org" }],
+      ["a11y-and-resilience", { about: "Достъпност и работа при грешки.", scope: "org" }],
+      ["diagnosing-bugs", { about: "Стъпки за намиране на причината, не на симптома.", scope: "team" }],
+    ]),
     node("brain", null, "system", "Brain", { active: true }),
     ...under("brain", "store", [["Hindsight", { lastUsedAt: at(2 * MINUTE) }], ["brain_queue", { issues: 3 }]]),
     node("ninerouter", null, "system", "9Router", { active: true }),
@@ -94,7 +101,21 @@ export function mockSnapshot(now = Date.now()) {
     { from: "coolify", to: "proxmox", active: false },
   ];
 
-  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links };
+  // Two parts are refused on purpose: the screen must show how a missing permission looks.
+  const sights: Sight[] = [
+    { id: "skills", state: "ok", readAt: fresh }, { id: "actions", state: "ok", readAt: fresh }, { id: "guardrails", state: "ok", readAt: fresh },
+    { id: "limits", state: "ok", readAt: fresh, facts: [{ label: "Лимити", value: "4" }, { label: "Достигнати лимити", value: "0" }] },
+    { id: "usage", state: "denied" },
+  ];
+  const agent = (name: string) => ({ who: name, nodeId: `archestra/agent/${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}` });
+  const events: ActionEvent[] = [
+    { id: "consult/1", from: "guardrails", at: at(6 * MINUTE), ...agent("DevOps Agent"), what: "Проверка от delete-guard", result: "blocked", why: "Правилата спряха действието." },
+    { id: "yell/1", from: "guardrails", at: at(41 * MINUTE), ...agent("Researcher"), what: "Каза, че правилата му пречат да си свърши работата", result: "suspicious", why: "Нямам достъп до търсенето." },
+    { id: "call/1", from: "actions", at: at(1 * MINUTE), ...agent("My Assistant"), what: "Ползва list_tasks от Kaneo", result: "allowed" },
+    { id: "call/2", from: "actions", at: at(3 * MINUTE), ...agent("DevOps Agent"), what: "Ползва get_file_contents от GitHub", result: "allowed" },
+    { id: "call/3", from: "actions", at: at(11 * MINUTE), ...agent("Ops Watcher"), what: "Ползва list_containers от Proxmox", result: "failed", why: "Инструментът върна грешка. Подробностите са в Archestra." },
+  ];
+  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events };
 }
 
 const boxes = (running: number, stopped: number) => [

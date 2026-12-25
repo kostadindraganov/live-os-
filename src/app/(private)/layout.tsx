@@ -1,8 +1,10 @@
 import { ApprovalsProvider } from "@/components/approvals";
+import { ChatProvider } from "@/components/chat/chat-store";
 import { LiveProvider } from "@/components/live-store";
 import { Shell } from "@/components/shell";
 import { getApprovals } from "@/server/approvals";
 import { readSession } from "@/server/auth";
+import { configuredChat } from "@/server/chat/turn";
 import { getStatus } from "@/server/data";
 
 export default async function PrivateLayout({ children }: { children: React.ReactNode }) {
@@ -12,7 +14,9 @@ export default async function PrivateLayout({ children }: { children: React.Reac
   const [status, approvals] = await Promise.all([getStatus(), getApprovals()]);
   return (
     <LiveProvider initial={status} csrfToken={session.csrfToken}>
-      <ApprovalsProvider initial={approvals}><Shell>{children}</Shell></ApprovalsProvider>
+      <ApprovalsProvider initial={approvals}>
+        <ChatProvider ready={configuredChat() !== null}><Shell>{children}</Shell></ChatProvider>
+      </ApprovalsProvider>
     </LiveProvider>
   );
 }

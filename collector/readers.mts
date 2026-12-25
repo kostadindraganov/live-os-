@@ -7,7 +7,7 @@ export interface Row {
   id: string;
   parentId?: string;
   label?: string;
-  kind?: "agent" | "mcp" | "model" | "service" | "store" | "client" | "script" | "system" | "bot" | "host";
+  kind?: "agent" | "mcp" | "model" | "service" | "store" | "client" | "script" | "system" | "bot" | "host" | "skill";
   state: "ok" | "blocked" | "stopped";
   active?: boolean;
   issues?: number;
@@ -19,6 +19,20 @@ export interface Row {
   stats?: { label: string; value: string }[];
   /** Part of the answer was missing, so an "ok" here does not prove that an earlier problem is solved. Not sent. */
   unproven?: boolean;
+  /** The id Archestra uses for it, to find who made a call. Not sent. */
+  key?: string;
+}
+/** One thing done in Archestra. `agentKey` is replaced by the name of the row before it is sent. */
+export interface Act {
+  id: string;
+  from: "actions" | "guardrails";
+  at: string;
+  who?: string;
+  nodeId?: string;
+  agentKey?: string;
+  what: string;
+  result: "blocked" | "suspicious" | "failed" | "unclear" | "allowed";
+  why?: string;
 }
 export interface Link { from: string; to: string; active: boolean }
 export interface Item {
@@ -30,7 +44,13 @@ export interface Item {
   source: string;
   occurredAt: string;
 }
-export interface Reading { rows: Row[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[] }
+export interface Reading { rows: Row[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
+  acts?: Act[];
+  /** Plain numbers about this part of Archestra. */
+  facts?: { label: string; value: string }[];
+  /** The key sees only its own rows here, so an empty list proves nothing. */
+  own?: boolean;
+}
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -83,7 +103,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         rows.push({
           id, label: name, kind: "client", state: "ok",
           about: "Бот или клиент, свързан с Archestra през MCP gateway.",
-          toolsCount: count(a.toolsCount), scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt),
+          toolsCount: count(a.toolsCount), scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt), key: idPart(a.id),
         });
         links.push({ from: "archestra", to: id, active: false });
         continue;
@@ -95,6 +115,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         toolsCount: count(a.toolsCount),
         scope: scope(a.scope),
         lastUsedAt: time(a.lastUsedAt),
+        key: idPart(a.id),
       });
       rows.push(...made);
       if (gateway && known && made[0] && !links.some((l) => l.to === known)) {
@@ -144,6 +165,119 @@ export async function archestraMcp(t: Target): Promise<Reading> {
     if (made[0] && to && !links.some((l) => l.to === to)) links.push({ from: made[0].id, to, active: false });
   }
   return { rows, links };
+}
+
+/* ---------- Archestra: skills, the log, limits and usage ---------- */
+// Each of these needs a permission of its own, so each is a source of its own: one refusal hides nothing else.
+
+/** Every skill the key may see. A new one appears by itself, and one that is gone leaves the map after 3 looks. */
+export async function archestraSkills(t: Target): Promise<Reading> {
+  const rows: Row[] = [];
+  for (let offset = 0; offset < 2000; offset += 100) {
+    const page = await getJson(`${t.url}/api/skills?includeContent=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`, archestraHeaders(t));
+    if (!isObject(page) || !isObject(page.pagination)) throw new ReadError("unreadable", "skills page has another shape");
+    for (const s of list(page.data, "skills")) {
+      const late = typeof s.lastSyncError === "string" && s.lastSyncError !== "";
+      const about = text(s.description, 300);
+      rows.push(...row("archestra", "skill", s.id, s.name, {
+        kind: "skill", state: "ok", issues: late ? 1 : 0,
+        about: late ? `Последното обновяване от източника му не мина. ${about ?? ""}`.trim() : about,
+        scope: scope(s.scope), lastUsedAt: time(s.lastUsedAt),
+      }));
+    }
+    if (page.pagination.hasNext !== true) break;
+  }
+  return { rows };
+}
+
+/** With "read" alone Archestra answers only with the rows of the asking account. For the whole factory "admin" is needed too. */
+async function seesOnlyOwn(t: Target, resource: "log" | "guardrailsLog"): Promise<boolean> {
+  const rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t));
+  if (!isObject(rights)) throw new ReadError("unreadable", "permissions have another shape");
+  const own = rights[resource];
+  return !(Array.isArray(own) && own.includes("admin"));
+}
+
+/** Who called which tool. The arguments and the answer are never taken, only whether it was an error. */
+export async function archestraActions(t: Target): Promise<Reading> {
+  const page = await getJson(`${t.url}/api/mcp-tool-calls?limit=50`, archestraHeaders(t));
+  const acts = list(isObject(page) ? page.data : undefined, "tool calls").flatMap((c): Act[] => {
+    const [id, at, server] = [idPart(c.id), time(c.createdAt), text(c.mcpServerName, 60)];
+    // Listing tools is housekeeping between programs, not something somebody did.
+    if (!id || !at || !server || c.method !== "tools/call") return [];
+    const tool = isObject(c.toolCall) ? text(c.toolCall.name, 120) : undefined;
+    const failed = isObject(c.toolResult) && c.toolResult.isError === true;
+    return [{
+      id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId),
+      what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
+      result: failed ? "failed" : c.toolResult === null || c.toolResult === undefined ? "unclear" : "allowed",
+      why: failed ? "Инструментът върна грешка. Подробностите са в Archestra." : undefined,
+    }];
+  });
+  return { rows: [], acts, own: await seesOnlyOwn(t, "log") };
+}
+
+const NO = new Set(["deny", "denied", "block", "blocked", "reject", "rejected", "refuse", "refused"]);
+const YES = new Set(["ok", "allow", "allowed", "approve", "approved", "accept", "accepted"]);
+
+/**
+ * What Guardrails recorded: its checks, and the reports of agents that a rule stopped.
+ * An answer in words we do not know is "unclear". It is counted on the site, never called fine.
+ */
+export async function archestraGuardrails(t: Target): Promise<Reading> {
+  const page = await getJson(`${t.url}/api/openappa/guardrail-events?limit=100`, archestraHeaders(t));
+  const acts = list(isObject(page) ? page.data : undefined, "guardrail events").flatMap((e): Act[] => {
+    if (e.type === "yell" && isObject(e.yell)) {
+      const { yell } = e;
+      const [id, at] = [idPart(yell.id), time(yell.createdAt)];
+      if (!id || !at) return [];
+      return [{
+        id: `yell/${id}`, from: "guardrails", at, agentKey: idPart(yell.agentId),
+        who: text(isObject(yell.agent) ? yell.agent.name : isObject(yell.caller) ? yell.caller.name : undefined, 80),
+        what: time(yell.resolvedAt) ? "Каза, че правилата му пречат. Вече е прегледано" : "Каза, че правилата му пречат да си свърши работата",
+        result: time(yell.resolvedAt) ? "allowed" : "suspicious", why: text(yell.message, 400),
+      }];
+    }
+    if (e.type !== "consult" || !isObject(e.consult)) return [];
+    const { consult } = e;
+    const [id, at] = [idPart(consult.id), time(consult.createdAt)];
+    if (!id || !at) return [];
+    const said = isObject(consult.answer) ? String(consult.answer.verdict ?? consult.answer.decision ?? "").toLowerCase() : "";
+    const answered = consult.outcome === "answered";
+    const result = !answered ? "suspicious" : NO.has(said) ? "blocked" : YES.has(said) ? "allowed" : "unclear";
+    return [{
+      id: `consult/${id}`, from: "guardrails", at, result, agentKey: idPart(consult.agentId),
+      who: text(isObject(e.agent) ? e.agent.name : undefined, 80),
+      what: `Проверка от ${text(consult.externalName, 80) ?? "Guardrails"}`,
+      why: !answered ? `Проверката не завърши (${idPart(consult.outcome) ?? "без причина"}).`
+        : result === "blocked" ? "Правилата спряха действието."
+        : result === "unclear" ? "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." : undefined,
+    }];
+  });
+  return { rows: [], acts, own: await seesOnlyOwn(t, "guardrailsLog") };
+}
+
+const amount = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined);
+
+export async function archestraLimits(t: Target): Promise<Reading> {
+  const limits = list(await getJson(`${t.url}/api/limits`, archestraHeaders(t)), "limits");
+  const reached = limits.filter((l) => {
+    const max = amount(l.limitValue);
+    const used = isObject(l.throughputUsage) ? amount(l.throughputUsage.currentUsage)
+      : Array.isArray(l.modelUsage) ? l.modelUsage.filter(isObject).reduce((sum, m) => sum + (amount(m.cost) ?? 0), 0) : undefined;
+    return max !== undefined && used !== undefined && used >= max;
+  }).length;
+  return { rows: [], facts: [{ label: "Лимити", value: String(limits.length) }, { label: "Достигнати лимити", value: String(reached) }] };
+}
+
+export async function archestraUsage(t: Target): Promise<Reading> {
+  const answer = await getJson(`${t.url}/api/statistics/overview?timeframe=24h`, archestraHeaders(t));
+  const [requests, tokens, cost] = isObject(answer) ? [amount(answer.totalRequests), amount(answer.totalTokens), amount(answer.totalCost)] : [];
+  if (requests === undefined || tokens === undefined || cost === undefined) throw new ReadError("unreadable", "usage has another shape");
+  return { rows: [], facts: [
+    { label: "Заявки за 24 часа", value: String(requests) }, { label: "Токени за 24 часа", value: String(tokens) },
+    { label: "Разход за 24 часа", value: `$${cost.toFixed(2)}` },
+  ] };
 }
 
 /* ---------- 9Router ---------- */

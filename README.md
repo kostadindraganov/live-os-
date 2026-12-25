@@ -3,7 +3,8 @@
 Частно табло за фабриката на Костадин. Показва всички системи на една карта, казва кое е спряно и колко стари са данните.
 
 Чете системите и нищо не променя в тях. Единственото, което записва, е отговорът на Костадин на заявка за инструмент.
-Канали: Аларми, Доклади, Учене, Скриптове и Диагностика. Картата е 2D, а 3D се включва с бутон.
+Канали: Аларми, Доклади, Учене, Скриптове и Диагностика. Картата е 2D, а 3D се включва с бутон или от профила.
+Чатът е кръглият бутон долу вдясно. „Обясни“ при проблем пита агента с фактите от сървъра.
 
 ## Run it
 
@@ -32,7 +33,7 @@ ops-scripts ──JSON, read-only key──> Live OS server ──checked fields
 | `src/server/` | Login, sessions, sources, and the keepers that hold the last good state. Never reaches the browser. |
 | `src/components/building.tsx` | The isometric buildings, one silhouette per system. |
 
-Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
+The chat is described in [docs/CHAT.md](docs/CHAT.md). Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Rules worth knowing before you change something
 
@@ -40,8 +41,10 @@ Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint 
 - **Old data is never shown as healthy.** After 3 minutes without a report a system becomes "Неизвестно", with its age.
 - **A failed source never empties the map.** The last state stays and ages. A part disappears only after 3 good snapshots without it, and an unreadable row is not an absence. The 14 known systems never disappear.
 - **The first screen holds the map, the three message channels and critical errors.** All else opens on a tap, one thing at a time.
-- **Red means a problem that needs him. What is only stopped is a grey count. Cobalt means working now.** Links and buttons are ink. Small errors are a grey count. Form errors are not red either.
+- **Red means a problem that needs him. What is only stopped is a grey count. Cobalt means working now.** Neither is the colour of a button: plum asks the agent, green allows, ink refuses, white is everything else. Nothing has a dark outline, the open part is lifted instead. Raised sheets and the coloured icons (`tile.tsx`) belong to the side panel, the chat and the profile, not to the map or the other pages. Small errors are a grey count. Form errors are not red either.
 - **A script that found a problem is not a broken script.** Exit code 10 is a grey note. Any other failure is red.
+- **The relief is wider than its frame.** Whatever stands next to the map has `over-map`. Round buttons over the page go in `float-stack`,
+  where a new one takes its own place. `tests/e2e/layers.spec.ts` checks both.
 - **Movement means traffic.** A path pulses once per new snapshot that reports activity. Asking again for the same one does not count. Nothing moves on its own.
 - **An approval is one answer to one request.** It is written once, for one task, and signed. There is no "approve all".
 - **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.

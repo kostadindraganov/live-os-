@@ -1,4 +1,4 @@
-import { ApprovalsList } from "@/components/approvals";
+import { ApprovalsList } from "@/components/approvals-list";
 import { requirePageSession } from "@/server/auth";
 
 export const metadata = { title: "Одобрения" };

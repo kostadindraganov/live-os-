@@ -1,4 +1,7 @@
 import { apiJson, withSession } from "@/server/auth";
-import { getStatus } from "@/server/data";
+import { getStatus, refreshNow } from "@/server/data";
 
-export const GET = withSession(async () => apiJson(await getStatus()));
+export const GET = withSession(async (request) => {
+  if (new URL(request.url).searchParams.has("fresh")) await refreshNow();
+  return apiJson(await getStatus());
+});

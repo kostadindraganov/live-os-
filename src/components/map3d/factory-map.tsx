@@ -51,7 +51,7 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
       <span aria-hidden="true" className="relative block" style={{ width: diameter, height: artHeight }}>
         {(blocked || issues) ? (
           <span className={`absolute top-[16%] right-[7%] grid min-h-6 min-w-6 place-items-center rounded-full px-1 font-mono text-base font-bold ring-2 ring-white ${
-            blocked ? "bg-[#d92d20] text-white" : "border border-soft bg-white text-ink"}`}>
+            blocked ? "bg-[#d92d20] text-white" : "bg-white text-ink shadow-[0_1px_5px_rgb(27_39_64/0.4)]"}`}>
             {(blocked || issues) > 99 ? "99+" : blocked || issues}
           </span>
         ) : null}

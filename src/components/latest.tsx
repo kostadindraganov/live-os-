@@ -1,5 +1,6 @@
 "use client";
 
+import { BellRing, FileText, GraduationCap } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { LatestView } from "@/lib/contract";
@@ -7,8 +8,9 @@ import { ageText, sourceProblem } from "@/lib/state";
 import { LEVEL } from "./channel-feed";
 import { useLive, usePolling } from "./live-store";
 import { Num } from "./num";
+import { PROBLEM, Tile } from "./tile";
 
-const NAMES = [["alerts", "Аларми"], ["reports", "Доклади"], ["learning", "Учене"]] as const;
+const NAMES = [["alerts", "Аларми", BellRing, "#a53fb8"], ["reports", "Доклади", FileText, "#2485c4"], ["learning", "Учене", GraduationCap, "#1f8a5b"]] as const;
 
 /** The newest message of the three channels he reads. One line each, the rest is a tap away. */
 export function Latest({ initial }: { initial: LatestView }) {
@@ -24,17 +26,17 @@ export function Latest({ initial }: { initial: LatestView }) {
     ?? (source.rejected > 0 ? `Има съобщения, които не се четат: ${source.rejected}.` : null);
   const nothing = source.state === "not_configured" ? "Не е свързано" : trouble ? "Неизвестно" : "Няма съобщения";
   return (
-    <section aria-labelledby="latest-title" className="mt-8">
+    <section aria-labelledby="latest-title" className="sheet mt-6 p-6">
       <h2 id="latest-title" className="text-2xl font-bold">Последни съобщения</h2>
       {trouble && <p role="status" className="mt-2 text-lg">{trouble}</p>}
       <ul className="mt-2 divide-y divide-edge">
-        {NAMES.map(([channel, name]) => {
+        {NAMES.map(([channel, name, Icon, color]) => {
           const item = view.latest[channel];
-          const { Icon, tone, label } = LEVEL[item?.level ?? "info"];
+          const { label } = LEVEL[item?.level ?? "info"];
           return (
             <li key={channel}>
-              <Link href={`/channels/${channel}`} data-latest={channel} className="-mx-4 flex min-h-16 items-start gap-4 rounded-lg px-4 py-2 hover:bg-white">
-                <Icon aria-hidden="true" className={`mt-1 size-5 shrink-0 ${item ? tone : "text-soft"}`} strokeWidth={2.2} />
+              <Link href={`/channels/${channel}`} data-latest={channel} className="-mx-4 flex min-h-16 items-start gap-4 rounded-xl px-4 py-3 hover:bg-hollow">
+                <Tile Icon={Icon} color={item?.level === "blocked" ? PROBLEM : color} />
                 <span className="min-w-0 flex-1">
                   <span className="flex justify-between gap-4">
                     <span className="font-semibold">{name}</span>

@@ -40,6 +40,7 @@ export const KIND_LABEL: Record<NodeKind, [one: string, many: string]> = {
   service: ["Услуга", "Услуги"],
   host: ["Машина", "Машини"],
   store: ["Хранилище", "Хранилища"],
+  skill: ["Скил", "Скилове"],
   other: ["Друго", "Други"],
 };
 
@@ -158,10 +159,19 @@ export function doubtAbout(source: SourceHealth, now: number, online: boolean): 
 export function verdict(nodes: NodeView[], now: number, doubt: string | null): string {
   const { blocked, unknown, notConnected } = summarize(nodes, now);
   if (notConnected.length === nodes.length) return doubt ?? "Още няма свързани системи";
-  if (blocked.length > 0) return blocked.length === 1 ? "1 нещо има проблем" : `${blocked.length} неща имат проблем`;
+  if (blocked.length > 0) return plural(blocked.length, "проблем", "проблема");
   if (unknown.length > 0) {
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }
   if (doubt) return doubt;
   return notConnected.length > 0 ? "Всичко свързано работи" : "Всичко работи";
+}
+
+/** The same answer in one or two words, for the header. Green only when nothing is in doubt. */
+export function headline(nodes: NodeView[], now: number, doubt: string | null): { tone: "problem" | "doubt" | "fine"; count: number | null; text: string } {
+  const { blocked, unknown, notConnected } = summarize(nodes, now);
+  if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "проблем" : "проблема" };
+  if (doubt || notConnected.length === nodes.length) return { tone: "doubt", count: null, text: "Неясно" };
+  if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: "без данни" };
+  return { tone: "fine", count: null, text: "Наред" };
 }

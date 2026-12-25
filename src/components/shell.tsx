@@ -1,14 +1,19 @@
 "use client";
 
-import { BellRing, Ellipsis, FileText, GraduationCap, LayoutList, LogOut, Map as MapIcon, MessagesSquare, Stethoscope, Terminal, WifiOff } from "lucide-react";
+import { BellRing, Ellipsis, FileText, GraduationCap, LayoutList, Map as MapIcon, Stethoscope, Terminal, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { ageText, sourceProblem } from "@/lib/state";
 import { ApprovalsBell } from "./approvals";
 import { BuildingDefs } from "./building";
-import { useLive, useLiveStore } from "./live-store";
+import { ChatDock } from "./chat/chat-dock";
+import { useLive } from "./live-store";
+import { Logo } from "./logo";
+import { ProblemChip } from "./problem-chip";
+import { ProfileMenu } from "./profile-menu";
 import { SampleNotice } from "./sample-notice";
+import { useDismiss } from "./use-dismiss";
 
 const NAV = [
   { href: "/", label: "Карта", Icon: MapIcon },
@@ -16,7 +21,6 @@ const NAV = [
   { href: "/channels/reports", label: "Доклади", Icon: FileText },
   { href: "/channels/learning", label: "Учене", Icon: GraduationCap },
   // A phone has room for four and a button. These wait behind it.
-  { href: "/chat", label: "Чат", Icon: MessagesSquare, second: true },
   { href: "/channels/scripts", label: "Скриптове", Icon: Terminal, second: true },
   { href: "/channels/diagnostics", label: "Диагностика", Icon: Stethoscope, second: true },
   { href: "/systems", label: "Списък", Icon: LayoutList, second: true },
@@ -30,22 +34,10 @@ function More({ path }: { path: string }) {
   const open = openOn === path; // following a link closes it
   const box = useRef<HTMLLIElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpenOn(null); };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      e.stopPropagation(); // only the menu closes, not a panel behind it
-      setOpenOn(null);
-      button.current?.focus();
-    };
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape, true);
-    return () => {
-      document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape, true);
-    };
-  }, [open]);
+  useDismiss(open, box, (byKey) => {
+    setOpenOn(null);
+    if (byKey) button.current?.focus();
+  });
   const second = NAV.filter((n) => n.second);
   return (
     <li ref={box} className="flex-1 md:hidden">
@@ -80,41 +72,6 @@ function Freshness() {
   return <span>{source.generatedAt ? `Обновено ${ageText(source.generatedAt, now)}` : "Още няма данни"}</span>;
 }
 
-function Logout() {
-  const store = useLiveStore();
-  const [state, setState] = useState<"idle" | "busy" | "failed">("idle");
-  const send = () =>
-    fetch("/api/auth/logout", { method: "POST", headers: { "x-liveos-csrf": store.getState().csrfToken } });
-
-  const logout = async () => {
-    setState("busy");
-    try {
-      let response = await send();
-      if (response.status === 403) {
-        // Another tab signed in again, so this tab holds the token of an ended session. Take the new one, try once more.
-        const session = await fetch("/api/auth/session", { cache: "no-store" });
-        if (session.ok) {
-          store.setState({ csrfToken: ((await session.json()) as { csrfToken: string }).csrfToken });
-          response = await send();
-        } else {
-          response = session;
-        }
-      }
-      // 401: already signed out, which is what was asked for.
-      if (response.ok || response.status === 401) return window.location.replace("/login");
-      setState("failed");
-    } catch {
-      setState("failed");
-    }
-  };
-  return (
-    <button type="button" onClick={logout} disabled={state === "busy"} className="-mr-2 flex min-h-12 items-center gap-2 rounded-lg px-2 font-semibold hover:bg-white">
-      <LogOut aria-hidden="true" className="size-5" />
-      <span aria-live="polite" className={state === "failed" ? "" : "lg:max-xl:sr-only"}>{state === "failed" ? "Не стана. Опитай пак" : "Изход"}</span>
-    </button>
-  );
-}
-
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const mode = useLive((s) => s.status.mode);
@@ -122,10 +79,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <>
       <BuildingDefs />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Към съдържанието</a>
-      <header>
+      <header className="relative z-20">
       {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}
         <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-4 pt-2 sm:px-6">
-        <span className="text-xl font-extrabold tracking-tight">Live OS</span>
+        <Link href="/" className="-ml-1 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-white"><Logo className="size-11" /><span className="sr-only">Live OS, към картата</span></Link>
         <nav
           aria-label="Основна навигация"
           className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
@@ -145,13 +102,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <More path={path} />
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-2 text-soft sm:gap-4"><span className="hidden min-[88rem]:block"><Freshness /></span><ApprovalsBell /><Logout /></div>
+        <div className="ml-auto flex items-center gap-1 text-soft sm:gap-3"><span className="hidden min-[88rem]:block"><Freshness /></span><ProblemChip /><ApprovalsBell /><ProfileMenu /></div>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-32 outline-none sm:px-6 lg:pb-16">
-        <p className="mb-4 text-soft min-[88rem]:hidden"><Freshness /></p>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-44 outline-none sm:px-6 lg:pb-28">
+        <p className="over-map mb-4 w-fit text-soft min-[88rem]:hidden"><Freshness /></p>
         {children}
       </main>
+      <ChatDock />
     </>
   );
 }

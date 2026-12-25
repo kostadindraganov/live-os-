@@ -223,7 +223,7 @@ function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
             <span className="sr-only font-sans"> с проблем</span>
           </span>
         ) : issues > 0 ? (
-          <span className="num map-badge grid size-7 place-items-center rounded-full border-2 border-soft bg-white text-base font-bold text-ink">
+          <span className="num map-badge grid size-7 place-items-center rounded-full bg-white text-base font-bold text-ink shadow-[0_1px_5px_rgb(27_39_64/0.4)]">
             {issues}
             <span className="sr-only font-sans"> дребни грешки</span>
           </span>
@@ -285,7 +285,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
-          className={`mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 ${foldable.join(" ")}`}
+          className={`over-map mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 ${foldable.join(" ")}`}
         >
           {showAll ? "Покажи по-малко MCP сървъри" : `Покажи всички ${units.length} MCP сървъра`}
         </button>
