@@ -3,9 +3,9 @@ import { login } from "./helpers";
 
 test("he makes an alarm quiet, it leaves the red count, waits in the list, and comes back when asked", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
-  const base = "http://localhost:3109"; // a server of its own, so that no other test sees the quiet alarm
+  const base = "http://localhost:3128"; // a server of its own, so that no other test sees the quiet alarm
   const at = new Date().toISOString();
-  await page.request.post("http://localhost:3195/documents", { data: { "/status": { version: 1, generatedAt: at, links: [], nodes: [
+  await page.request.post("http://localhost:3198/documents", { data: { "/status": { version: 1, generatedAt: at, links: [], nodes: [
     { id: "archestra", state: "ok", observedAt: at }, { id: "coolify", state: "blocked", observedAt: at, problemSince: at, blockedReason: "Една машина не отговаря." },
   ] } } });
   await login(page, base, "/?node=coolify");
