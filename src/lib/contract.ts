@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Audit } from "./scores";
+import type { ProblemStatus } from "./repair";
 import type { Supplies } from "./supplies";
 import { PILLARS, isPillar } from "./pillars";
 
@@ -101,7 +102,8 @@ export const ActionEvent = z.object({
   result: z.enum(["blocked", "suspicious", "failed", "unclear", "allowed"]),
   why: Text(400).optional(),
 });
-export type ActionEvent = z.output<typeof ActionEvent>;
+/** The site derives status from the result; a collector-supplied UI status is never trusted. */
+export type ActionEvent = z.output<typeof ActionEvent> & { status?: ProblemStatus };
 
 export const CHANNELS = ["alerts", "reports", "scripts", "diagnostics", "learning"] as const;
 export const ChannelId = z.enum(CHANNELS);
