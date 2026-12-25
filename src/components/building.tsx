@@ -268,13 +268,13 @@ function Pegs({ pegs }: { pegs: Peg[] }) {
   });
 }
 
-/** A glaze of its own for every connected system. No reds: red means stopped. No cobalt: that means working now. */
+/** A glaze of its own for every connected system. No reds: red means stopped. No cobalt: that means working now. No brown or amber. */
 const GLAZE: Record<string, string> = {
-  archestra: "#e5a31c", brain: "#8b66d8", register: "#43a35f", corpus: "#17a2b8", omnigraph: "#8fae2b",
-  ninerouter: "#4ba3dd", baalda: "#b565b9", trueforge: "#c77f35", nod: "#4f94a3", openmausbot: "#7b83cf",
-  "ops-scripts": "#279c80", coolify: "#9a78d4", proxmox: "#a68253", vault: "#77839a",
+  archestra: "#c05bd0", brain: "#8b66d8", register: "#43a35f", corpus: "#17a2b8", omnigraph: "#8fae2b",
+  ninerouter: "#4ba3dd", baalda: "#e07fb8", trueforge: "#64b98f", nod: "#4f94a3", openmausbot: "#7b83cf",
+  "ops-scripts": "#279c80", coolify: "#9a78d4", proxmox: "#5f7ea6", vault: "#77839a",
 };
-const SPARE = ["#2fa9a0", "#7f6fd6", "#5aa845", "#d6a02f", "#a95fc4", "#3b93b5", "#b98a3a", "#6d9a7f"];
+const SPARE = ["#2fa9a0", "#7f6fd6", "#5aa845", "#c77ad8", "#a95fc4", "#3b93b5", "#5f8fc4", "#6d9a7f"];
 /** The same name always gets the same colour. */
 export const glazeOf = (id: string) =>
   GLAZE[id] ?? SPARE[[...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % SPARE.length]!;

@@ -139,6 +139,7 @@ test("long discovered names stay inside their place at every width", async ({ pa
     for (const id of ["extra-0", "extra-1"]) {
       await page.locator(`[data-node="${id}"]`).click();
       await expect(page.locator(`[data-node="${id}"]`)).toHaveAttribute("aria-pressed", "true");
+      await page.keyboard.press("Escape");
     }
     await page.screenshot({ path: `test-results/shots/long-${width}.png`, fullPage: true });
   }
@@ -156,6 +157,7 @@ test("closing details returns the keyboard to where it was", async ({ page }) =>
   // From a building, also after moving around inside the panel.
   await page.locator('[data-node="archestra"]').press("Enter");
   await opened("Archestra");
+  await page.getByTestId("node-panel").locator("summary").filter({ hasText: "MCP сървъри" }).click();
   await page.getByTestId("node-panel").getByRole("button", { name: /^Kaneo/ }).press("Enter");
   await opened("Kaneo");
   await close.press("Enter");

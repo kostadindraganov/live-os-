@@ -16,6 +16,8 @@ export interface Row {
   scope?: string;
   lastUsedAt?: string;
   stats?: { label: string; value: string }[];
+  /** Part of the answer was missing, so an "ok" here does not prove that an earlier problem is solved. Not sent. */
+  unproven?: boolean;
 }
 export interface Link { from: string; to: string; active: boolean }
 export interface Item {
@@ -220,6 +222,7 @@ export async function coolify(t: Target): Promise<Reading> {
     blockedReason,
     issues: vulnRows ? checkNeeded : 1,
     about: vulnRows ? undefined : "Алертите за сигурност не се четат в момента.",
+    unproven: !vulnRows || !Array.isArray(serversAnswer),
     stats,
   });
   return { rows };
@@ -486,11 +489,14 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
   const openmausbot: PillarReading = botRows
     ? {
         state: "ok",
-        stats: [{ label: "Ботове", value: String(botRows.length) }],
+        stats: [
+          { label: "Ботове", value: String(botRows.length) },
+          { label: "Чакат теб", value: String(botRows.filter((b) => b.status === "needs_you").length) },
+        ],
         children: botRows.flatMap((b) => row("openmausbot", "bot", b.id, b.name, {
           kind: "bot",
           state: b.status === "needs_you" ? "blocked" : "ok",
-          blockedReason: b.status === "needs_you" ? "Чака теб." : undefined,
+          blockedReason: b.status === "needs_you" ? "Чака теб: задал е въпрос или иска одобрение. Отвори чата му в OpenMausBot и отговори." : undefined,
         })),
       }
     : failed("OpenMausBot");
@@ -517,6 +523,24 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
 
 /* ---------- Proxmox, direct read-only API token ---------- */
 
+/** Containers and virtual machines apart. A template never runs, so it is not a stopped one. */
+function guestStats(guests: Json[]): { label: string; value: string }[] {
+  const real = guests.filter((g) => g.template !== 1);
+  const having = (list: Json[], ...status: string[]) => String(list.filter((g) => status.includes(String(g.status))).length);
+  const [boxes, machines] = [real.filter((g) => g.type === "lxc"), real.filter((g) => g.type === "qemu")];
+  const lost = real.filter((g) => g.status !== "running" && g.status !== "stopped").length;
+  return [
+    { label: "Контейнери работят", value: having(boxes, "running") },
+    { label: "Контейнери спрени", value: having(boxes, "stopped") },
+    ...(machines.length ? [
+      { label: "Виртуални машини работят", value: having(machines, "running") },
+      { label: "Виртуални машини спрени", value: having(machines, "stopped") },
+    ] : []),
+    ...(lost ? [{ label: "С неизвестно състояние", value: String(lost) }] : []),
+    ...(real.length < guests.length ? [{ label: "Шаблони", value: String(guests.length - real.length) }] : []),
+  ];
+}
+
 export async function proxmox(t: Target): Promise<Reading> {
   const answer = await getJson(`${t.url}/api2/json/cluster/resources`, {
     Authorization: `PVEAPIToken=${t.key}`,
@@ -525,17 +549,12 @@ export async function proxmox(t: Target): Promise<Reading> {
   if (!resources) throw new ReadError("unreadable", "cluster resources have another shape");
   const nodes = resources.filter((r) => r.type === "node");
   const guests = resources.filter((r) => r.type === "lxc" || r.type === "qemu");
-  const running = guests.filter((r) => r.status === "running").length;
-  const stopped = guests.filter((r) => r.status === "stopped").length;
   const offline = nodes.filter((r) => r.status !== "online");
   const rows: Row[] = nodes.flatMap((n) => row("proxmox", "host", n.node, n.node, {
     kind: "host",
     state: n.status === "online" ? "ok" : "blocked",
     blockedReason: n.status === "online" ? undefined : "Машината не отговаря.",
-    stats: [
-      { label: "Контейнери работят", value: String(guests.filter((g) => g.node === n.node && g.status === "running").length) },
-      { label: "Контейнери спрени", value: String(guests.filter((g) => g.node === n.node && g.status === "stopped").length) },
-    ],
+    stats: guestStats(guests.filter((g) => g.node === n.node)),
   }));
   rows.push({
     id: "proxmox", kind: "system",
@@ -543,8 +562,7 @@ export async function proxmox(t: Target): Promise<Reading> {
     blockedReason: offline.length ? `${offline.length} ${offline.length === 1 ? "машина не отговаря" : "машини не отговарят"}.` : undefined,
     stats: [
       { label: "Машини", value: String(nodes.length) },
-      { label: "Контейнери работят", value: String(running) },
-      { label: "Контейнери спрени", value: String(stopped) },
+      ...guestStats(guests),
     ],
   });
   return { rows, links: [{ from: "archestra", to: "proxmox", active: false }] };
