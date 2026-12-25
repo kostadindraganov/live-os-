@@ -3,7 +3,7 @@ import { glazeOf } from "../building";
 import type { Site } from "./plan";
 
 const PORCELAIN = 0xffffff, STEEL = 0x7186a8, COBALT = 0x0047ab, BLOCKED = 0xd92d20;
-const PEG = { active: COBALT, blocked: BLOCKED, ok: 0x9baec9, unknown: STEEL, not_connected: 0xd5dfed };
+const PEG = { active: COBALT, blocked: BLOCKED, stopped: STEEL, ok: 0x9baec9, unknown: STEEL, not_connected: 0xd5dfed };
 const circle = Math.PI * 2;
 
 export type Shape = "block" | "trim" | "drum" | "dome" | "slope" | "ring" | "peg";
@@ -14,7 +14,7 @@ export type Stamp = (shape: Shape, tint: number, x: number, y: number, z: number
 export function building(site: Site, stamp: Stamp) {
   const { node: { id }, state, active, unit, pegs } = site;
   const unlinked = state === "not_connected";
-  const glaze = unlinked ? 0xe3eaf4 : state === "unknown" ? 0xa0aec8 : new Color(glazeOf(id)).getHex();
+  const glaze = unlinked ? 0xe3eaf4 : state === "unknown" || state === "stopped" ? 0xa0aec8 : new Color(glazeOf(id)).getHex();
   const ink = unlinked ? 0xa3b1c6 : new Color(glaze).multiplyScalar(0.26).getHex();
   const light = new Color(glaze).lerp(new Color(PORCELAIN), 0.5).getHex();
   const lip = state === "blocked" ? BLOCKED : active ? COBALT : 0xb1c2db;

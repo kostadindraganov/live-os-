@@ -23,7 +23,7 @@ export interface Site {
 
 export interface Road { from: Site; to: Site; active: boolean; stale: boolean }
 export type Plan3D = ReturnType<typeof plan3D>;
-const RANK = { blocked: 0, unknown: 1, active: 2, ok: 3, not_connected: 4 };
+const RANK = { blocked: 0, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
 
 /** A unit stands on its own. Neither its faults nor those of its children also belong on the hub. */
 function contents(tree: Tree, now: number, fresh: boolean, after: number) {
@@ -110,7 +110,8 @@ export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: bool
   return { width, height, ground, sites, narrow, roads: routes(sites, links, fresh),
     trunk: width * (narrow ? 1 / 3 : 0.4), dockTrunk: width * Math.round(cols * 0.36) / cols,
     index, pages, total: units.length,
-    stopped: units.filter((node) => stateOf(node, now) === "blocked").length };
+    problems: units.filter((node) => stateOf(node, now) === "blocked").length,
+    stopped: units.filter((node) => stateOf(node, now) === "stopped").length };
 }
 
 /** Limit both GPU memory and texture dimensions, including on high-DPR phones. */

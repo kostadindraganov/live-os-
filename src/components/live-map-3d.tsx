@@ -2,7 +2,7 @@
 
 import { Box, Layers2 } from "lucide-react";
 import dynamic from "next/dynamic";
-import { type ComponentProps, useCallback, useEffect, useRef, useState } from "react";
+import { type ComponentProps, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LiveMap as FlatMap } from "@/components/live-map";
 
 export type MapProps = ComponentProps<typeof FlatMap>;
@@ -28,7 +28,10 @@ function canLoad() {
 const START_IN_3D = false;
 type Mode = "flat" | "loading" | "ready" | "fallback";
 
+// A server-painted control is not clickable until React has installed the handlers.
+const noSubscription = () => () => {};
 export function LiveMap(props: MapProps) {
+  const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const [mode, setMode] = useState<Mode>("flat");
   const switcher = useRef<HTMLButtonElement>(null);
   const host = useRef<HTMLDivElement>(null);
@@ -63,8 +66,8 @@ export function LiveMap(props: MapProps) {
         <span role="status" className="font-medium text-soft">
           {mode === "fallback" ? "Картата остава в 2D за по-лек изглед." : loading ? "Зареждам 3D…" : null}
         </span>
-        <button ref={switcher} type="button"
-          className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border border-edge bg-white px-4 font-bold hover:border-cobalt hover:text-cobalt"
+        <button ref={switcher} type="button" data-map-switch="" disabled={!interactive}
+          className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border border-edge bg-white px-4 font-bold hover:border-ink"
           onClick={mounted ? () => setMode("flat") : start}>
           <Icon aria-hidden="true" className="size-5" />
           {loading ? "Отказ" : ready ? "Към 2D карта" : mode === "fallback" ? "Повтори 3D" : "Към 3D карта"}

@@ -12,13 +12,15 @@ async function start(page: Page) {
   await expect(scene(page).locator("canvas")).toBeVisible();
 }
 
-test("initial JS and opt-in 3D each fit 180 kB gzip; no WebGL download on the default view", async ({ page }) => {
-  await login(page);
+test("initial JS and opt-in 3D each fit 180 kB gzip; no WebGL download on the default view", async ({ page: signIn, context }) => {
+  await login(signIn);
+  // Do not capture in-flight scripts from the sign-in navigation: a reload can invalidate their bodies.
+  const page = await context.newPage();
   await page.route("**/*.js*", (route) => route.continue()); // Cold cache on the authenticated route.
   const scripts: Promise<Buffer>[] = [];
   page.on("response", (r) => { if (r.request().resourceType() === "script" && r.ok()) scripts.push(r.body()); });
   const size = (files: Buffer[]) => files.reduce((sum, file) => sum + gzipSync(file).length, 0);
-  await page.reload();
+  await page.goto("/");
   await expect(page.locator('.map-node[data-node="archestra"]')).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
   const initial = await Promise.all(scripts.splice(0));
@@ -43,7 +45,7 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
     await page.evaluate(() => document.fonts.ready);
     await expect(map.locator('[data-node="corpus"]')).toContainText("Няма данни");
     await expect(map.locator('[data-node="vault"]')).toHaveAttribute("data-state", "not_connected");
-    await expect(map.locator('[data-node="archestra"]')).toContainText("1 спряно вътре");
+    await expect(map.locator('[data-node="archestra"]')).toContainText("1 проблем вътре");
     const github = map.locator('[data-node="archestra/mcp/github"]');
     await expect(github).toHaveAccessibleName(/GitHub.*Изправно.*41.*инструмента.*Обхват: Цялата фабрика/);
     const geometry = await map.evaluate((m) => {

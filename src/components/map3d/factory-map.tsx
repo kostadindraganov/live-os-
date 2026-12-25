@@ -56,7 +56,7 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
           </span>
         ) : null}
       </span>
-      <span className="halo line-clamp-2 max-w-full rounded bg-white/85 text-base leading-4.5 font-bold tracking-tight wrap-anywhere underline-offset-3 group-hover:underline group-aria-pressed:text-[#0047ab] group-aria-pressed:underline">
+      <span className="halo line-clamp-2 max-w-full rounded bg-white/85 text-base leading-4.5 font-bold tracking-tight wrap-anywhere underline-offset-3 group-hover:underline group-aria-pressed:text-ink group-aria-pressed:underline">
         {node.label}
       </span>
       <span className={`halo mt-1 max-w-full rounded bg-white/90 text-base leading-4.5 font-medium tracking-tight ${
@@ -81,25 +81,26 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
           </span>
         ) : <span className="line-clamp-2 wrap-anywhere"><Num>{note}</Num></span>}
       </span>
-      {blocked > 0 && state !== "ok" && <span className="sr-only">Спрени общо: {blocked}</span>}
+      {blocked > 0 && state !== "ok" && <span className="sr-only">С проблем общо: {blocked}</span>}
       {!blocked && issues > 0 && <span className="sr-only">Дребни грешки: {issues}</span>}
     </button>
   );
 }
 
 function Dock({ plan, go }: { plan: Plan3D; go: (page: number) => void }) {
-  const { index, pages, total, stopped } = plan;
+  const { index, pages, total, problems, stopped } = plan;
   return (
     <div className="absolute inset-x-0 flex items-center justify-between gap-1" style={{ top: plan.ground + 8 }}>
       <h2 className="rounded-xl bg-porcelain px-2 py-1 text-base leading-tight font-bold">
         MCP <span className="max-sm:sr-only">сървъри </span>към Archestra <span className="font-mono text-soft">{total}</span>
-        {stopped > 0 && <span className="text-[#d92d20]"> · Спрени: <span className="font-mono tabular-nums">{stopped}</span></span>}
+        {problems > 0 && <span className="text-[#d92d20]"> · С проблем: <span className="font-mono tabular-nums">{problems}</span></span>}
+        {stopped > 0 && <span className="text-soft"> · Спрени: <span className="font-mono tabular-nums">{stopped}</span></span>}
       </h2>
       {pages > 1 && (
         <div className="flex shrink-0 items-center rounded-full bg-white">
-          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-cobalt-wash" aria-label="Предишни MCP сървъри" onClick={() => go((index + pages - 1) % pages)}><ChevronLeft aria-hidden="true" className="size-5" /></button>
+          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-ground" aria-label="Предишни MCP сървъри" onClick={() => go((index + pages - 1) % pages)}><ChevronLeft aria-hidden="true" className="size-5" /></button>
           <span className="font-mono font-medium" aria-live="polite">{index + 1}/{pages}</span>
-          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-cobalt-wash" aria-label="Следващи MCP сървъри" onClick={() => go((index + 1) % pages)}><ChevronRight aria-hidden="true" className="size-5" /></button>
+          <button type="button" className="grid size-11 place-items-center rounded-full hover:bg-ground" aria-label="Следващи MCP сървъри" onClick={() => go((index + 1) % pages)}><ChevronRight aria-hidden="true" className="size-5" /></button>
         </div>
       )}
     </div>

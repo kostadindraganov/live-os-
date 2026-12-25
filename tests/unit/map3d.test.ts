@@ -77,6 +77,22 @@ describe("3D projection", () => {
     expect(pins[0]?.[1]).toBe(0xd92d20);
   });
 
+  it("shows a stopped service in neutral colours without a fault, traffic or a red pin", () => {
+    const service = node("paused", { parentId: "archestra", state: "stopped", active: true, issues: 2 });
+    const plug = node("paused-mcp", { parentId: "archestra", kind: "mcp", state: "stopped", active: true });
+    const plan = plan3D(buildTree([...pillars, service, plug]), [], now, true, 335, 0);
+    expect(plan).toMatchObject({ problems: 0, stopped: 1 });
+    expect(plan.roads[0]?.active).toBe(false);
+    const hub = plan.sites.find((s) => s.node.id === "archestra")!;
+    expect(hub).toMatchObject({ blocked: 0, issues: 0, pegs: ["stopped"] });
+    const colours: number[] = [];
+    building(hub, (_, tint) => colours.push(tint));
+    building(plan.sites.find((s) => s.unit)!, (_, tint) => colours.push(tint));
+    expect(colours).not.toContain(0xd92d20);
+    expect(colours).not.toContain(0x0047ab);
+    expect(colours).not.toContain(undefined);
+  });
+
   it("does not replay an old MCP check when another reader advances the envelope", () => {
     const tree = buildTree([node("archestra"), node("mcp/0", { parentId: "archestra", kind: "mcp", active: true })]);
     expect(plan3D(tree, [], now, true, 335, 0).roads[0]?.active).toBe(true);
