@@ -3,7 +3,8 @@
 Частно табло за фабриката на Костадин. Показва всички системи на една карта, казва кое е спряно и колко стари са данните.
 
 Чете системите и нищо не променя в тях. Единственото, което записва, е отговорът на Костадин на заявка за инструмент.
-Канали: Аларми, Доклади, Учене, Скриптове и Диагностика. Картата е 2D, а 3D се включва с бутон.
+Канали: Аларми, Доклади, Учене, Скриптове и Диагностика. Картата е 2D, а 3D се включва с бутон или от профила.
+Чатът е кръглият бутон долу вдясно. „Обясни“ при проблем пита агента с фактите от сървъра.
 
 ## Run it
 
@@ -32,7 +33,7 @@ ops-scripts ──JSON, read-only key──> Live OS server ──checked fields
 | `src/server/` | Login, sessions, sources, and the keepers that hold the last good state. Never reaches the browser. |
 | `src/components/building.tsx` | The isometric buildings, one silhouette per system. |
 
-Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
+The chat is described in [docs/CHAT.md](docs/CHAT.md). Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Rules worth knowing before you change something
 

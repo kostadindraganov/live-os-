@@ -4,8 +4,10 @@ import { createContext, useContext, useEffect, useEffectEvent, useMemo, useState
 import { type StoreApi, createStore, useStore } from "zustand";
 import type { StatusView } from "@/lib/contract";
 import { buildTree } from "@/lib/state";
+import { usePref } from "./prefs";
 
-export const POLL_MS = 30_000;
+/** Sent to the page when he asks for fresh data. Every list on the screen then asks again. */
+export const REFRESH_EVENT = "liveos:refresh";
 const TICK_MS = 5_000;
 
 interface Live {
@@ -27,11 +29,13 @@ export function leaveToLogin() {
 }
 
 /**
- * Asks every 30 s, and again when the tab comes back. Silent while hidden.
+ * Asks every 30 s or as he chose, and again when the tab comes back. Silent while hidden.
+ * `atOnce`: nothing came with the page, so the first question is asked right away.
  * Only the newest request may report: a slower, older one is cancelled and its
  * answer or error ignored. null means that this browser got no usable answer.
  */
-export function usePolling<T>(url: string, onResult: (data: T | null) => void) {
+export function usePolling<T>(url: string, onResult: (data: T | null) => void, atOnce = false) {
+  const every = usePref("poll") * 1000;
   const report = useEffectEvent(onResult);
   useEffect(() => {
     let last = Date.now();
@@ -54,20 +58,24 @@ export function usePolling<T>(url: string, onResult: (data: T | null) => void) {
       if (newest === mine) report(data);
     };
 
+    if (atOnce) void run();
     const timer = setInterval(() => {
       if (!document.hidden) void run();
-    }, POLL_MS);
+    }, every);
     const onVisible = () => {
-      if (!document.hidden && Date.now() - last > POLL_MS / 2) void run();
+      if (!document.hidden && Date.now() - last > every / 2) void run();
     };
+    const onRefresh = () => void run();
+    window.addEventListener(REFRESH_EVENT, onRefresh);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(REFRESH_EVENT, onRefresh);
       newest?.abort();
       newest = null;
     };
-  }, [url]);
+  }, [url, every, atOnce]);
 }
 
 export function LiveProvider({ initial, csrfToken, children }: { initial: StatusView; csrfToken: string; children: React.ReactNode }) {

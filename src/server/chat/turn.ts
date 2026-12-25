@@ -1,42 +1,54 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
+import { Id } from "@/lib/contract";
 import { apiJson } from "../auth";
 import { scrub } from "../scrub";
+import { type Briefing, wrap } from "./briefing";
 import { MAX_INPUT, NeedsApproval, readJson } from "./wire.mts";
 import { type WorkersSettings, askWorkers, NotSentError, RoutingError, workersSettings } from "./workers.mts";
 
 export const configuredChat = () => process.env.LIVEOS_DATA_MODE === "mock" ? null : workersSettings(process.env);
 
 // The SDK may know messages, tools and state. This endpoint accepts just the new user text and local ids.
+// What he looks at comes only as an id. What is known about it is read here, on the server.
 const turn = z.strictObject({
-  threadId: z.uuid(), runId: z.uuid(), continued: z.boolean(), text: z.string().trim().min(1).max(MAX_INPUT),
-});
+  threadId: z.uuid(), runId: z.uuid(), continued: z.boolean(), text: z.string().trim().max(MAX_INPUT),
+  nodeId: Id.optional(), explain: z.literal(true).optional(),
+}).refine((t) => (t.explain ? t.nodeId !== undefined && t.text === "" : t.text !== ""));
 
 // The single-user server holds no transcript. Never accept an upstream context id from a client.
-const contexts = new Map<string, { id: string; expires: number }>();
+const contexts = new Map<string, { id: string; expires: number; told?: string }>();
 const starts: number[] = [];
 let sending = false;
 const WINDOW = 60_000;
 const TTL = 30 * WINDOW;
 
-export async function chatResponse(request: Request, sessionToken: string, settings: WorkersSettings | null) {
+export async function chatResponse(request: Request, sessionToken: string, settings: WorkersSettings | null,
+  brief?: (nodeId?: string) => Promise<Briefing | null>) {
   if (!settings) return apiJson({ error: "unconfigured" }, { status: 503 });
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     return apiJson({ error: "json_required" }, { status: 415 });
   }
   const parsed = turn.safeParse(await readJson(request.body, 24_576).catch(() => null));
   if (!parsed.success) return apiJson({ error: "invalid" }, { status: 400 });
-  const { threadId, runId, continued, text } = parsed.data;
+  const { threadId, runId, continued, text, nodeId, explain } = parsed.data;
   if (scrub(text) !== text) return apiJson({ error: "looks_like_key" }, { status: 400 });
   const local = createHash("sha256").update(sessionToken).update(threadId).digest("hex");
   const now = Date.now();
   for (const [key, ref] of contexts) if (ref.expires <= now) contexts.delete(key);
-  const contextId = contexts.get(local)?.id;
+  const known = contexts.get(local);
+  const contextId = known?.id;
   if (continued !== !!contextId) return apiJson({ error: "new_thread" }, { status: 409 });
   while (starts.length && starts[0]! <= now - WINDOW) starts.shift();
   if (sending || starts.length >= 10) return apiJson({ error: "busy" }, { status: 429 });
   sending = true;
+  // Until here nothing was sent, so a refusal does not count against the limit either.
+  const briefing = await (async () => brief?.(nodeId))().catch(() => "failed" as const);
+  if (briefing === null || briefing === "failed") {
+    sending = false;
+    return briefing ? apiJson({ error: "no_briefing" }, { status: 424 }) : apiJson({ error: "node_gone" }, { status: 404 });
+  }
   starts.push(now);
   const cancel = new AbortController();
   const signal = AbortSignal.any([request.signal, cancel.signal, AbortSignal.timeout(90_000)]);
@@ -51,7 +63,7 @@ export async function chatResponse(request: Request, sessionToken: string, setti
       let receiving = false;
       try {
         emit({ type: "RUN_STARTED", threadId, runId });
-        const answer = await askWorkers(settings, { id: runId, text, contextId }, signal, () => {
+        const answer = await askWorkers(settings, { id: runId, text: briefing ? wrap(briefing, explain ? null : text, known?.told) : text, contextId }, signal, () => {
           receiving = true;
           emit({ type: "STEP_STARTED", stepName });
         });
@@ -60,7 +72,7 @@ export async function chatResponse(request: Request, sessionToken: string, setti
         if (clean.includes(settings.key) || /<\/?(?:think|thinking|reasoning)\b/i.test(clean)) throw new Error("unsafe answer");
         if (receiving) emit({ type: "STEP_FINISHED", stepName });
         if (!contextId && contexts.size >= 32) contexts.delete(contexts.keys().next().value!);
-        contexts.set(local, { id: answer.contextId, expires: Date.now() + TTL });
+        contexts.set(local, { id: answer.contextId, expires: Date.now() + TTL, told: briefing?.digest });
         emit({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
         emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: clean });
         emit({ type: "TEXT_MESSAGE_END", messageId });

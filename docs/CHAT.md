@@ -1,6 +1,25 @@
 # Live OS chat · operator check
 
-`/chat` is a private, opt-in route. The navigation links to it. Without its settings the page says that the chat is not connected. It is off in sample mode and unless **all** settings below are present. Loading the page sends no message. The map does not import the AG-UI runtime.
+The chat is a panel over every page, opened with the round button. `/chat` stays as an address that opens it. Without its settings the panel says that the chat is not connected. It is off in sample mode and unless **all** settings below are present. Loading the page sends no message. The map does not import the AG-UI runtime.
+
+## What the agent is told
+
+With each question the server adds its own short snapshot of the factory: systems, problems with their reasons, what has no fresh data, and the
+latest alarms. The same state is sent once per conversation. "Обясни" on a part with a problem adds that part in detail: reason, times, numbers,
+problems inside, messages about it, and stopped actions.
+
+The browser sends only the id of the part (`nodeId`, `explain`). An unknown id is refused with 404 before anything is sent. Text from the systems
+travels as JSON, so it cannot begin a line of its own, and the agent is told that it is data. That lowers the risk of planted instructions, it does
+not remove it: keep the tools of this agent read-only.
+
+## Tasks on the board: not connected
+
+The panel says so, and has no button. Live OS has no way to write to Kaneo. It needs, all of them:
+
+1. a user of its own in the REST adapter (`live-os`), allowed only to propose a task and read its status, with its key in Coolify;
+2. the address of the adapter, reachable from the Live OS container;
+3. the request and the answer of "propose", with a field for a repeat key, so that pressing twice makes one task, and the status words;
+4. which agent answers for which kind of part.
 
 ## Before enabling
 
@@ -16,7 +35,7 @@ Live OS checks `GET /api/agents/:id` on the same origin before sending user text
 
 ## Measure the actual route
 
-From the source checkout on the trusted runner with Node 24, installed dependencies and the same protected configuration, run `node scripts/probe-workers.mts --send-one`. This deliberately submits **one** non-operational prompt to that agent. It does not send dashboard data or print the answer, credentials or identifiers. There is no probe during builds or startup. Do not automatically retry on failure: the task might already exist.
+From the source checkout on the trusted runner with Node 24, installed dependencies and the same protected configuration, run `node scripts/probe-workers.mts --send-one`. This deliberately submits **one** non-operational prompt to that agent. It does not send dashboard data (the chat itself does) or print the answer, credentials or identifiers. There is no probe during builds or startup. Do not automatically retry on failure: the task might already exist.
 
 Keep just the resulting summary. `updates` counts non-empty answer updates before the terminal reply, not HTTP chunks, status notifications or keep-alives. `incremental` requires multiple time-separated updates before completion; `final-only` means none were observed on this run; `inconclusive` means one update or buffered delivery. `type: text/event-stream` alone is not evidence of live text. Check through the real proxy before calling streaming verified.
 
@@ -24,7 +43,7 @@ Keep just the resulting summary. `updates` counts non-empty answer updates befor
 
 [Archestra A2A](https://archestra.ai/docs/agents/triggers-and-channels/webhook-a2a) advertises streaming on the agent card. We issue one `SendStreamingMessage` or `SendMessage`, never a second upstream submission as a fallback. Archestra [seals the final artifact by replacing previous chunks](https://github.com/archestra-ai/archestra/blob/d3f4082b8fc57b425c8e13a5ae383216318d2fae/platform/backend/src/agents/a2a/a2a-manager.ts#L1446-L1459). Draft text can include private reasoning. The server reports real progress over SSE to [AbstractAgent](https://docs.ag-ui.com/sdk/js/client/abstract-agent), then emits the checked final answer once. No simulated typing, raw frames, tool arguments or automatic approvals.
 
-The existing session, same-origin and CSRF checks guard the POST. One in-flight submission on this single-user process; at most 10 starts/minute, 4,000 input characters, 90 seconds per call. A stop ends the wait, not necessarily the remote task. No local transcript storage. Context handles stay server-side, scoped to the session and tab conversation, for up to 30 minutes of inactivity. Leaving the page or reloading starts fresh and can leave an upstream task running; upstream retention is controlled by Archestra. To disable, remove the chat settings and restart the app. This does not affect the map's monitoring credentials.
+The existing session, same-origin and CSRF checks guard the POST. One in-flight submission on this single-user process; at most 10 starts/minute, 4,000 input characters, 90 seconds per call. A stop ends the wait, not necessarily the remote task. No local transcript storage: the talk stays while he moves around the site and is gone after a reload. Context handles stay server-side, scoped to the session and tab conversation, for up to 30 minutes of inactivity. Reloading starts fresh and can leave an upstream task running; upstream retention is controlled by Archestra. To disable, remove the chat settings and restart the app. This does not affect the map's monitoring credentials.
 
 ## What happens to a refused message
 

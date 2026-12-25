@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { type Page, expect, test } from "@playwright/test";
 import type { ChannelView, StatusView } from "@/lib/contract";
-import { login } from "./helpers";
+import { login, logout } from "./helpers";
 
 /** One regression test per finding of the first code review that shows in the browser. */
 const LONG = "http://localhost:3104";
@@ -11,13 +11,13 @@ test("signing out works from a tab opened under an earlier session", async ({ pa
   await login(page);
   const other = await context.newPage();
   await other.goto("/");
-  await other.getByRole("button", { name: "Изход" }).click();
+  await logout(other);
   await expect(other).toHaveURL(/\/login$/);
   await login(other);
 
   const codes: number[] = [];
   page.on("response", (r) => { if (r.url().endsWith("/api/auth/logout")) codes.push(r.status()); });
-  await page.getByRole("button", { name: "Изход" }).click();
+  await logout(page);
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByLabel("Парола", { exact: true })).toBeVisible();
   expect(codes).toEqual([403, 200]); // The server check stays. Only the answer to it changed.
@@ -27,7 +27,7 @@ test("signing out works from a tab opened under an earlier session", async ({ pa
 test("a sign-out that keeps failing says so and stays put", async ({ page }) => {
   await login(page);
   await page.route("**/api/auth/logout", (route) => route.fulfill({ status: 403, json: { error: "forbidden" } }));
-  await page.getByRole("button", { name: "Изход" }).click();
+  await logout(page);
   await expect(page.getByRole("button", { name: "Не стана. Опитай пак" })).toBeEnabled();
   await expect(page).toHaveURL("http://localhost:3101/");
 });

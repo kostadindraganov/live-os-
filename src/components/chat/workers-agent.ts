@@ -6,20 +6,23 @@ export class WorkersAgent extends AbstractAgent {
   private readonly csrf: string;
   private readonly continued: boolean;
   private readonly remember?: (token: string) => void;
+  private readonly about?: { nodeId: string; explain?: true };
   failure = "interrupted";
 
-  constructor(threadId: string, csrf: string, continued: boolean, remember?: (token: string) => void) {
+  constructor(threadId: string, csrf: string, continued: boolean, remember?: (token: string) => void,
+    about?: { nodeId: string; explain?: true }) {
     super({ threadId, debug: false });
     this.csrf = csrf;
     this.continued = continued;
     this.remember = remember;
+    this.about = about;
   }
 
   override run(input: RunAgentInput) {
     const message = input.messages.at(-1);
     if (message?.role !== "user" || typeof message.content !== "string") throw new Error("text required");
     const { threadId, runId } = input;
-    const body = JSON.stringify({ threadId, runId, text: message.content, continued: this.continued });
+    const body = JSON.stringify({ threadId, runId, text: this.about?.explain ? "" : message.content, continued: this.continued, ...this.about });
     const options = { credentials: "same-origin", redirect: "error", cache: "no-store", signal: this.request.signal } as const;
     const submit = (csrf: string) => {
       options.signal.throwIfAborted();

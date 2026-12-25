@@ -40,6 +40,7 @@ export const KIND_LABEL: Record<NodeKind, [one: string, many: string]> = {
   service: ["Услуга", "Услуги"],
   host: ["Машина", "Машини"],
   store: ["Хранилище", "Хранилища"],
+  skill: ["Скил", "Скилове"],
   other: ["Друго", "Други"],
 };
 

@@ -2,7 +2,10 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
-import { type Item, type Link, type Reading, type Row, archestraAgents, archestraMcp, coolify, ninerouter, notify, pillars, proxmox, trueforge } from "./readers.mts";
+import {
+  type Act, type Item, type Link, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails, archestraLimits, archestraMcp,
+  archestraSkills, archestraUsage, coolify, ninerouter, notify, pillars, proxmox, trueforge,
+} from "./readers.mts";
 import { type Show, timers } from "./timers.mts";
 
 export const POLL_MS = 60_000;
@@ -15,6 +18,9 @@ interface Memory {
   links: Link[];
   items: Item[];
   requests?: Reading["requests"];
+  acts?: Act[];
+  facts?: Reading["facts"];
+  own?: boolean;
   /** The last time it was read. null: never. */
   readAt: string | null;
   fails: number;
@@ -22,7 +28,13 @@ interface Memory {
   failingSince: string | null;
 }
 /** "local" is this machine itself. It always answers, so it proves nothing about the network. */
-interface Source { name: string; target: TargetName | "local"; system: string; label: string; read: () => Promise<Reading> }
+interface Source {
+  name: string; target: TargetName | "local"; system: string; label: string; read: () => Promise<Reading>;
+  /** A part that needs a permission of its own. It says so on the site instead of raising an alarm. */
+  sight?: "skills" | "actions" | "guardrails" | "limits" | "usage";
+}
+/** What was stopped stays in the log for a while, also when many ordinary lines come after it. */
+const KEEP_FLAGGED = 60;
 
 const EMPTY: Memory = { rows: [], links: [], items: [], readAt: null, fails: 0, trouble: null, failingSince: null };
 const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify", proxmox: "Proxmox" };
@@ -43,6 +55,9 @@ function sources(config: Config, show?: Show): Source[] {
   return [
     archestra && make("archestra-agents", "archestra", "archestra", () => archestraAgents(archestra)),
     archestra && make("archestra-mcp", "archestra", "archestra", () => archestraMcp(archestra)),
+    ...(archestra ? ([
+      ["skills", archestraSkills], ["actions", archestraActions], ["guardrails", archestraGuardrails], ["limits", archestraLimits], ["usage", archestraUsage],
+    ] as const).map(([sight, read]) => ({ ...make(`archestra-${sight}`, "archestra", "archestra", () => read(archestra)), sight })) : []),
     router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router)),
     cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
@@ -72,9 +87,19 @@ export class Collector {
   }
 
   get problems() {
-    return this.sources.flatMap((s) => {
+    return this.sources.filter((s) => !s.sight).flatMap((s) => {
       const m = this.of(s);
       return m.trouble ? [{ name: s.name, trouble: m.trouble }] : [];
+    });
+  }
+
+  /** The parts that need a permission of their own, and how each of them is seen. */
+  get sights() {
+    return this.sources.flatMap((s) => {
+      if (!s.sight) return [];
+      const m = this.of(s);
+      const state = m.trouble ?? (m.readAt ? (m.own ? "own" as const : "ok" as const) : "pending" as const);
+      return [{ id: s.sight, state, readAt: m.readAt ?? undefined, facts: m.facts }];
     });
   }
 
@@ -106,7 +131,7 @@ export class Collector {
     this.save();
   }
 
-  private digest(before: Memory, reading: Reading, observedAt: string): Pick<Memory, "rows" | "links" | "items" | "requests"> {
+  private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
     const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
     const rows = reading.rows
       .filter((r) => !((r.state === "blocked" || r.state === "stopped") && this.config.quiet.has(r.id)))
@@ -117,7 +142,10 @@ export class Collector {
       }));
     const busy = new Set(rows.filter((r) => r.active).map((r) => r.id));
     const links = (reading.links ?? []).map((l) => ({ ...l, active: busy.has(l.from) }));
-    return { rows, links, items: reading.items ?? [], requests: reading.requests };
+    const fresh = reading.acts ?? [];
+    const listed = new Set(fresh.map((a) => a.id));
+    const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
+    return { rows, links, items: reading.items ?? [], requests: reading.requests, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own };
   }
 
   /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */
@@ -125,7 +153,7 @@ export class Collector {
     const someoneAnswers = this.sources.some((s) => s.target !== "local" && this.of(s).fails === 0);
     const names = new Set(this.sources.filter((s) => s.target !== "notify" && s.target !== "local").map((s) => s.system));
     const rows = [...names].flatMap((id): Seen[] => {
-      const own = this.sources.filter((s) => s.system === id && s.target !== "notify").map((s) => this.of(s));
+      const own = this.sources.filter((s) => s.system === id && s.target !== "notify" && !s.sight).map((s) => this.of(s));
       if (own.some((m) => m.fails === 0)) return [{ id, state: "ok", observedAt: now, active: own.some((m) => m.rows.some((r) => r.active)) }];
       if (someoneAnswers && own.every((m) => m.trouble === "unreachable" && m.fails >= FAILS)) {
         return [{ id, state: "blocked", observedAt: now, blockedReason: WHY.unreachable }];
@@ -161,7 +189,7 @@ export class Collector {
 
     for (const s of this.sources) {
       const m = this.of(s);
-      if (s.target === "notify" || !m.trouble || m.fails < FAILS) continue;
+      if (s.target === "notify" || s.sight || !m.trouble || m.fails < FAILS) continue;
       const what = { "archestra-agents": "Archestra: агенти", "archestra-mcp": "Archestra: MCP връзки" }[s.name] ?? s.label;
       add(`${s.name}/${Date.parse(m.failingSince!)}`, "alerts", `Няма данни от ${what}`, WHY[m.trouble], m.failingSince!);
     }
@@ -175,6 +203,15 @@ export class Collector {
       }
     }
     return items;
+  }
+
+  /** Calls carry only the number of the agent. The name and the place on the map come from the list of agents. */
+  private acts(nodes: Seen[]) {
+    const byKey = new Map(nodes.flatMap((n) => (n.key ? [[n.key, n] as const] : [])));
+    return this.sources.flatMap((s) => this.of(s).acts ?? []).map(({ agentKey, ...act }) => {
+      const node = agentKey ? byKey.get(agentKey) : undefined;
+      return { ...act, who: node?.label ?? act.who, nodeId: node?.id };
+    }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
   }
 
   private publish(startedAt: string): void {
@@ -203,7 +240,7 @@ export class Collector {
     });
     const own: (Item | Change)[] = [...this.notices(startedAt), ...changes];
     this.documents = {
-      status: JSON.stringify({ ...envelope, nodes: nodes.map((n) => ({ ...n, unproven: undefined })), links: this.links() }),
+      status: JSON.stringify({ ...envelope, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined })), links: this.links(), sights: this.sights, events: this.acts(nodes) }),
       feed: JSON.stringify({ ...envelope, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }

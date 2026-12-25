@@ -3,6 +3,7 @@
 import { Box, Layers2 } from "lucide-react";
 import { type ComponentProps, type ComponentType, useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LiveMap as FlatMap } from "@/components/live-map";
+import { usePref } from "@/components/prefs";
 
 export type MapProps = ComponentProps<typeof FlatMap>;
 export type PreviewProps = MapProps & { onReady: () => void; onFailure: () => void };
@@ -13,14 +14,14 @@ function canLoad() {
     !!window.WebGL2RenderingContext && !matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-// Integrator's rollout switch. Server output and the first paint are always 2D.
-const START_IN_3D = false;
 type Mode = "flat" | "loading" | "ready" | "fallback";
 
 // A server-painted control is not clickable until React has installed the handlers.
 const noSubscription = () => () => {};
 export function LiveMap(props: MapProps) {
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
+  // Server output and the first paint are always 2D. The profile menu says what comes next.
+  const preferred = usePref("map");
   const [mode, setMode] = useState<Mode>("flat");
   const [Preview, setPreview] = useState<ComponentType<PreviewProps> | null>(null);
   const switcher = useRef<HTMLButtonElement>(null);
@@ -36,10 +37,12 @@ export function LiveMap(props: MapProps) {
   }, []);
 
   useEffect(() => {
-    if (!START_IN_3D) return;
-    const frame = requestAnimationFrame(start);
+    const frame = requestAnimationFrame(() => {
+      if (preferred === "2d") setMode("flat");
+      else start();
+    });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [preferred]);
   useEffect(() => {
     if (!mounted) return;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -63,7 +66,7 @@ export function LiveMap(props: MapProps) {
   const Icon = mounted ? Layers2 : Box;
   return (
     <>
-      <div className="mb-2 flex items-center justify-end gap-4 sm:gap-6">
+      <div className="relative z-10 mb-2 flex items-center justify-end gap-4 sm:gap-6">
         <span role="status" className="font-medium text-soft">
           {mode === "fallback" ? "Картата остава в 2D за по-лек изглед." : loading ? "Зареждам 3D…" : null}
         </span>

@@ -1,5 +1,5 @@
 import "server-only";
-import type { ChannelId, ChannelView, LatestView, StatusView } from "@/lib/contract";
+import type { ActivityView, ChannelId, ChannelView, FeedItem, LatestView, StatusView } from "@/lib/contract";
 import { dedupe } from "@/lib/dedupe";
 import { env } from "./env";
 import { FeedKeeper, SnapshotKeeper } from "./keepers";
@@ -39,6 +39,27 @@ export async function getStatus(): Promise<StatusView> {
   const { mode, snapshot, statusPoller } = store();
   await statusPoller.refresh();
   return { mode, serverNow: new Date().toISOString(), source: statusPoller.health, ...snapshot.view() };
+}
+
+/** What was done in Archestra, and which parts of it the collector is allowed to see. */
+export async function getActivity(): Promise<ActivityView> {
+  const { mode, snapshot, statusPoller } = store();
+  await statusPoller.refresh();
+  return { mode, serverNow: new Date().toISOString(), source: statusPoller.health, ...snapshot.activity };
+}
+
+/** He pressed "refresh". Pressing it again and again still asks the source at most every 3 seconds. */
+const ON_REQUEST_MS = 3000;
+export async function refreshNow(): Promise<void> {
+  const { statusPoller, feedPoller } = store();
+  await Promise.all([statusPoller.refresh(ON_REQUEST_MS), feedPoller.refresh(ON_REQUEST_MS)]);
+}
+
+/** All messages, newest first, for the server's own use. */
+export async function getMessages(): Promise<{ source: StatusView["source"]; items: FeedItem[] }> {
+  const { feed, feedPoller } = store();
+  await feedPoller.refresh();
+  return { source: feedPoller.health, items: feed.items };
 }
 
 export async function getChannel(channel: ChannelId): Promise<ChannelView> {

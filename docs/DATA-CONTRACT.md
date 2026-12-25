@@ -35,7 +35,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `id` | yes | Stable for the life of the item. Letters, digits and `. _ : / -`, up to 120. |
 | `parentId` | no | The item it sits under. Missing or unknown puts it at the top level of the map. |
 | `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 14 known systems: they keep their own names. |
-| `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store`. Anything else shows as "Друго". |
+| `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store` `skill`. Anything else shows as "Друго". |
 | `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (stopped, neutral statistic, never red). Never send "unknown": Live OS works it out from `observedAt`. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
@@ -68,6 +68,33 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
   ```json
   { "id": "vault", "state": "ok", "observedAt": "2026-12-25T09:59:52Z" }
   ```
+
+### The parts of Archestra that need a permission of their own
+
+Two more lists may stand next to `nodes`. A document without them is fine: the site then says that the collector does not send them yet.
+A bad row in them is counted apart, and never makes the map doubtful.
+
+```json
+{
+  "version": 1,
+  "generatedAt": "2026-12-25T10:00:30Z",
+  "nodes": [{ "id": "archestra", "state": "ok", "observedAt": "2026-12-25T10:00:00Z" }],
+  "sights": [
+    { "id": "guardrails", "state": "own", "readAt": "2026-12-25T10:00:00Z" },
+    { "id": "limits", "state": "ok", "readAt": "2026-12-25T10:00:00Z", "facts": [{ "label": "Лимити", "value": "4" }] },
+    { "id": "usage", "state": "denied" }
+  ],
+  "events": [
+    { "id": "consult/7d1f", "from": "guardrails", "at": "2026-12-25T09:58:00Z", "who": "Researcher", "nodeId": "archestra/agent/researcher",
+      "what": "Проверка от delete-guard", "result": "blocked", "why": "Правилата спряха действието." }
+  ]
+}
+```
+
+- `sights`, up to 20. `id`: `skills` `actions` `guardrails` `limits` `usage`. `state`: `ok`, `own` (only the rows of the asking key, so silence
+  proves nothing), `denied`, `unreachable`, `unreadable`, `pending`. `readAt` is the last real reading.
+- `events`, up to 300. `from`: `actions` or `guardrails`. `result`: `blocked`, `suspicious`, `failed`, `unclear`, `allowed`. The site shows the
+  first two, and the rest behind "Покажи всичко". Never send the arguments or the answer of a call.
 
 ## Channel feed
 

@@ -20,7 +20,7 @@ test("phone: the rest of the navigation is behind one button and nothing is cut 
   await more.click();
   await page.getByTestId("verdict").click();
   await expect(more).toHaveAttribute("aria-expanded", "false");
-  for (const name of ["Чат", "Скриптове", "Диагностика"]) {
+  for (const name of ["Скриптове", "Диагностика"]) {
     await more.click();
     await nav.getByRole("link", { name }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
@@ -33,18 +33,18 @@ test("phone: the rest of the navigation is behind one button and nothing is cut 
   await expect(page.getByRole("heading", { level: 1, name: "Всички системи" })).toBeVisible();
 });
 
-test("wider screens show all eight places in one row", async ({ page }) => {
+test("wider screens show all seven places in one row", async ({ page }) => {
   await login(page);
   for (const width of [768, 900, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const links = page.getByRole("navigation").getByRole("link");
-    await expect(links).toHaveCount(8);
+    await expect(links).toHaveCount(7);
     const boxes = await links.evaluateAll((all) => all.map((a) => { const r = a.getBoundingClientRect(); return { y: r.y, x: r.x, right: r.right, cut: a.scrollWidth > a.clientWidth }; }));
     expect(new Set(boxes.map((b) => b.y)).size, `${width}px`).toBe(1);
     expect(boxes.every((b, i) => !b.cut && b.right <= width && (i === 0 || b.x >= boxes[i - 1]!.right)), `${width}px`).toBe(true);
     expect(await overflow(page), `${width}px`).toBe(0);
     if (width >= 1024) {
-      const top = await page.getByRole("button", { name: "Изход" }).evaluate((e) => e.getBoundingClientRect().y);
+      const top = await page.getByRole("button", { name: "Профил" }).evaluate((e) => e.getBoundingClientRect().y);
       expect(Math.abs(top - boxes[0]!.y), `${width}px, header in one row`).toBeLessThan(5);
     }
   }

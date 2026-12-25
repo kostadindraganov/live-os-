@@ -6,10 +6,22 @@ import { useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
 import { untilText } from "@/lib/scripts";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf, summarize } from "@/lib/state";
+import { ExplainButton } from "./chat/explain-button";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark } from "./state-mark";
 import { blockedNote } from "./trouble";
+import { useChunk } from "./use-chunk";
+
+const loadLog = () => import("./archestra-log").then((m) => m.ArchestraLog);
+
+function Log({ onSelect }: { onSelect: (id: string) => void }) {
+  const { part: ArchestraLog, failed, retry } = useChunk(loadLog, true);
+  if (ArchestraLog) return <ArchestraLog onSelect={onSelect} />;
+  return failed ? (
+    <p role="status" className="py-4 text-lg">Дневникът не се зареди. <button type="button" onClick={retry} className="min-h-12 font-semibold underline underline-offset-4">Опитай пак</button></p>
+  ) : null;
+}
 
 type Select = (id: string | null) => void;
 
@@ -81,7 +93,8 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
   const children = tree.children.get(node.id) ?? [];
   const troubled = children.filter((c) => stateOf(c, now) === "blocked");
   const groups = Map.groupBy(
-    children.toSorted((a, b) => Number(stateOf(a, now) === "stopped") - Number(stateOf(b, now) === "stopped")).filter((c) => c.kind !== "host"),
+    children.toSorted((a, b) => Number(b.kind === "skill") - Number(a.kind === "skill")
+      || Number(stateOf(a, now) === "stopped") - Number(stateOf(b, now) === "stopped")).filter((c) => c.kind !== "host"),
     (c) => c.kind,
   );
   // The physical machines are few and are what this system is about, so they are not folded.
@@ -99,7 +112,11 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
     if (window.matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
   }, [node.id]);
 
+  const skills = groups.get("skill")?.length;
+  const troubledNow = state === "blocked" || state === "unknown" || (state === "ok" && node.issues > 0) || blockedInside > 0;
+
   const facts: [string, string | undefined][] = [
+    ["Скилове", skills?.toString()],
     ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined],
     [node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt && ageText(node.lastUsedAt, now)],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined],
@@ -140,6 +157,7 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
+      {troubledNow && <ExplainButton id={node.id} label={node.label} />}
       {node.about && <p className="mt-4 text-lg">{node.about}</p>}
 
       <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-lg">
@@ -169,7 +187,7 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
         </div>
       )}
 
-      {groups.size > 0 && (
+      {(groups.size > 0 || node.id === "archestra") && (
         <div className="mt-8 divide-y divide-edge border-y border-edge">
           {[...groups].map(([kind, items]) => (
             <details key={kind} name="inside" className="group">
@@ -182,6 +200,7 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
               </ul>
             </details>
           ))}
+          {node.id === "archestra" && <Log onSelect={onSelect} />}
         </div>
       )}
 

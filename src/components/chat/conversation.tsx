@@ -1,15 +1,18 @@
 "use client";
 
-import { ArrowUp, Plus, Square } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUp, MapPin, Plus, Square, X } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { leaveToLogin, useLiveStore } from "../live-store";
 import { Answer } from "./answer";
+import { type Topic, useChat, useChatStore } from "./chat-store";
 import type { WorkersAgent } from "./workers-agent";
 
 const COPY: Record<string, string> = {
   "400": "Съобщението не е изпратено. Провери текста и дължината му.",
   looks_like_key: "Част от текста прилича на ключ. Ако е име на агент, опиши го с други думи. Съобщението не е изпратено.",
   "403": "Сесията се промени. Съобщението не е изпратено. Опитай отново.",
+  "404": "Тази част вече не е на картата. Съобщението не е изпратено.",
+  "424": "Данните за фабриката не се прочетоха. Съобщението не е изпратено. Опитай отново.",
   "409": "Разговорът вече не е достъпен. Избери „Нов разговор“. Написаното ще остане в полето.",
   "415": "Форматът не е приет. Съобщението не е изпратено.",
   "429": "Има друга заявка или съобщенията са твърде чести. Опитай след малко.",
@@ -21,22 +24,25 @@ const COPY: Record<string, string> = {
   stopped: "Спря да чакаш. Ако задачата е започнала, тя може да продължи в Archestra.",
   interrupted: "Няма завършен отговор. Провери в Archestra, преди да повториш заявката.",
 };
-const UNSENT = new Set(["400", "403", "409", "415", "429", "503", "client", "looks_like_key", "routing", "not_sent"]);
-const QUESTIONS = ["Как да опиша проблем ясно?", "Как да подредя задачите си по важност?"];
+const UNSENT = new Set(["400", "403", "404", "409", "424", "415", "429", "503", "client", "looks_like_key", "routing", "not_sent"]);
+const QUESTIONS = ["Какво не работи в момента?", "Кое е най-важно да се оправи първо?"];
 type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string };
 /** `text` is what was submitted. The box may change while the answer is on its way. */
-type Pending = { text: string; agent?: WorkersAgent };
+type Pending = { text: string; explain?: true; agent?: WorkersAgent };
 
-export function Conversation() {
+export function Conversation({ ready, onClose }: { ready: boolean; onClose: () => void }) {
   const store = useLiveStore();
+  const chat = useChatStore();
+  const waiting = useChat((s) => s.asked);
   const thread = useRef<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
-  const note = useRef<HTMLParagraphElement>(null);
+  const view = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const follow = useRef(true);
   const pending = useRef<Pending | null>(null);
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
+  const [topic, setTopic] = useState<Topic | null>(null);
   const [phase, setPhase] = useState<"idle" | "sending" | "receiving">("idle");
   const busy = phase !== "idle";
 
@@ -45,38 +51,38 @@ export function Conversation() {
     pending.current = null;
   }, []);
 
-  // Keep the composer clear of the phone navigation. Let someone reading older replies stay there.
+  // A new answer starts at its first line. Someone reading older replies stays there.
   useEffect(() => {
-    if (!lines.length || !follow.current) return;
-    const latest = log.current?.lastElementChild;
-    if (latest && latest.getBoundingClientRect().height > innerHeight / 2) latest.scrollIntoView({ block: "start" });
-    else note.current?.scrollIntoView({ block: "nearest" });
+    const [area, latest] = [view.current, log.current?.lastElementChild];
+    if (!area || !latest || !follow.current) return;
+    const top = area.scrollTop + latest.getBoundingClientRect().top - area.getBoundingClientRect().top - 16;
+    area.scrollTop = Math.min(top, area.scrollHeight);
   }, [lines]);
 
   const append = (who: Line["who"], text: string) => {
-    follow.current = who === "Ти" || (box.current?.getBoundingClientRect().top ?? 0) < innerHeight;
+    const area = view.current;
+    follow.current = who === "Ти" || !area || area.scrollHeight - area.scrollTop - area.clientHeight < 96;
     const id = crypto.randomUUID();
     setLines((list) => [...list.slice(-79), { id, who, text }]);
   };
   // Keep the original draft in the field until the turn may have reached Archestra.
   // A refusal must never be recorded as a sent message, even for a new conversation.
-  const commitDraft = (submitted: string) => {
-    append("Ти", submitted);
-    setDraft("");
+  const commit = (job: Pending) => {
+    append("Ти", job.text);
+    if (!job.explain) setDraft("");
   };
   const stop = () => {
     const job = pending.current;
     if (!job) return;
     job.agent?.abortRun();
-    commitDraft(job.text);
+    commit(job);
     pending.current = null;
     setPhase("idle");
     append("Състояние", COPY.stopped!);
+    next();
   };
-  const send = async () => {
-    const text = draft.trim();
-    if (!text || pending.current) return;
-    const job: Pending = { text };
+  const run = async (job: Pending, about: Topic | null) => {
+    const { text, explain } = job;
     pending.current = job;
     setPhase("sending");
     try {
@@ -85,83 +91,139 @@ export function Conversation() {
       if (pending.current !== job) return;
       const id = thread.current ?? crypto.randomUUID();
       job.agent = new WorkersAgent(id, store.getState().csrfToken, thread.current !== null,
-        (csrfToken) => store.setState({ csrfToken }));
+        (csrfToken) => store.setState({ csrfToken }), about ? { nodeId: about.id, explain } : undefined);
       const answer = await job.agent.ask(text, () => { if (pending.current === job) setPhase("receiving"); });
       if (pending.current !== job) return;
       thread.current = id;
-      commitDraft(text);
+      commit(job);
       append("Archestra", answer);
+      if (!chat.getState().open) chat.setState({ unread: true });
     } catch {
       if (pending.current !== job) return;
       const reason = job.agent?.failure ?? "client";
       if (reason === "401") return leaveToLogin();
-      if (!UNSENT.has(reason)) commitDraft(text);
+      if (!UNSENT.has(reason)) commit(job);
+      else if (explain) setDraft((d) => d || text); // so that he can send it again
       append("Състояние", COPY[reason] ?? COPY.interrupted!);
     } finally {
       if (pending.current === job) {
         pending.current = null;
         setPhase("idle");
+        next();
       }
     }
   };
+  const send = () => {
+    const text = draft.trim();
+    if (text && !pending.current) void run({ text }, topic);
+  };
+  /** "Обясни" was pressed. It begins a new talk with the agent, and what was said before stays on the screen. */
+  const next = () => {
+    const { asked } = chat.getState();
+    if (!ready || !asked || pending.current) return;
+    chat.setState({ asked: null });
+    setTopic(asked);
+    thread.current = null;
+    void run({ text: `Обясни ми проблема: ${asked.label}`, explain: true }, asked);
+  };
+  const onAsked = useEffectEvent(next);
+  useEffect(() => {
+    // The code of this panel comes with the first opening, so the first question may already be waiting.
+    onAsked();
+    if (chat.getState().open && !window.matchMedia("(max-width: 39.99rem)").matches) box.current?.focus();
+    return chat.subscribe(() => onAsked());
+  }, [chat]);
 
+  const HEAD = "grid size-12 place-items-center rounded-full hover:bg-ground disabled:opacity-60";
   return (
     <>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="font-semibold text-soft">Archestra · Workers</p>
+      <div className="flex items-center gap-1 border-b border-edge bg-white py-2 pr-2 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))]">
+        <div className="min-w-0 flex-1">
+          <h2 id="chat-title" tabIndex={-1} className="text-xl leading-tight font-bold outline-none">Чат</h2>
+          <p className="text-soft">{ready ? "Само обяснява, нищо не променя" : "Не е свързан"}</p>
+        </div>
         {lines.length > 0 && (
-          <button type="button" disabled={busy} className="inline-flex min-h-12 items-center gap-2 rounded-full px-4 font-bold hover:bg-white disabled:opacity-60"
-            onClick={() => { thread.current = null; setLines([]); box.current?.focus(); }}>
-            <Plus aria-hidden="true" className="size-5" /> Нов разговор
+          <button type="button" disabled={busy} className={HEAD} title="Нов разговор"
+            onClick={() => { thread.current = null; setLines([]); setTopic(null); box.current?.focus(); }}>
+            <Plus aria-hidden="true" className="size-6" /><span className="sr-only">Нов разговор</span>
           </button>
         )}
+        <button type="button" onClick={onClose} className={HEAD} title="Затвори">
+          <X aria-hidden="true" className="size-6" /><span className="sr-only">Затвори чата</span>
+        </button>
       </div>
-      {lines.length === 0 && (
-        <div className="my-8 sm:my-12">
-          <h2 className="text-3xl font-bold tracking-tight">С какво да започнем?</h2>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {QUESTIONS.map((q) => (
-              <button key={q} type="button" disabled={busy} className="min-h-12 rounded-2xl border border-edge bg-white px-4 py-2 text-left font-semibold hover:border-ink disabled:opacity-60"
-                onClick={() => { setDraft(q); box.current?.focus(); }}>{q}</button>
-            ))}
-          </div>
-        </div>
-      )}
-      <div ref={log} role="log" aria-label="Съобщения" className="space-y-4">
-        {lines.map(({ id, who, text }) => (
-          <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[90%] rounded-2xl bg-white px-4 py-4" : "py-2"}>
-            <h2 className="font-bold text-soft">{who}</h2>
-            <div className="mt-1 text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-              {who === "Archestra" ? <Answer text={text} /> : text}
+      <div ref={view} tabIndex={0} role="region" aria-label="Разговор" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6">
+        {!ready && (
+          <section role="status">
+            <h3 className="text-2xl font-bold">Чатът не е свързан</h3>
+            <p className="mt-2 text-lg text-soft">Връзката с агента в Archestra още не е настроена на сървъра. Дотогава съобщения не се изпращат.</p>
+          </section>
+        )}
+        {ready && lines.length === 0 && !busy && (
+          <>
+            <h3 className="text-2xl font-bold">С какво да помогна?</h3>
+            <div className="mt-4 flex flex-col items-start gap-2">
+              {QUESTIONS.map((q) => (
+                <button key={q} type="button" className="min-h-12 rounded-2xl border border-edge bg-white px-4 py-2 text-left text-lg font-semibold hover:border-ink"
+                  onClick={() => { setDraft(q); box.current?.focus(); }}>{q}</button>
+              ))}
             </div>
-          </article>
-        ))}
-      </div>
-      <p role="status" className="mt-4 font-semibold text-soft">{busy && (phase === "receiving" ? "Получавам отговора…" : "Чакам отговор…")}</p>
-      <form className="mt-4 rounded-2xl border border-edge bg-white p-4 focus-within:border-ink" onSubmit={(event) => { event.preventDefault(); void send(); }}>
-        <label className="sr-only" htmlFor="chat-input">Съобщение</label>
-        <textarea ref={box} id="chat-input" rows={2} maxLength={4000} readOnly={busy} value={draft} aria-describedby="chat-note"
-          placeholder="Напиши съобщение…" className="block min-h-14 w-full resize-none [field-sizing:content] text-lg placeholder:text-soft focus-visible:outline-none"
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            void send();
-          }} />
-        <div className="mt-2 flex items-center justify-between gap-4">
-          <span className="font-mono text-base text-soft">{draft.length} / 4000</span>
-          {busy ? (
-            <button key="stop" type="button" onClick={stop} className="inline-flex min-h-12 items-center gap-2 rounded-full border border-ink px-4 font-bold">
-              <Square aria-hidden="true" className="size-4 shrink-0" /> Спри изчакването
-            </button>
-          ) : (
-            <button key="send" type="submit" disabled={!draft.trim()} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-ink px-4 font-bold text-white disabled:bg-soft">
-              Изпрати <ArrowUp aria-hidden="true" className="size-5" />
-            </button>
-          )}
+            <p className="mt-6 text-soft">Не пиши пароли и ключове. Разговорът се изтрива, когато презаредиш страницата.</p>
+          </>
+        )}
+        <div ref={log} role="log" aria-label="Съобщения" className="space-y-4">
+          {lines.map(({ id, who, text }) => (
+            <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ink px-4 py-2 text-white"
+              : who === "Archestra" ? "rounded-2xl rounded-bl-md border border-edge bg-white px-4 py-4" : "border-l-2 border-soft pl-4"}>
+              <h3 className={who === "Ти" ? "sr-only" : "font-bold text-soft"}>{who}</h3>
+              <div className="text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                {who === "Archestra" ? <Answer text={text} /> : text}
+              </div>
+            </article>
+          ))}
         </div>
-      </form>
-      <p ref={note} id="chat-note" className="mt-4 scroll-mb-[calc(5rem+env(safe-area-inset-bottom))] text-soft lg:scroll-mb-4">Не изпращай пароли или ключове. При излизане от чата или презареждане разговорът се изчиства. Започната задача може да продължи в Archestra.</p>
+        <p role="status" className="mt-4 font-semibold text-soft empty:hidden">
+          {busy && (phase === "receiving" ? "Получавам отговора…" : "Чакам отговор…")}
+          {busy && waiting && ` После ще обясня: ${waiting.label}.`}
+        </p>
+      </div>
+      {ready && (
+        <form className="border-t border-edge bg-white px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); send(); }}>
+          {topic && (
+            <div data-topic={topic.id}>
+              <p className="flex items-center gap-2 font-semibold">
+                <MapPin aria-hidden="true" className="size-5 shrink-0" /><span className="min-w-0 flex-1 truncate">За {topic.label}</span>
+                <button type="button" disabled={busy} onClick={() => setTopic(null)} className={`-mr-3 ${HEAD}`} title="Питай за друго">
+                  <X aria-hidden="true" className="size-5" /><span className="sr-only">Махни темата {topic.label}</span>
+                </button>
+              </p>
+              {/* No button: there is nothing behind it yet. See docs/CHAT.md. */}
+              <p className="mb-2 text-soft">Задача за поправка не може да се пусне оттук. Live OS още няма достъп до борда.</p>
+            </div>
+          )}
+          <label className="sr-only" htmlFor="chat-input">Съобщение</label>
+          <div className="flex items-end gap-2">
+            <textarea ref={box} id="chat-input" rows={1} maxLength={4000} readOnly={busy} value={draft}
+              placeholder="Напиши съобщение…" className="block max-h-40 min-h-12 min-w-0 flex-1 resize-none rounded-2xl border border-edge px-4 py-2.5 text-lg [field-sizing:content] placeholder:text-soft focus-visible:border-ink focus-visible:outline-none"
+              onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                send();
+              }} />
+            {busy ? (
+              <button key="stop" type="button" onClick={stop} title="Спри изчакването" className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-ink">
+                <Square aria-hidden="true" className="size-4 fill-ink" /><span className="sr-only">Спри изчакването</span>
+              </button>
+            ) : (
+              <button key="send" type="submit" disabled={!draft.trim()} title="Изпрати" className="grid size-12 shrink-0 place-items-center rounded-full bg-ink text-white disabled:bg-edge disabled:text-soft">
+                <ArrowUp aria-hidden="true" className="size-6" /><span className="sr-only">Изпрати</span>
+              </button>
+            )}
+          </div>
+          {draft.length > 3500 && <p className="num mt-2 text-soft">{draft.length} / 4000</p>}
+        </form>
+      )}
     </>
   );
 }

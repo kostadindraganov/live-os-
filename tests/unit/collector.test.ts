@@ -34,6 +34,10 @@ const install = (catalogId: number, extra: object = {}) => ({
   id: uuid(900 + catalogId), catalogId: uuid(catalogId), localInstallationStatus: "success", localInstallationError: CANARY,
   oauthRefreshError: null, reinstallRequired: false, lastUsedAt: ago(9), environmentValues: { TOKEN: CANARY }, ...extra,
 });
+const skill = (n: number, extra: object = {}) => ({
+  id: uuid(3000 + n), name: `skill-${n}`, description: "Описание", content: CANARY, scope: "org", lastUsedAt: null, lastSyncError: null, authorName: CANARY, ...extra,
+});
+let rights: Record<string, string[]>;
 const event = (n: number, extra: object = {}) => ({ id: `e${n}`, channel: "alerts", level: "critical", title: `Аларма ${n}`, created_at: ago(n), ...extra });
 let events: unknown;
 let notifyStatus: unknown;
@@ -78,6 +82,7 @@ beforeEach(async () => {
   seen = [];
   events = { events: [event(1), event(2, { channel: "reports", level: "info", title: "Доклад" })] };
   notifyStatus = { ok: true };
+  rights = { log: ["read"], guardrailsLog: ["read"] };
   routes = {
     "/arch/api/agents": (req) => {
       const offset = Number(new URL(req.url!, "http://x").searchParams.get("offset"));
@@ -89,6 +94,14 @@ beforeEach(async () => {
       install(1), install(2), install(3, { oauthRefreshError: "refresh_failed", oauthRefreshErrorMessage: CANARY }),
       install(6), install(6, { localInstallationStatus: "error" }),
     ] }),
+    "/arch/api/skills": (req) => {
+      const offset = Number(new URL(req.url!, "http://x").searchParams.get("offset"));
+      const all = Array.from({ length: 105 }, (_, i) => skill(i + 1));
+      return { body: { data: all.slice(offset, offset + 100), pagination: { hasNext: offset + 100 < all.length, total: all.length } } };
+    },
+    // What the collector's role gets today.
+    ...Object.fromEntries(["mcp-tool-calls", "openappa/guardrail-events", "limits", "statistics/overview"].map((path) => [`/arch/api/${path}`, () => ({ status: 403, body: { error: { message: CANARY } } })])),
+    "/arch/api/user/permissions": () => ({ body: rights }),
     "/router/v1/models": () => ({ body: { object: "list", data: [
       { id: "Free", owned_by: "combo" }, { id: "Workers", owned_by: "combo" },
       ...Array.from({ length: 300 }, (_, i) => ({ id: `ocg/m${i}`, owned_by: i % 2 ? "ocg" : "glm" })),
@@ -273,6 +286,92 @@ describe("collector: what it sends", () => {
   });
 });
 
+describe("collector: skills, the log, limits and usage", () => {
+  type Extra = { sights: Record<string, unknown>[]; events: Record<string, unknown>[] };
+  const doc = (c: Collector) => JSON.parse(c.documents!.status) as Extra;
+  const sight = (c: Collector, id: string) => doc(c).sights.find((s) => s.id === id);
+  const open = () => {
+    const consult = (n: number, extra: object) => ({ type: "consult", agent: { id: uuid(1), name: "Агент 1" }, consult: {
+      id: uuid(4000 + n), agentId: uuid(1), createdAt: ago(n), externalName: "delete-guard", outcome: "answered", request: CANARY, rawResponse: CANARY, diagnostics: CANARY, ...extra,
+    } });
+    routes["/arch/api/openappa/guardrail-events"] = () => ({ body: { data: [
+      consult(1, { answer: { verdict: "deny", note: CANARY } }), consult(2, { answer: { verdict: "ok" } }), consult(3, { answer: { other: 1 } }), consult(4, { outcome: "timeout", answer: null }),
+      { type: "yell", yell: { id: uuid(4100), agentId: null, agent: { name: "Researcher" }, message: "Нямам достъп.", createdAt: ago(5), resolvedAt: null, caller: { email: CANARY } } },
+    ], pagination: { hasNext: false } } });
+    const call = (n: number, extra: object = {}) => ({ id: uuid(5000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: ago(n), userName: "Kostadin",
+      toolCall: { id: "t", name: "get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
+    routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data: [
+      call(1), call(2, { toolResult: { isError: true, content: CANARY } }), call(3, { agentId: uuid(201), toolCall: { __redacted: "log_content_policy" } }), call(4, { method: "tools/list" }),
+    ], pagination: { hasNext: false } } });
+    routes["/arch/api/limits"] = () => ({ body: [{ limitValue: 10, throughputUsage: { currentUsage: 10 } }, { limitValue: 5, modelUsage: [{ cost: 1 }, { cost: 2 }] }] });
+    routes["/arch/api/statistics/overview"] = () => ({ body: { totalRequests: 12, totalTokens: 3400, totalCost: 1.239, topAgent: CANARY } });
+  };
+
+  it("every skill the key may see is a row, over all pages, and one that is gone is not sent again", async () => {
+    const { c } = start();
+    await c.cycle();
+    const rows = status(c).nodes.filter((n) => n.kind === "skill");
+    expect(rows).toHaveLength(105);
+    expect(rows[0]).toMatchObject({ parentId: "archestra", label: "skill-1", state: "ok", about: "Описание", scope: "org" });
+    expect(sight(c, "skills")).toMatchObject({ state: "ok" });
+    expect(c.documents!.status).not.toContain(CANARY);
+    routes["/arch/api/skills"] = () => ({ body: { data: [skill(1, { lastSyncError: CANARY })], pagination: { hasNext: false } } });
+    later(1);
+    await c.cycle();
+    expect(status(c).nodes.filter((n) => n.kind === "skill")).toMatchObject([{ issues: 1, about: expect.stringContaining("не мина") }]);
+  });
+
+  it("a refused permission is said on the map, without an alarm, a failed run or a number", async () => {
+    const { c } = start();
+    for (let m = 0; m < 5; m++) { later(m); await c.cycle(); }
+    for (const id of ["actions", "guardrails", "limits", "usage"]) expect(sight(c, id), id).toEqual({ id, state: "denied" });
+    expect(doc(c).events).toEqual([]);
+    expect(c.problems).toEqual([]);
+    expect(feed(c).items.filter((i) => String(i.id).startsWith("collector/"))).toEqual([]);
+    expect(find(c, "archestra")).toMatchObject({ state: "ok" });
+  });
+
+  it("lights up by itself when the role gets the rights, with names from the list of agents and no content of a call", async () => {
+    const { c } = start();
+    await c.cycle();
+    open();
+    rights = { log: ["read", "admin"], guardrailsLog: ["read", "admin"] };
+    later(1);
+    await c.cycle();
+    for (const id of ["actions", "guardrails", "limits", "usage"]) expect(sight(c, id), id).toMatchObject({ state: "ok" });
+    expect(doc(c).events.map((e) => [e.who, e.what, e.result, e.nodeId])).toEqual([
+      ["Агент 2", "Ползва get_file от GitHub", "allowed", `archestra/agent/${uuid(2)}`],
+      ["Агент 1", "Проверка от delete-guard", "blocked", `archestra/agent/${uuid(1)}`],
+      ["Агент 2", "Ползва get_file от GitHub", "failed", `archestra/agent/${uuid(2)}`],
+      ["Агент 1", "Проверка от delete-guard", "allowed", `archestra/agent/${uuid(1)}`],
+      ["QM", "Ползва инструмент от GitHub", "allowed", "client/qm"],
+      ["Агент 1", "Проверка от delete-guard", "unclear", `archestra/agent/${uuid(1)}`],
+      ["Агент 1", "Проверка от delete-guard", "suspicious", `archestra/agent/${uuid(1)}`],
+      ["Researcher", "Каза, че правилата му пречат да си свърши работата", "suspicious", undefined],
+    ]);
+    expect(sight(c, "limits")?.facts).toEqual([{ label: "Лимити", value: "2" }, { label: "Достигнати лимити", value: "1" }]);
+    expect(sight(c, "usage")?.facts).toEqual([{ label: "Заявки за 24 часа", value: "12" }, { label: "Токени за 24 часа", value: "3400" }, { label: "Разход за 24 часа", value: "$1.24" }]);
+    expect(c.documents!.status).not.toContain(CANARY);
+    const site = new SnapshotKeeper();
+    site.ingest(status(c), Date.now());
+    expect([site.rejected, site.activity.rejected, site.activity.events.length, site.activity.sights?.length]).toEqual([0, 0, 8, 5]);
+
+    // Many ordinary lines later, what was stopped is still there. Ordinary old lines are not.
+    routes["/arch/api/openappa/guardrail-events"] = () => ({ body: { data: [], pagination: { hasNext: false } } });
+    later(2);
+    await c.cycle();
+    expect(doc(c).events.filter((e) => e.from === "guardrails").map((e) => e.result)).toEqual(["blocked", "suspicious", "suspicious"]);
+  });
+
+  it("\"read\" without \"admin\" shows only the rows of the key itself, and says so", async () => {
+    open();
+    const { c } = start();
+    await c.cycle();
+    expect(sight(c, "actions")).toMatchObject({ state: "own" });
+    expect(sight(c, "guardrails")).toMatchObject({ state: "own" });
+  });
+});
+
 describe("collector: when something cannot be read", () => {
   const run = async (c: Collector, from: number, to: number) => {
     for (let m = from; m <= to; m++) { later(m); await c.cycle(); }
@@ -294,7 +393,7 @@ describe("collector: when something cannot be read", () => {
     await run(c, 5, 5);
     // It answers again: fresh data, still red for the security alert.
     expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("security"), observedAt: ago(-5) });
-    expect(log).toEqual(["[collector] coolify: unreachable, answered 502", "[collector] coolify: works again"]);
+    expect(log.filter((line) => !line.includes("archestra-"))).toEqual(["[collector] coolify: unreachable, answered 502", "[collector] coolify: works again"]);
   });
 
   const news = (c: Collector) => feed(c).items.filter((i) => String(i.id).startsWith("change/") && i.nodeId === "trueforge").map((i) => [i.title, i.level, i.occurredAt]);

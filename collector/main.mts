@@ -23,6 +23,8 @@ async function main(mode: string | undefined): Promise<void> {
     for (const [group, rows] of groups) console.log(`${group}: ${rows.length}, blocked ${rows.filter((r) => r.state === "blocked").length}`);
     console.log(`links: ${links.length}`);
     for (const { name, trouble } of collector.problems) console.log(`NOT READ ${name}: ${trouble}`);
+    // A missing permission is no failure of the collector, so it does not change the exit code.
+    for (const { id, state } of collector.sights) if (state !== "ok") console.log(`archestra ${id}: ${state === "own" ? "only the rows of this key" : state}`);
     if (collector.sources.length === 0) console.log("NOT READ: no source is set");
     process.exitCode = collector.problems.length || collector.sources.length === 0 ? 1 : 0;
     return;

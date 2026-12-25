@@ -318,7 +318,7 @@ describe("review: the documented examples", () => {
   const now = Date.parse("2026-12-25T10:00:00Z");
 
   it("are accepted word for word", () => {
-    const [snapshot, vault, feed] = blocks;
+    const [snapshot, vault, log, feed] = blocks;
     const k = new SnapshotKeeper();
     k.ingest(snapshot, now);
     expect(k.rejected).toBe(0);
@@ -326,9 +326,22 @@ describe("review: the documented examples", () => {
     expect(k.rejected).toBe(0);
     expect(stateOf(get(k, "vault")!, now)).toBe("ok");
     expect(get(k, "vault")?.label).toBe("Сейф");
+    k.ingest(log, now + 30_000);
+    expect(k.rejected).toBe(0);
+    expect(k.activity).toMatchObject({ rejected: 0, sights: [{ state: "own" }, { state: "ok" }, { state: "denied" }], events: [{ result: "blocked" }] });
     const f = new FeedKeeper();
     f.ingest(feed, now);
     expect([f.items.length, f.rejected]).toEqual([1, 0]);
+  });
+
+  it("a broken log never costs the map or makes it doubtful, and hides keys like every other text", () => {
+    const k = new SnapshotKeeper();
+    const base = blocks[2];
+    put(k, { ...base, sights: "none", events: 5 });
+    expect([k.rejected, k.activity.sights, get(k, "archestra")?.state]).toEqual([0, null, "ok"]);
+    put(k, { ...base, generatedAt: iso(now + 60_000), events: [{ ...base.events[0], why: `token=${"x".repeat(20)}`, answer: "LEAK" }, { id: "bad" }] });
+    expect([k.rejected, k.activity.rejected, k.activity.events[0]?.why]).toEqual([0, 1, "token=[скрито]"]);
+    expect(JSON.stringify(k.activity)).not.toContain("LEAK");
   });
 
   it("still need a label for unknown systems", () => {
