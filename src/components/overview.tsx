@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
+import type { LatestView } from "@/lib/contract";
 import { MAX_EXTRA, WIDE } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, mapAncestor, summarize, verdict } from "@/lib/state";
+import { Latest } from "./latest";
 import { LiveMap } from "./live-map";
 import { useLive, useTree } from "./live-store";
 import { NodePanel } from "./node-panel";
@@ -19,7 +21,7 @@ const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
   { state: "not_connected", label: STATE_LABEL.not_connected },
 ];
 
-export function Overview() {
+export function Overview({ latest }: { latest: LatestView }) {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const source = useLive((s) => s.status.source);
@@ -57,6 +59,14 @@ export function Overview() {
     }
   }, [openOnMapId, selectedId]);
 
+  // Esc closes the open panel, wherever the keyboard is.
+  const close = useEffectEvent(() => { if (selectedId !== null) select(null); });
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
+
   const { unknown, notConnected, blocked } = summarize(nodes, now);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
@@ -65,17 +75,26 @@ export function Overview() {
   ].filter(Boolean);
   const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id]).length - MAX_EXTRA);
 
+  /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
+  const open = openOnMapId !== undefined;
+  const full = open ? "max-lg:sr-only" : "";
+
   return (
     <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-x-12">
       <div className="lg:sticky lg:top-4 lg:self-start">
-        <h1 className="relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl" data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
-        {rest.length > 0 && <p className="relative z-10 mt-2 text-lg text-soft">{rest.join(" ")}</p>}
+        <h1 className={`relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl ${full}`} data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
+        {rest.length > 0 && <p className={`relative z-10 mt-2 text-lg text-soft ${full}`}>{rest.join(" ")}</p>}
+        {blocked.length > 0 && !open && (
+          <a href="#attention-title" className="relative z-10 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 lg:hidden">Виж грешките</a>
+        )}
+        {/* Folded, not removed: a map that is drawn again would replay its last movements. */}
+        <div className={open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""} data-map-folded={open}>
         <div className="mt-6 sm:mt-2">
           <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} />
         </div>
         {hidden > 0 && (
-          <p className="mt-3">
-            <Link href="/systems" className="inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4">
+          <p className="mt-4">
+            <Link href="/systems" className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
               Още {hidden} нови системи са в списъка
             </Link>
           </p>
@@ -85,9 +104,12 @@ export function Overview() {
             <li key={item.label} className="flex items-center gap-2"><StateMark {...item} /> {item.label}</li>
           ))}
         </ul>
+        </div>
       </div>
-      <aside className="mt-10 lg:mt-3" aria-label="Подробности">
+      <aside className={open ? "lg:mt-4" : "mt-8 lg:mt-4"} aria-label="Подробности">
         <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
+        {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
+        <div hidden={open}><Latest initial={latest} /></div>
       </aside>
     </div>
   );

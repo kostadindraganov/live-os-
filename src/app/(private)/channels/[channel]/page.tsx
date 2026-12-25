@@ -4,7 +4,9 @@ import { ChannelId } from "@/lib/contract";
 import { requirePageSession } from "@/server/auth";
 import { getChannel } from "@/server/data";
 
-const TITLES: Record<ChannelId, string> = { alerts: "Аларми", reports: "Доклади", learning: "Учене" };
+const TITLES: Record<ChannelId, string> = {
+  alerts: "Аларми", reports: "Доклади", scripts: "Скриптове", diagnostics: "Диагностика", learning: "Учене",
+};
 type Props = { params: Promise<{ channel: string }> };
 
 export async function generateMetadata({ params }: Props) {

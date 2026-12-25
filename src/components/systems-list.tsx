@@ -37,23 +37,23 @@ export function SystemsList() {
           const blocked = inside.filter((n) => stateOf(n, now) === "blocked").length;
           return (
             <li key={node.id}>
-              <details className="group">
-                <summary className="flex min-h-16 list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">
+              <details name="system" className="group">
+                <summary className="flex min-h-16 list-none items-center gap-4 py-2 [&::-webkit-details-marker]:hidden">
                   <Line node={node} blockedInside={blocked} />
                   <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
                 </summary>
-                <div className="pb-5 pl-8">
+                <div className="pb-6 pl-8">
                   {node.about && <p className="text-lg text-soft">{node.about}</p>}
                   <ul className="mt-2 divide-y divide-edge">
                     {inside.map((child) => (
                       <li key={child.id}>
-                        <Link href={`/?node=${encodeURIComponent(child.id)}`} className="flex min-h-14 items-center gap-3 py-2 hover:text-cobalt" title={KIND_LABEL[child.kind][0]}>
+                        <Link href={`/?node=${encodeURIComponent(child.id)}`} className="flex min-h-14 items-center gap-4 py-2 hover:underline" title={KIND_LABEL[child.kind][0]}>
                           <Line node={child} />
                         </Link>
                       </li>
                     ))}
                   </ul>
-                  <Link href={`/?node=${encodeURIComponent(node.id)}`} className="mt-2 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4">
+                  <Link href={`/?node=${encodeURIComponent(node.id)}`} className="mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
                     Покажи {node.label} на картата
                   </Link>
                 </div>

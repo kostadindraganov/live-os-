@@ -1,9 +1,9 @@
 "use client";
 
-import { BellRing, FileText, GraduationCap, LayoutList, LogOut, Map as MapIcon, WifiOff } from "lucide-react";
+import { BellRing, Ellipsis, FileText, GraduationCap, LayoutList, LogOut, Map as MapIcon, Stethoscope, Terminal, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ageText, sourceProblem } from "@/lib/state";
 import { BuildingDefs } from "./building";
 import { useLive, useLiveStore } from "./live-store";
@@ -11,11 +11,59 @@ import { SampleNotice } from "./sample-notice";
 
 const NAV = [
   { href: "/", label: "Карта", Icon: MapIcon },
-  { href: "/systems", label: "Списък", Icon: LayoutList },
   { href: "/channels/alerts", label: "Аларми", Icon: BellRing },
   { href: "/channels/reports", label: "Доклади", Icon: FileText },
   { href: "/channels/learning", label: "Учене", Icon: GraduationCap },
+  // A phone has room for four and a button. These wait behind it.
+  { href: "/channels/scripts", label: "Скриптове", Icon: Terminal, second: true },
+  { href: "/channels/diagnostics", label: "Диагностика", Icon: Stethoscope, second: true },
+  { href: "/systems", label: "Списък", Icon: LayoutList, second: true },
 ];
+
+const TAB = "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-base font-semibold text-soft hover:text-ink aria-[current=page]:font-extrabold aria-[current=page]:text-ink aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-ink)] data-[current=true]:font-extrabold data-[current=true]:text-ink data-[current=true]:shadow-[inset_0_-3px_0_var(--color-ink)] lg:min-h-12 lg:flex-row lg:gap-2 lg:px-2";
+
+/** On a phone only: the rest of the navigation. */
+function More({ path }: { path: string }) {
+  const [openOn, setOpenOn] = useState<string | null>(null);
+  const open = openOn === path; // following a link closes it
+  const box = useRef<HTMLLIElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpenOn(null); };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      e.stopPropagation(); // only the menu closes, not a panel behind it
+      setOpenOn(null);
+      button.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape, true);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape, true);
+    };
+  }, [open]);
+  const second = NAV.filter((n) => n.second);
+  return (
+    <li ref={box} className="flex-1 md:hidden">
+      <button ref={button} type="button" aria-expanded={open} data-current={second.some((n) => n.href === path)} onClick={() => setOpenOn(open ? null : path)} className={TAB}>
+        <Ellipsis aria-hidden="true" className="size-5.5" /> Още
+      </button>
+      {open && (
+        <ul className="absolute right-2 bottom-full mb-2 w-60 divide-y divide-edge rounded-xl border border-edge bg-white px-4 shadow-lg">
+          {second.map(({ href, label, Icon }) => (
+            <li key={href}>
+              <Link href={href} aria-current={path === href ? "page" : undefined} onClick={() => setOpenOn(null)} className="flex min-h-14 items-center gap-4 text-lg font-semibold aria-[current=page]:font-extrabold">
+                <Icon aria-hidden="true" className="size-5.5" /> {label}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
 
 function Freshness() {
   const online = useLive((s) => s.online);
@@ -74,31 +122,32 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Към съдържанието</a>
       <header>
       {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}
-        <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-5 pt-3 lg:gap-x-8 sm:px-8">
+        <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-4 pt-2 sm:px-6">
         <span className="text-xl font-extrabold tracking-tight">Live OS</span>
         <nav
           aria-label="Основна навигация"
-          className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] md:static md:border-0 md:bg-transparent md:pb-0"
+          className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
         >
-          <ul className="mx-auto flex max-w-xl justify-between px-2 md:gap-1 md:px-0">
-            {NAV.map(({ href, label, Icon }) => (
-              <li key={href} className="flex-1 md:flex-none">
+          <ul className="relative mx-auto flex max-w-3xl justify-between lg:px-0">
+            {NAV.map(({ href, label, Icon, second }) => (
+              <li key={href} className={`flex-1 lg:flex-none ${second ? "max-md:hidden" : ""}`}>
                 <Link
                   href={href}
                   aria-current={path === href ? "page" : undefined}
-                  className="flex min-h-14 flex-col items-center justify-center gap-0.5 rounded-lg text-[0.85rem] font-semibold text-soft hover:text-ink aria-[current=page]:text-cobalt md:min-h-12 md:flex-row md:gap-2 md:px-2 md:text-base lg:px-3 lg:text-lg"
+                  className={TAB}
                 >
-                  <Icon aria-hidden="true" className="size-5.5 md:size-5" /> {label}
+                  <Icon aria-hidden="true" className="size-5.5 lg:size-5" /> {label}
                 </Link>
               </li>
             ))}
+            <More path={path} />
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-5 text-soft"><span className="hidden lg:block"><Freshness /></span><Logout /></div>
+        <div className="ml-auto flex items-center gap-6 text-soft"><span className="hidden xl:block"><Freshness /></span><Logout /></div>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-5 pt-4 pb-32 outline-none sm:px-8 md:pb-16">
-        <p className="mb-3 text-soft lg:hidden"><Freshness /></p>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-32 outline-none sm:px-6 lg:pb-16">
+        <p className="mb-4 text-soft xl:hidden"><Freshness /></p>
         {children}
       </main>
     </>

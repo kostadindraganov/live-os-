@@ -1,5 +1,6 @@
 import "server-only";
-import type { ChannelId, ChannelView, StatusView } from "@/lib/contract";
+import type { ChannelId, ChannelView, LatestView, StatusView } from "@/lib/contract";
+import { dedupe } from "@/lib/dedupe";
 import { env } from "./env";
 import { FeedKeeper, SnapshotKeeper } from "./keepers";
 import { Poller } from "./poller";
@@ -48,6 +49,18 @@ export async function getChannel(channel: ChannelId): Promise<ChannelView> {
     serverNow: new Date().toISOString(),
     channel,
     source: feedPoller.health,
-    items: feed.items.filter((item) => item.channel === channel).slice(0, 100),
+    items: dedupe(feed.items.filter((item) => item.channel === channel)).slice(0, 100),
+  };
+}
+
+export async function getLatest(): Promise<LatestView> {
+  const { mode, feed, feedPoller } = store();
+  await feedPoller.refresh();
+  const newest = (channel: ChannelId) => dedupe(feed.items.filter((item) => item.channel === channel))[0];
+  return {
+    mode,
+    serverNow: new Date().toISOString(),
+    source: feedPoller.health,
+    latest: { alerts: newest("alerts"), reports: newest("reports"), learning: newest("learning") },
   };
 }
