@@ -13,6 +13,7 @@ import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
 import { KIND, Tile } from "./tile";
+import { AgentWeekDetails } from "./agent-week";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
 import { Repair } from "./repair";
@@ -78,7 +79,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Скилове", skills?.toString(), WandSparkles],
     ["Роля", agent ? node.role : undefined, Users],
     ["Модел / combo", agent ? node.modelName ?? "Не се чете" : undefined, Layers],
-    ["Проба за отговор", agent || node.kind === "model" ? !node.answerCheck ? "Не се проверява"
+    ["Проба за отговор", agent || node.kind === "model" ? !node.answerCheck ? "Без проба"
       : node.answerCheck.outcome === "pending" ? "Чака проба" : state === "unknown" ? "Не се потвърждава"
       : node.answerCheck.outcome === "answered" ? "Отговаря" : "Без потвърден отговор" : undefined, Clock],
     ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
@@ -143,7 +144,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}</ul>
       </section>}
 
-      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] wrap-anywhere gap-x-4 gap-y-3 text-lg">
+      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(48%)] wrap-anywhere gap-x-4 gap-y-3 text-lg">
         {facts.map(([name, value, Icon]) => value && (
           <div key={name} className="contents">
             <dt className="flex items-center gap-3 text-soft">{Icon && <Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />}{name}</dt>
@@ -152,6 +153,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}
       </dl>
 
+      {agent && <AgentWeekDetails id={node.id} />}
       {agent && node.toolNames?.length ? <section className="mt-4">
         <h3 className="font-bold">Достъпни инструменти</h3>
         <ul className="mt-2 space-y-1 text-soft">{node.toolNames.map((name) => <li key={name} className="wrap-anywhere">{name}</li>)}</ul>

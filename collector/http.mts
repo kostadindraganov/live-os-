@@ -19,7 +19,7 @@ export class ReadError extends Error {
   }
 }
 
-export async function request(url: string, headers: Record<string, string>, body?: unknown, limit = MAX_BYTES): Promise<{ text: string; headers: Headers }> {
+export async function request(url: string, headers: Record<string, string>, body?: unknown, limit = MAX_BYTES, signal?: AbortSignal): Promise<{ text: string; headers: Headers }> {
   let response: Response;
   const chunks: Uint8Array[] = [];
   try {
@@ -28,7 +28,7 @@ export async function request(url: string, headers: Record<string, string>, body
       headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...headers },
       body: body === undefined ? undefined : JSON.stringify(body),
       redirect: "manual", // the key must not follow a redirect to another host
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: signal ?? AbortSignal.timeout(TIMEOUT_MS),
     });
     let size = 0;
     for await (const chunk of response.body ?? []) {
@@ -55,4 +55,5 @@ export function parse(text: string): unknown {
   }
 }
 
-export const getJson = async (url: string, headers: Record<string, string>) => parse((await request(url, headers)).text);
+export const getJson = async (url: string, headers: Record<string, string>, signal?: AbortSignal) =>
+  parse((await request(url, headers, undefined, MAX_BYTES, signal)).text);

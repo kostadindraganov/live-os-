@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
+import { reportFields, type ReportsTarget } from "./reports.mts";
 import { aliases, type Plan } from "./answers.mts";
 
 /** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
@@ -20,6 +21,7 @@ export interface Config {
   gatewaySlug: string;
   targets: Partial<Record<TargetName, Target>>;
   probes?: Plan;
+  reports?: ReportsTarget;
   audit?: Target & { view?: string; datesView?: string };
 }
 
@@ -103,8 +105,23 @@ export function readConfig(env: Env): Config {
     try { rows = JSON.parse(readFileSync(env.ANSWER_PROBES_FILE, "utf8")); } catch { throw Error("Unreadable probe allowlist"); }
     probes = { url: url.href, key, aliases: aliases(rows), paid: env.ANSWER_ALLOW_METERED === "yes" };
   }
+  let reports: ReportsTarget | undefined;
+  if (env.AGENT_REPORTS_URL) {
+    const url = new URL(env.AGENT_REPORTS_URL);
+    const view = env.AGENT_REPORTS_VIEW?.trim() || undefined;
+    if (url.username || url.password || url.search || url.hash || (view && !/^[a-z0-9_-]{1,80}$/i.test(view)) ||
+      !(url.protocol === "https:" || (url.protocol === "http:" && isPrivateHost(url.hostname)))) throw Error("Invalid agent reports source");
+    const key = readKeyFrom(env, "AGENT_REPORTS_KEY");
+    if (!key || key===readKey || key===probes?.key || key===audit?.key || Object.values(targets).some(t=>t.key===key)) throw Error("Dedicated report reader required");
+    let fields: ReportsTarget["fields"];
+    if (env.AGENT_REPORTS_COLUMNS_FILE) {
+      try { fields = reportFields(JSON.parse(readFileSync(env.AGENT_REPORTS_COLUMNS_FILE,"utf8"))); }
+      catch { throw Error("Invalid reports column mapping"); }
+    }
+    reports={url:url.href,key,view,fields};
+  }
   return {
-    host, port, readKey, targets, audit, probes, scripts: scripts === "systemd",
+    host, port, readKey, targets, audit, probes, reports, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),
     notifyTools: { status: env.NOTIFY_STATUS_TOOL ?? "get_status", events: env.NOTIFY_EVENTS_TOOL ?? "events" },

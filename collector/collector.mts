@@ -1,6 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import { AnswerChecks, type AnswerMemory } from "./answers.mts";
+import { readReports } from "./reports.mts";
 import { readAudit } from "./audit.mts";
 import { readBoard, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
@@ -122,6 +123,7 @@ export class Collector {
   async cycle(now = Date.now()): Promise<void> {
     const startedAt = new Date(now).toISOString();
     // A failed quality report cannot turn a healthy system red. No audit data in state.json.
+    const reports = this.config.reports ? readReports(this.config.reports, now).catch(() => null) : undefined;
     const target = this.config.audit;
     const audit = target ? readAudit(target, target.view, target.datesView).catch(() => null) : undefined;
     await Promise.all(this.sources.map(async (source) => {
@@ -145,7 +147,7 @@ export class Collector {
       // A read-only/--once collector can label selected rows as unproven but can never spend a slot.
       await this.answers.tick(this.config.probes, this.config.stateFile ? fresh : [], now, () => this.save());
     }
-    this.publish(startedAt, await audit);
+    this.publish(startedAt, await audit, await reports);
     this.save();
   }
 
@@ -237,7 +239,8 @@ export class Collector {
     }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
   }
 
-  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined): void {
+  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined,
+    reports: Awaited<ReturnType<typeof readReports>> | null | undefined): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
@@ -272,7 +275,7 @@ export class Collector {
     };
     const work = available("board") ?? available("notify");
     this.documents = {
-      status: JSON.stringify({ ...envelope, audit, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined })), links: this.links(), sights: this.sights, events: this.acts(nodes) }),
+      status: JSON.stringify({ ...envelope, audit, weekly: reports === null ? null : reports?.weekly, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined })), links: this.links(), sights: this.sights, events: this.acts(nodes) }),
       feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
