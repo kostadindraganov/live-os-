@@ -18,6 +18,9 @@ export interface Config {
   /** The read-only Archestra gateway the pillar counts are read through. */
   gatewaySlug: string;
   targets: Partial<Record<TargetName, Target>>;
+  /** Where the checks of this machine leave their facts. null: nowhere yet. */
+  factsDir: string | null;
+  certificateHosts: string[];
   audit?: Target & { view?: string; datesView?: string };
 }
 
@@ -90,7 +93,12 @@ export function readConfig(env: Env): Config {
     if (datesView && (!view || !/^[a-z0-9_-]{1,80}$/i.test(datesView))) throw new Error("Invalid audit dates view");
     audit = { url: url.href, key, view, datesView };
   }
+  const factsDir = env.COLLECTOR_FACTS_DIR?.trim() || null;
+  if (factsDir && !factsDir.startsWith("/")) throw new Error("COLLECTOR_FACTS_DIR must be a full path");
+  const certificateHosts = [...new Set((env.COLLECTOR_CERT_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean))];
+  if (certificateHosts.length > 60 || certificateHosts.some((h) => !/^[a-z0-9](?:[a-z0-9.-]{0,98}[a-z0-9])?$/.test(h))) throw new Error("COLLECTOR_CERT_HOSTS must be a list of host names");
   return {
+    factsDir, certificateHosts,
     host, port, readKey, targets, audit, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),

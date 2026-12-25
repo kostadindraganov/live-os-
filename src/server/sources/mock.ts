@@ -115,7 +115,17 @@ export function mockSnapshot(now = Date.now()) {
     { id: "call/2", from: "actions", at: at(3 * MINUTE), ...agent("DevOps Agent"), what: "Ползва get_file_contents от GitHub", result: "allowed" },
     { id: "call/3", from: "actions", at: at(11 * MINUTE), ...agent("Ops Watcher"), what: "Ползва list_containers от Proxmox", result: "failed", why: "Инструментът върна грешка. Подробностите са в Archestra." },
   ];
-  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events };
+  const ahead = (days: number) => new Date(now + days * 24 * 60 * MINUTE + MINUTE).toISOString();
+  const checked = { checkedAt: at(40 * MINUTE), source: "Примерна проверка" };
+  // One kind is left out on purpose: the panel must show how a missing check looks.
+  const supplies = { file: "ok", rows: [
+    { id: "bonus/sample", kind: "bonus", label: "Примерен бонус", expiresAt: ahead(8), left: 420, unit: "кредита", ...checked },
+    { id: "credits/sample", kind: "credits", label: "Примерни кредити", left: 61_000, total: 100_000, unit: "кредита", ...checked },
+    { id: "quota/one", kind: "quota", label: "Квота, акаунт 1", left: 12_000_000, total: 200_000_000, unit: "токена", tier: "free", ...checked },
+    { id: "quota/two", kind: "quota", label: "Квота, акаунт 2", left: 151_000_000, total: 200_000_000, unit: "токена", tier: "free", ...checked, checkedAt: at(5 * 24 * 60 * MINUTE) },
+    { id: "certificate/example.invalid", kind: "certificate", label: "example.invalid", renews: true, expiresAt: ahead(71), ...checked },
+  ] };
+  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events, supplies };
 }
 
 const boxes = (running: number, stopped: number) => [

@@ -1,0 +1,75 @@
+/** What runs out: by date, by amount, or both. A row without a check is a row that says so. */
+export const SUPPLY_KINDS = ["bonus", "credits", "quota", "subscription", "certificate"] as const;
+export type SupplyKind = (typeof SUPPLY_KINDS)[number];
+export interface Supply {
+  id: string;
+  kind: SupplyKind;
+  label: string;
+  /** The date of the end, or of the next renewal when `renews`. */
+  expiresAt?: string;
+  renews?: boolean;
+  left?: number;
+  total?: number;
+  unit?: string;
+  /** For something that may only be used free. "paid" is a problem by itself. */
+  tier?: "free" | "paid";
+  /** When this was really looked at. Without it nothing here may be claimed. */
+  checkedAt?: string;
+  source: string;
+  /** Why there is no value. */
+  unread?: string;
+}
+export interface Supplies {
+  rows: Supply[];
+  /** Rows that did not match the contract. */
+  rejected: number;
+  file: "ok" | "missing" | "unreadable";
+}
+
+export const SUPPLY_LABEL: Record<SupplyKind, string> = {
+  bonus: "Бонуси", credits: "Кредити", quota: "Безплатни квоти", subscription: "Абонаменти", certificate: "Сертификати",
+};
+const DAY = 86_400_000;
+/** An amount moves every day, so after two days it is only the last known one. */
+const OLD_AFTER = 2 * DAY;
+const SOON: Record<SupplyKind, number> = { bonus: 14, credits: 14, quota: 14, subscription: 7, certificate: 14 };
+
+const number = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 1 });
+export const amount = (n: number) => n >= 1_000_000 ? `${number.format(n / 1_000_000)} млн.` : number.format(n);
+const daysText = (days: number) => days === 1 ? "1 ден" : `${days} дни`;
+
+export type Tone = "problem" | "soon" | "fine" | "unread";
+export interface Judged { supply: Supply; tone: Tone; text: string; old: boolean; days: number | null }
+
+/** One sentence for one row. Nothing is said about an amount that was looked at long ago, only what it was then. */
+export function judge(supply: Supply, now: number): Judged {
+  const old = !supply.checkedAt || now - Date.parse(supply.checkedAt) > OLD_AFTER;
+  const days = supply.expiresAt ? Math.floor((Date.parse(supply.expiresAt) - now) / DAY) : null;
+  const say = (tone: Tone, text: string): Judged => ({ supply, tone, text, old, days });
+  if (!supply.checkedAt || (days === null && supply.left === undefined && !supply.tier)) return say("unread", supply.unread ?? "Не се чете");
+
+  if (supply.tier === "paid") return say("problem", "Включен е платен достъп");
+  if (days !== null && days < 0) return say("problem", supply.renews && supply.kind === "subscription" ? "Датата за подновяване мина" : "Изтече");
+  if (!old && supply.left === 0) return say("problem", "Свърши");
+
+  const until = days === null ? null
+    : supply.kind === "certificate" ? `${days < 14 ? "Не се е подновил. " : ""}Валиден още ${daysText(days)}`
+    : supply.renews ? days === 0 ? "Подновява се днес" : `Подновява се след ${daysText(days)}`
+    : days === 0 ? "Изтича днес" : `Остават ${daysText(days)}`;
+  const left = supply.left === undefined ? null
+    : `${old ? "Последно известно" : "Остават"} ${amount(supply.left)}${supply.total ? ` от ${amount(supply.total)}` : ""}${supply.unit ? ` ${supply.unit}` : ""}`;
+  const low = !old && supply.left !== undefined && !!supply.total && supply.left <= supply.total * 0.1;
+  const near = days !== null && days <= SOON[supply.kind];
+  const text = [low && !near ? left : until, low && !near ? until : left].filter(Boolean).join(". ") || "Само безплатно";
+  if (supply.kind === "certificate" && days !== null && days <= 2) return say("problem", text);
+  if (near || low) return say("soon", text);
+  return days === null && old ? say("unread", text) : say("fine", text);
+}
+
+const RANK: Record<Tone, number> = { problem: 0, soon: 1, fine: 2, unread: 3 };
+export function judgeAll(supplies: Supplies | null | undefined, now: number): { rows: Judged[]; missing: SupplyKind[] } {
+  const rows = (supplies?.rows ?? []).map((s) => judge(s, now))
+    .sort((a, b) => RANK[a.tone] - RANK[b.tone] || (a.days ?? Infinity) - (b.days ?? Infinity) || a.supply.label.localeCompare(b.supply.label, "bg"));
+  // A kind that nobody reports is said out loud. Otherwise an empty place would read as "nothing runs out".
+  return { rows, missing: SUPPLY_KINDS.filter((kind) => !rows.some((r) => r.supply.kind === kind)) };
+}

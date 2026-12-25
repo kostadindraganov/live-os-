@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Audit } from "./scores";
+import type { Supplies } from "./supplies";
 import { PILLARS, isPillar } from "./pillars";
 
 /**
@@ -67,6 +68,7 @@ export const SnapshotEnvelope = z.object({
   generatedAt: Time,
   nodes: z.array(z.unknown()).max(3000),
   audit: z.unknown().optional(),
+  supplies: z.unknown().optional(),
   removed: z.array(Id).max(3000).optional(),
   links: z.array(z.unknown()).max(6000).default([]),
   // Both came later than the rest. A bad list here must not cost us the map, so it only counts as not sent.
@@ -150,6 +152,8 @@ export interface StatusView {
   source: SourceHealth;
   /** undefined: not connected; null: unreadable. No guessed ratings. */
   audit?: Audit | null;
+  /** undefined: the collector does not send it. null: unreadable. */
+  supplies?: Supplies | null;
   nodes: NodeView[];
   links: SourceLink[];
 }

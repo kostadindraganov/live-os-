@@ -16,6 +16,8 @@ Deployed on ops-scripts 2026-12-25.
 | Coolify | `/api/v1/resources` | API token with `read` only |
 | TrueForge | `/api/v1/agents` | None, unless login is switched on there |
 | This machine | `systemctl show` for its timers | None. On with `COLLECTOR_SCRIPTS=systemd` |
+| Certificates | A TLS handshake with each host in `COLLECTOR_CERT_HOSTS`, 4 times a day | None |
+| Checks of this machine | `supplies.json` in `COLLECTOR_FACTS_DIR`, see [`docs/SUPPLIES.md`](../docs/SUPPLIES.md) | None. The file must be readable for this user |
 | Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
 
 A new bot/client MCP gateway the collector can see stands on the map by itself, with a line to
