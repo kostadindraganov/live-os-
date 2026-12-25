@@ -272,12 +272,20 @@
 .score-list button:is(:hover, :focus-visible, [aria-expanded="true"]) { background: #e7edf6; }
 .score-list button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #a5b5cd; }
 .score-dial {
-  position: relative; display: grid; place-items: center; width: 3.625rem; aspect-ratio: 1;
+  position: relative; display: grid; flex: none; place-items: center; width: 3.625rem; aspect-ratio: 1;
   border-radius: 50%; background: linear-gradient(#fff, #f0f4fa);
   box-shadow: 0 2px 3px #253f6326, inset 0 0 0 1px #dee6ef;
   font-size: 1.125rem; font-weight: 750; font-variant-numeric: tabular-nums; color: #263e61;
 }
 .score-dial span { color: var(--color-ink); }
+/* The number stays dark on every tone: yellow alone is too light to read. */
+.score-dial[data-tone] { color: var(--tone); background: color-mix(in oklab, var(--tone) 20%, #fff); box-shadow: 0 2px 3px #253f6326; }
+.score-dial[data-tone] circle:first-child { stroke: color-mix(in oklab, var(--tone) 32%, #fff); }
+.score-dial[data-tone="low"] { --tone: #dc2036; }
+.score-dial[data-tone="mid"] { --tone: #f5c400; }
+.score-dial[data-tone="near"] { --tone: color-mix(in oklab, #18a05a calc(30% + 70% * (var(--score) - 7)), #f5c400); }
+.score-dial[data-tone="high"] { --tone: #18a05a; }
+.score-big .score-dial { width: 5.5rem; font-size: 1.75rem; }
 @media (prefers-reduced-motion: no-preference) {
   .score-dial { transition: transform .18s ease-out; }
   .score-list button:hover .score-dial { transform: translateY(-2px); }
@@ -293,8 +301,8 @@
   .score-list button[data-score="openmausbot"] > span:last-child { overflow-wrap: anywhere; }
   .score-dial { width: 3.5rem; font-size: 1rem; }
 }
-.score-strip[data-old="true"] .score-dial { color: #737c88; background: #f1f3f5; }
-.score-strip[data-old="true"] .score-dial span, .score-dial[data-empty="true"] span { color: #454d57; }
+[data-old="true"] .score-dial { --tone: #737c88 !important; color: #737c88; background: #f1f3f5; }
+[data-old="true"] .score-dial span, .score-dial[data-empty="true"] span { color: #454d57; }
 .score-dial[data-empty="true"] { font-size: 1rem; line-height: .97; font-weight: 500; letter-spacing: -.025em; }
 /* The shared stack floats above the bottom navigation. Only the map switch needs a
    reserved lane: the four primary dials are one row immediately below the verdict. */

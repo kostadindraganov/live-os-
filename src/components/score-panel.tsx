@@ -4,7 +4,7 @@ import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { LABELS, auditDate, points, type Audit, type Rating, type ScoreId } from "@/lib/scores";
 import { useLive } from "./live-store";
-import { useAudit } from "./score-strip";
+import { Dial, useAudit } from "./score-strip";
 
 function Basis({ value }: { value: Rating }) {
   return <>
@@ -30,8 +30,8 @@ function Agents({ audit }: { audit?: Audit | null }) {
   const first = agents.slice(0, Math.min(3, covered));
   const rest = q ? agents.filter((n) => n.label.toLocaleLowerCase("bg").includes(q)) : agents.slice(first.length);
   const render = ({ id, label, value }: (typeof agents)[number]) => {
-    const line = <span className="flex min-h-12 flex-1 items-center gap-3 py-2">
-      <span className={value ? "w-24 shrink-0 font-bold tabular-nums" : "w-24 shrink-0 text-soft"}>{value ? `${points(value.score)} / 10` : "Няма скор"}</span>
+    const line = <span className="flex min-h-12 flex-1 items-center gap-3 py-1.5">
+      <Dial score={value?.score} />{value && <span className="sr-only"> / 10</span>}
       <span className="font-medium wrap-anywhere">{label}</span>
     </span>;
     return <li key={id}>{value && (value.basis || value.factors?.length || value.scriptScore !== undefined || value.ceiling !== undefined)
@@ -56,6 +56,17 @@ function Agents({ audit }: { audit?: Audit | null }) {
   </section>;
 }
 
+/** The score of one agent, in its own details. */
+export function AgentScore({ id }: { id: string }) {
+  const { audit, old } = useAudit();
+  const value = audit?.agents.find((a) => a.nodeId === id);
+  return <p className="mt-4 flex items-center gap-3" data-old={old} data-testid="agent-score">
+    <Dial score={value?.score} />
+    <span><span className="block font-semibold">{old ? "Оценка от стар одит" : "Оценка от одита"}</span>
+      <span className="text-soft">{audit ? auditDate(audit.auditedAt) : audit === null ? "Не се чете" : "Няма данни"}</span></span>
+  </p>;
+}
+
 export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   const { audit, stale, old } = useAudit();
@@ -65,7 +76,7 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
     else if ((title.current?.getBoundingClientRect().top ?? 0) < 0) title.current?.scrollIntoView({ block: "nearest" });
   }, [id]);
-  return <section className="reveal sheet p-5 sm:p-6" aria-labelledby="score-title" data-testid="score-panel">
+  return <section className="reveal sheet p-5 sm:p-6" aria-labelledby="score-title" data-old={old} data-testid="score-panel">
     <div className="flex items-start justify-between gap-3">
       <h2 ref={title} tabIndex={-1} id="score-title" className="scroll-mt-16 text-3xl leading-tight font-bold outline-none">{id === "jarvis" ? "Muse / Jarvis" : LABELS[id]}</h2>
       <button type="button" onClick={close} className="-mt-2 -mr-2 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-hollow" aria-label="Затвори"><X className="size-6" aria-hidden="true" /></button>
@@ -73,7 +84,7 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
     <p className="mt-2 text-soft">{old ? "Стар одит" : "Дата на одита"}: {audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}</time> : "няма данни"}</p>
     {audit && stale && <p className="mt-2" role="status">Последно прочетен одит. Връзката не е потвърдена.</p>}
     {audit?.partial && <p className="mt-2 text-soft">Част от оценките не се четат.</p>}
-    {value ? <p className="mt-4 text-4xl font-bold tabular-nums">{points(value.score)} <span className="text-xl font-medium text-soft">/ 10</span></p>
+    {value ? <p className="score-big mt-4 flex items-center gap-3"><Dial score={value.score} /><span className="text-xl font-medium text-soft">/ 10</span></p>
       : <><p className="mt-4 text-2xl font-bold">Няма скор</p>
         <p className="mt-2 text-soft">{audit ? "В този одит няма потвърдена оценка." : audit === null ? "Последният одит не се чете." : "Register още не е свързан с таблото."}</p></>}
     {id === "agents" && <Agents audit={audit} />}

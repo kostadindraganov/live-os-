@@ -107,10 +107,11 @@ export async function readAuditGateway(archestra: Target, gatewaySlug: string, n
     nodeId: CORE[r.section] ? undefined : nodeBySection.get(r.section) ?? `archestra/agent/${r.section}`,
     score: r.score, scriptScore: undefined, ceiling: undefined, basis: undefined, factors: undefined,
   }));
+  // The table has a day only. Its start is never in the future, so an audit of today is accepted at once.
   return {
     version: 1, source: "audit-agent", table: "evolution_scores",
-    auditedAt: `${latest}T12:00:00.000Z`,
-    previousAudits: dates.slice(1, 3).map((d) => `${d}T12:00:00.000Z`),
+    auditedAt: `${latest}T00:00:00.000Z`,
+    previousAudits: dates.slice(1, 3).map((d) => `${d}T00:00:00.000Z`),
     entries,
   };
 }
