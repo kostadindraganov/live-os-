@@ -1,0 +1,38 @@
+[Unit]
+Description=Live OS repair relay (Factory Ops backlog and Jarvis review only)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/node /opt/live-os/ops/repair-relay.mts --factory
+EnvironmentFile=/etc/live-os-repair-relay/settings.env
+# Separate directions. No board or dispatcher credential in Live OS.
+LoadCredential=read-key:/etc/live-os-repair-relay/read-key
+LoadCredential=board-key:/etc/live-os-repair-relay/board-key
+LoadCredential=dispatch-key:/etc/live-os-repair-relay/dispatch-key
+Environment=REPAIR_READ_FILE=%d/read-key REPAIR_BOARD_FILE=%d/board-key REPAIR_DISPATCH_FILE=%d/dispatch-key
+User=live-os-repair-relay
+Group=live-os-repair-relay
+StateDirectory=live-os-repair-relay
+StateDirectoryMode=0700
+Environment=REPAIR_STORE=%S/live-os-repair-relay/deliveries.db
+UMask=0077
+Restart=on-failure
+RestartSec=10
+MemoryMax=256M
+LimitCORE=0
+RemoveIPC=yes
+RestrictSUIDSGID=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

@@ -2,6 +2,9 @@ import { eventTime, time } from "./approvals.mts";
 import type { Target } from "./config.mts";
 import { getJson, ReadError } from "./http.mts";
 
+/** The collector and the operator's repair profile must refer to the same Factory Ops board. */
+export const FACTORY_OPS_PROJECT = "l03oktdmv53u9lywcy685oq3";
+
 /** A read-only projection, never the board's comments, descriptions, user records or credentials. */
 export interface WorkItem {
   id: string;
@@ -85,7 +88,7 @@ export async function readBoardGateway(archestra: Target, gatewaySlug: string): 
   for (let page = 1; page <= 5; page++) {
     const [answer] = await callEach(gateway, [{
       name: "kaneo_archestra_oauth__list_tasks",
-      args: { projectId: "l03oktdmv53u9lywcy685oq3", limit: 100, page },
+      args: { projectId: FACTORY_OPS_PROJECT, limit: 100, page },
     }]);
     if (answer instanceof Error || !object(answer)) throw new ReadError("unreadable", "board list unavailable");
     const data = object(answer.data) ? answer.data : answer;

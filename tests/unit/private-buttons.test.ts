@@ -118,6 +118,44 @@ it("Later is local; an explicit refusal retires every pending action, never the 
   expect(await maus.click(maus.event("Откажи"))).toBe("written");await nod.sync();
   expect(nod.cards.size).toBe(0);expect(approvalBook()?.answer(id)?.status).toBe("denied");
 });
+it("native clients: local Later survives restart, Deny writes once across clients and never grants", async () => {
+  const { nod, maus, requests } = lab();
+  const dir = mkdtempSync(join(tmpdir(), "private-later-"));
+  // Only the authenticated SDK boundary is a fixture. Use the real local journal, signer, route and bridge.
+  function host(client: typeof nod): NativeChat {
+    return { surface: client.config.surface, owner: actor, chat: client.config.chat, private: true,
+      async render(card) { await client.sink.upsert(card); return `card-${card.id}`; },
+      disable: client.sink.retire };
+  }
+  const local = join(dir, "nod.db");
+  let n = nativeApprovalClient(nod.config, host(nod), local);
+  const m = nativeApprovalClient(maus.config, host(maus), ":memory:");
+  try {
+    await n.sync(); await m.sync();
+    const old = nod.event("Разреши"), denial = maus.event("Откажи");
+    expect(await n.onVerifiedButton({ ...old, message: "not-the-original" })).toBe("ignored");
+    expect(await n.onVerifiedButton(nod.event("По-късно"))).toBe("later");
+    n.close(); n = nativeApprovalClient(nod.config, host(nod), local);
+    await n.sync(); await m.sync();
+    expect(await n.onVerifiedButton(old)).toBe("ignored");
+    expect(nod.deferred.has(id)).toBe(true);
+    expect(maus.cards.has(id)).toBe(true);
+    const count = () => db().prepare("SELECT count(*) AS n FROM approval_decisions WHERE request_id=?").get(id)?.n;
+    expect(count()).toBe(0);
+    expect(await Promise.all([m.onVerifiedButton(denial), m.onVerifiedButton(denial)])).toEqual(["written", "ignored"]);
+    await n.sync(); await m.sync();
+    expect(nod.cards.size + maus.cards.size).toBe(0);
+    expect(count()).toBe(1);
+    expect(approvalBook()!.answer(id)?.status).toBe("denied");
+    const assign = vi.fn(async () => {});
+    const ports: BridgePorts = { requests: async () => requests() as unknown as BridgeRequest[],
+      decision: async () => (await readForBridge()).json(), resolveAgent: async () => "agent", resolveTool: async () => "tool",
+      hasTool: async () => false, assign, remove: async () => {}, log: () => {} };
+    const config = { issuer: origin, publicKey: decision.pub, allowlist: new Set(["lookup__read=read"]), grantMs: 60000 };
+    expect(await runBridge(config, ports, new BridgeBook(":memory:"))).toMatchObject({ granted: 0, refused: 1 });
+    expect(assign).not.toHaveBeenCalled();
+  } finally { n.close(); m.close(); rmSync(dir, { recursive: true, force: true }); }
+});
 it("a near-simultaneous browser decision and both native clients produce exactly one receipt", async () => {
   const { nod, maus } = lab();await nod.sync();await maus.sync();
   const digest = (await getApprovals()).items[0]!.digest;
