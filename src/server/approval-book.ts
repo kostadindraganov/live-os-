@@ -39,6 +39,10 @@ export type Outcome = "written" | "not_found" | "expired" | "already_decided" | 
  * what he read. An answer is one new row: it is written once, and nothing can change or remove it.
  */
 export class ApprovalBook extends Keeper {
+  private current = new Map<string, string>();
+
+  contains(id: string, digest: string) { return this.current.get(id) === digest; }
+
   constructor(
     private readonly db: DatabaseSync,
     private readonly signer: Signer,
@@ -54,6 +58,7 @@ export class ApprovalBook extends Keeper {
     if (received === null) return false;
     let rejected = 0;
     // All versions of one id are compared before any of them is stored. Exact copies are one request.
+    const incompatible = new Set<string>();
     const versions = new Map<string, { request?: ApprovalRequest; digests: Set<string> }>();
     for (const raw of envelope.requests) {
       const parsed = ApprovalRequest.safeParse(raw);
@@ -63,6 +68,8 @@ export class ApprovalBook extends Keeper {
       if (!id.success) continue;
       const seen = versions.get(id.data) ?? { digests: new Set() };
       seen.request ??= good;
+      // The bridge fingerprints wire values before any display normalization.
+      if (good && digestOf(raw as ApprovalRequest) !== digestOf(good)) incompatible.add(id.data);
       // A version that cannot be read is another version too.
       seen.digests.add(good ? digestOf(good) : "unreadable");
       versions.set(id.data, seen);
@@ -81,6 +88,10 @@ export class ApprovalBook extends Keeper {
     this.db.prepare(`DELETE FROM approval_requests WHERE expires_at < ?
       AND NOT EXISTS (SELECT 1 FROM approval_decisions WHERE request_id = id)`).run(now - 30 * REQUEST_LIFE_MS);
     this.db.prepare("DELETE FROM approval_unreadable WHERE seen_at < ?").run(now - 30 * REQUEST_LIFE_MS);
+    this.current = new Map();
+    for (const [id, entry] of versions) {
+      if (!incompatible.has(id) && entry.request && entry.digests.size === 1) this.current.set(id, digestOf(entry.request));
+    }
     return this.accept(envelope.generatedAt, received, rejected);
   }
 
@@ -125,6 +136,20 @@ export class ApprovalBook extends Keeper {
     const { changes } = this.db.prepare(`INSERT INTO approval_decisions (request_id, decision, decided_at, token)
       VALUES (?, ?, ?, ?) ON CONFLICT (request_id) DO NOTHING`).run(id, decision, now, token);
     return changes === 1 ? "written" : "already_decided";
+  }
+
+  /** Retire known decisions independently of the history limit and unrelated unreadable rows. */
+  resolvedCards(now: number) {
+    return this.db.prepare(`SELECT a.id FROM approval_requests a JOIN approval_decisions d ON d.request_id=a.id
+      WHERE a.expires_at > ? AND a.id GLOB 'notify-*'`).all(now).map((row) => String(row.id));
+  }
+
+  /** No history limit when the bridge asks for the one exact, previously signed request. */
+  approvedTask(id: string): Pick<ApprovalView, "task"> | null {
+    const row = this.row(id);
+    if (!row || row.decision !== "approve" || !this.contains(id, row.digest)) return null;
+    const r = JSON.parse(row.request) as ApprovalRequest;
+    return barrier(row, r, this.permitted) ? null : { task: r.task };
   }
 
   /** For the one that carries it out. A "yes" that has run out is no longer handed over. */

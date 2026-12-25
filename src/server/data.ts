@@ -91,9 +91,15 @@ export async function getLatest(): Promise<LatestView> {
   };
 }
 
-/** Server only: the full collector window, before the channel presentation limit. */
-export async function getVisitFeed() {
+/** Recheck the latest accepted work after all pending source reads, at the decision boundary. */
+export function currentWork() {
   const { feed, feedPoller } = store();
-  await feedPoller.refresh();
+  return { source: feedPoller.health, work: feed.work };
+}
+
+/** Server only: the full collector window, before the channel presentation limit. */
+export async function getVisitFeed(fresh = false) {
+  const { feed, feedPoller } = store();
+  await feedPoller.refresh(fresh ? 0 : undefined);
   return { items: feed.items, work: feed.work, source: feedPoller.health };
 }

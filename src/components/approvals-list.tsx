@@ -1,5 +1,7 @@
 "use client";
 
+import type { LinkState } from "@/lib/approval-buttons";
+import { ApprovalLinks } from "./approval-links";
 import { STATUS_TEXT, isWaiting } from "@/lib/approvals";
 import { Request, useDesk, useDoubt } from "./approvals";
 import { useLive } from "./live-store";
@@ -7,7 +9,7 @@ import { Num } from "./num";
 
 const clock = new Intl.DateTimeFormat("bg-BG", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia" });
 
-export function ApprovalsList() {
+export function ApprovalsList({ links }: { links: LinkState[] }) {
   const { view } = useDesk();
   const doubt = useDoubt();
   const now = useLive((s) => s.now);
@@ -18,6 +20,7 @@ export function ApprovalsList() {
     <div className="max-w-3xl">
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">Одобрения</h1>
       <p className="mt-2 text-lg text-soft">Агент иска инструмент, който няма. Разрешението е за една задача. Без отговор до <span className="num">24</span> часа е отказ.</p>
+      <ApprovalLinks initial={links} />
       {doubt && (
         <p role="status" className="mt-6 text-lg"><strong>{source.state === "ok" && source.rejected > 0
           ? "Има заявки, които не се четат."
