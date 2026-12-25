@@ -2,6 +2,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
   BridgeBook, type BridgePorts, type BridgeRequest, checkDecision, digestOf, runBridge, verifyDecision,
@@ -167,5 +168,80 @@ describe("bridge: full cycle", () => {
     const denied = ports({ decision: async () => ({ status: "denied", token: token({ decision: "deny" }) }) });
     expect(await runBridge(config, denied, b, T0)).toMatchObject({ granted: 0, refused: 1 });
     expect(denied.assigned).toHaveLength(0);
+  });
+});
+
+describe("bridge: final refusals", () => {
+  const answer = (claims: Record<string, unknown>) => async () => ({ status: "approved", token: token(claims) });
+  const late = T0 + 6 * 60_000;
+  const cases: [name: string, reason: string, over: Partial<BridgePorts>, at: number][] = [
+    ["stale", "decision is stale", {}, late],
+    ["deny", "not approved", { decision: answer({ decision: "deny" }) }, T0],
+    ["expired", "expired", { decision: answer({ exp: T0 / 1000 - 1 }) }, T0],
+    ["request mismatch", "request mismatch", { decision: answer({ jti: "notify-other" }) }, T0],
+    ["agent mismatch", "agent mismatch", { decision: answer({ agent: "Other" }) }, T0],
+    ["digest mismatch", "digest mismatch", { decision: answer({ digest: "0".repeat(64) }) }, T0],
+    ["two versions", "two versions", { requests: async () => [request, { ...request, reason: "Друго." }] }, T0],
+  ];
+  it.each(cases)("%s: written once, the next run is silent and asks nothing", async (_name, reason, over, at) => {
+    const b = book();
+    const lines: string[] = [];
+    const p = ports({ ...over, log: (line) => lines.push(line) });
+    expect(await runBridge(config, p, b, at)).toMatchObject({ granted: 0, refused: 1 });
+    expect(b.refusal(request.id)).toBe(reason);
+    expect(lines).toEqual([`refused ${request.id}: ${reason}, final`]);
+
+    let asked = 0;
+    const again = ports({ ...over, log: (line) => lines.push(line), decision: async () => { asked++; return null; } });
+    expect(await runBridge(config, again, b, at + 60_000)).toEqual({ granted: 0, refused: 0, revoked: 0, pending: 0, revokeFailed: 0 });
+    expect(lines).toHaveLength(1);
+    expect(asked).toBe(0);
+
+    // Even a perfect yes for the same id gives nothing after a final refusal.
+    const good = ports();
+    expect(await runBridge(config, good, b, T0)).toMatchObject({ granted: 0, refused: 0 });
+    expect(good.assigned).toHaveLength(0);
+    expect(b.claim(request, T0, "agent-1", "tool-1", T0 + 1000)).toBe(false);
+    expect(b.state(request.id)).toBeNull();
+  });
+
+  it("survives a restart, on a database made before this table existed", async () => {
+    const path = join(mkdtempSync(join(tmpdir(), "bridge-")), "bridge.db");
+    const old = new DatabaseSync(path);
+    old.exec(`CREATE TABLE bridge_grants (jti TEXT PRIMARY KEY, agent TEXT NOT NULL, tool TEXT NOT NULL, access TEXT NOT NULL,
+      task TEXT NOT NULL, state TEXT NOT NULL, claimed_at INTEGER NOT NULL, revoke_at INTEGER, agent_id TEXT, tool_id TEXT, note TEXT)`);
+    old.close();
+    expect(await runBridge(config, ports(), new BridgeBook(path), late)).toMatchObject({ refused: 1 });
+    expect(await runBridge(config, ports(), new BridgeBook(path), late + 60_000)).toMatchObject({ refused: 0 });
+  });
+
+  const forged = () => token({}, generateKeyPairSync("ed25519").privateKey);
+  const passing: [name: string, over: Partial<BridgePorts>, allowlist: ReadonlySet<string>][] = [
+    ["Live OS not answering", { decision: async () => { throw new Error("network"); } }, config.allowlist],
+    ["agent lookup failed", { resolveAgent: async () => { throw new Error("/api/agents answered 503"); } }, config.allowlist],
+    ["tool lookup failed", { resolveTool: async () => { throw new Error("tool x: 0 matches"); } }, config.allowlist],
+    ["an answer that fails the signature", { decision: async () => ({ status: "approved", token: forged() }) }, config.allowlist],
+    ["wrong issuer", { decision: answer({ iss: "https://evil.example" }) }, config.allowlist],
+    ["not on the allowlist", {}, new Set()],
+  ];
+  it.each(passing)("%s: gives nothing, is not final, the next run tries again", async (_name, over, allowlist) => {
+    const b = book();
+    const bad = ports(over);
+    expect(await runBridge({ ...config, allowlist }, bad, b, T0)).toMatchObject({ granted: 0 });
+    expect(bad.assigned).toHaveLength(0);
+    expect(b.refusal(request.id)).toBeNull();
+    const good = ports();
+    expect(await runBridge(config, good, b, T0 + 60_000)).toMatchObject({ granted: 1, refused: 0 });
+    expect(good.assigned).toEqual(["agent-1/tool-1"]);
+  });
+
+  it("a lookup that keeps failing ends as one final stale refusal", async () => {
+    const b = book();
+    const p = ports({ resolveAgent: async () => { throw new Error("archestra down"); } });
+    expect(await runBridge(config, p, b, T0)).toMatchObject({ refused: 1 });
+    expect(await runBridge(config, p, b, T0 + 60_000)).toMatchObject({ refused: 1 });
+    expect(await runBridge(config, p, b, late)).toMatchObject({ refused: 1 });
+    expect(b.refusal(request.id)).toBe("decision is stale");
+    expect(await runBridge(config, p, b, late + 60_000)).toMatchObject({ refused: 0 });
   });
 });
