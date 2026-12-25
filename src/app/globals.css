@@ -72,6 +72,8 @@
 .bld[data-state="blocked"] { --accent: var(--color-blocked); --plate-line: var(--color-blocked); }
 .bld[data-state="blocked"] .base .l { fill: #e2707c; }
 .bld[data-state="blocked"] .base .r { fill: var(--color-blocked); }
+.bld[data-state="stopped"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; --plate-line: #8b98ae; }
+.bld[data-state="stopped"] .base :is(.plate, .l, .r) { fill: #cfd7e3; }
 .bld[data-state="unknown"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; --plate-line: #8b98ae; }
 .bld[data-state="unknown"] .base :is(.plate, .l, .r) { fill: #cfd7e3; }
 .bld[data-state="not_connected"] :is(.t, .l, .r, .c, .d), .bld[data-state="not_connected"] .base :is(.t, .l, .r) {
@@ -81,6 +83,7 @@
 
 .peg { --top: #ffffff; --side: #c3cddd; }
 .peg[data-state="unknown"] { --top: #97a4b9; --side: #78869d; }
+.peg[data-state="stopped"] { --top: #97a4b9; --side: #78869d; }
 .peg[data-active="true"] { --top: #4a72e4; --side: var(--color-cobalt); }
 .peg[data-state="blocked"] { --top: #e64557; --side: var(--color-blocked); }
 .peg .pt { fill: var(--top); stroke: var(--side); stroke-width: 0.6; }

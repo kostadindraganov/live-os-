@@ -58,7 +58,7 @@ function Attention({ doubt, onOpen }: { doubt: string | null; onOpen: (id: strin
       ) : (
         <ul className="mt-3 divide-y divide-edge">
           {blocked.map((n) => (
-            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}${n.blockedReason ?? "Спряно, без посочена причина."}`} />
+            <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}${n.blockedReason ?? "Има проблем, без посочена причина."}`} />
           ))}
           {unknown.map((n) => (
             <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={`${parent(n)}Последни данни ${n.observedAt ? ageText(n.observedAt, now) : ""}.`} />
@@ -80,12 +80,12 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
   const state = stateOf(node, now);
   const parent = node.parentId ? tree.byId.get(node.parentId) : undefined;
   // Stopped parts first, otherwise the order the source sent.
-  const children = (tree.children.get(node.id) ?? []).toSorted(
-    (a, b) => Number(stateOf(b, now) === "blocked") - Number(stateOf(a, now) === "blocked"),
-  );
+  const rank = (n: NodeView) => (stateOf(n, now) === "blocked" ? 0 : stateOf(n, now) === "stopped" ? 1 : 2);
+  const children = (tree.children.get(node.id) ?? []).toSorted((a, b) => rank(a) - rank(b));
   const groups = Map.groupBy(children, (c) => c.kind);
   const inside = descendants(tree, node.id);
   const blockedInside = inside.filter((n) => stateOf(n, now) === "blocked").length;
+  const stoppedInside = inside.filter((n) => stateOf(n, now) === "stopped").length;
   const linked = links
     .filter((l) => l.from === node.id || l.to === node.id)
     .flatMap((l) => tree.byId.get(l.from === node.id ? l.to : l.from) ?? []);
@@ -106,7 +106,9 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
     ["Обхват", scopeText(node.scope)],
     ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined],
     ["Части вътре", inside.length > 0 ? String(inside.length) : undefined],
-    ["Спрени вътре", blockedInside > 0 ? String(blockedInside) : undefined],
+    ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined],
+    ["Спрени вътре", stoppedInside > 0 ? String(stoppedInside) : undefined],
+    ...(node.stats ?? []).map((stat): [string, string] => [stat.label, stat.value]),
   ];
 
   return (
