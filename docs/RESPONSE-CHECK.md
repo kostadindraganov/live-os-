@@ -43,7 +43,7 @@
 1. Посредникът:
    ```sh
    install -m 644 /opt/live-os/collector/live-os-probe-proxy.sysusers.conf /etc/sysusers.d/live-os-probe-proxy.conf
-   systemd-sysusers live-os-probe-proxy.conf && id live-os-probe-proxy   # uid 63194
+   systemd-sysusers live-os-probe-proxy.conf && id live-os-probe-proxy   # uid 63195
    install -m 644 /opt/live-os/collector/live-os-probe-proxy.service /etc/systemd/system/
    systemctl daemon-reload && systemctl enable --now live-os-probe-proxy
    journalctl -u live-os-probe-proxy -n 5   # "listening, 1 routes"
