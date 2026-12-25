@@ -11,7 +11,7 @@ EnvironmentFile=/etc/live-os-bridge/settings.env
 LoadCredential=collector-read-key:/etc/live-os-bridge/collector-read-key
 LoadCredential=decisions-key:/etc/live-os-bridge/decisions-key
 LoadCredential=archestra-key:/etc/live-os-bridge/archestra-key
-LoadCredential=public-key:/etc/live-os-bridge/public-key.txt
+LoadCredential=public-key.txt:/etc/live-os-bridge/public-key.txt
 Environment=COLLECTOR_READ_KEY_FILE=%d/collector-read-key LIVEOS_DECISIONS_KEY_FILE=%d/decisions-key
 Environment=ARCHESTRA_KEY_FILE=%d/archestra-key BRIDGE_PUBLIC_KEY_FILE=%d/public-key.txt
 User=live-os-bridge
