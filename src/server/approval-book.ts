@@ -69,7 +69,7 @@ export class ApprovalBook extends Keeper {
     }
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      for (const [id, { request, digests }] of versions) this.keep(id, request, digests);
+      for (const [id, { request, digests }] of versions) this.keep(id, request, digests, now);
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");
@@ -79,11 +79,16 @@ export class ApprovalBook extends Keeper {
     // Unanswered and long over. An old request sent again is over from the start, so this forgets nothing that matters.
     this.db.prepare(`DELETE FROM approval_requests WHERE expires_at < ?
       AND NOT EXISTS (SELECT 1 FROM approval_decisions WHERE request_id = id)`).run(now - 30 * REQUEST_LIFE_MS);
+    this.db.prepare("DELETE FROM approval_unreadable WHERE seen_at < ?").run(now - 30 * REQUEST_LIFE_MS);
     return this.accept(envelope.generatedAt, received, rejected);
   }
 
   /** The first version stays. Once two versions differ, that is remembered for good. */
-  private keep(id: string, request: ApprovalRequest | undefined, digests: Set<string>): void {
+  private keep(id: string, request: ApprovalRequest | undefined, digests: Set<string>, now: number): void {
+    // Also when it is the first thing we hear of this id: the readable version may come later, even after a restart.
+    if (digests.has("unreadable")) {
+      this.db.prepare("INSERT INTO approval_unreadable (id, seen_at) VALUES (?, ?) ON CONFLICT (id) DO UPDATE SET seen_at = excluded.seen_at").run(id, now);
+    }
     if (request) {
       const requestedAt = Date.parse(request.requestedAt);
       const expiresAt = Math.min(requestedAt + REQUEST_LIFE_MS, request.expiresAt ? Date.parse(request.expiresAt) : Infinity);
@@ -91,7 +96,8 @@ export class ApprovalBook extends Keeper {
         .run(id, digestOf(request), JSON.stringify(request), requestedAt, expiresAt);
     }
     const known = this.db.prepare("SELECT digest FROM approval_requests WHERE id = ?").get(id) as { digest: string } | undefined;
-    if (known && (digests.size > 1 || !digests.has(known.digest))) {
+    const unreadable = this.db.prepare("SELECT 1 FROM approval_unreadable WHERE id = ?").get(id) !== undefined;
+    if (known && (unreadable || digests.size > 1 || !digests.has(known.digest))) {
       this.db.prepare("UPDATE approval_requests SET changed = 1 WHERE id = ?").run(id);
     }
   }

@@ -30,6 +30,11 @@ export function openDb(path: string): DatabaseSync {
       expires_at   INTEGER NOT NULL,
       changed      INTEGER NOT NULL DEFAULT 0
     ) STRICT;
+    -- Ids that came once in a form nobody could read. Nothing of the content is kept.
+    CREATE TABLE IF NOT EXISTS approval_unreadable (
+      id      TEXT PRIMARY KEY,
+      seen_at INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS approval_decisions (
       request_id TEXT PRIMARY KEY,
       decision   TEXT NOT NULL CHECK (decision IN ('approve', 'deny')),

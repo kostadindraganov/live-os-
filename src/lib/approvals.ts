@@ -1,6 +1,6 @@
 import type { ApprovalRequest } from "./approval-schema";
 import type { DataMode, SourceHealth } from "./contract";
-import { ageText } from "./state";
+import { STALE_AFTER_MS, ageText } from "./state";
 
 /** One request lives 24 hours at most, whatever its sender says. No answer is a refusal. */
 export const REQUEST_LIFE_MS = 24 * 60 * 60 * 1000;
@@ -81,6 +81,10 @@ export const STATUS_TEXT: Record<ApprovalStatus, string> = {
   pending: "Чака теб", approved: "Разрешено", denied: "Отказано", expired: "Изтекла, без разрешение",
 };
 export const accessText = (access: string) => ({ read: "Само четене", write: "Четене и запис" })[access] ?? access;
+
+/** An answer is taken only while the source is there and fresh. Otherwise a change or a conflict could be missed. */
+export const canDecide = (source: SourceHealth, now: number) =>
+  source.state === "ok" && source.generatedAt !== null && now - Date.parse(source.generatedAt) <= STALE_AFTER_MS;
 
 /** The server says "pending" for the moment it answered. A card may run out while it is on the screen. */
 export const isWaiting = (item: ApprovalView, now: number) => item.status === "pending" && Date.parse(item.expiresAt) > now;

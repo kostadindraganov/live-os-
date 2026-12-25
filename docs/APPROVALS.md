@@ -14,7 +14,10 @@ agent -> Notify -> collector /approvals -> Live OS -> his answer, signed -> GET 
 - A request lives 24 hours from the time Notify gave the event. The sender can shorten this, never extend it. An event
   without a time from Notify counts as unreadable. No answer is a refusal.
 - The first version of a request is kept. If one id comes with different content, in one document or in several, it can only be
-  refused, and that is remembered. A version that cannot be read counts as different. Exact copies are one request.
+  refused, and that is remembered. A version that cannot be read counts as different, also when it
+  came first: its id is remembered for 30 days after it was last seen, without its content. Exact copies are one request.
+- Before writing an answer Live OS reads the source again. If it is silent, unreadable or older than 3 minutes, nothing is
+  written, neither a "yes" nor a refusal.
 - An answer is written once. The database refuses to change or delete it.
 - **Only what is on the list can be allowed.** `LIVEOS_APPROVABLE_TOOLS` names each tool with its access, exactly and without
   wildcards. Any other request is shown and can only be refused. The list is empty until someone fills it. Before adding a tool,
@@ -83,6 +86,10 @@ Body: `{"decision": "approve" | "deny", "digest": "<fingerprint from the screen>
 | 409 | Already answered, or not the content he saw |
 | 410 | Over |
 | 422 | Can only be refused |
+| 503 with `source_unavailable` | The source of the requests is not there or not fresh. Nothing is written |
+
+Any other failure, also a 5xx from a proxy, does not say whether the answer was written. The site then says that it does not know,
+and reads `GET /api/approvals` to see.
 
 ## Switch it on
 

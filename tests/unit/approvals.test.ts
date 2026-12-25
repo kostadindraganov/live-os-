@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readRequests, withoutRequest } from "../../collector/approvals.mts";
 import { readEvents } from "../../collector/readers.mts";
-import { REQUEST_LIFE_MS, barrierOf } from "@/lib/approvals";
+import { REQUEST_LIFE_MS, barrierOf, canDecide } from "@/lib/approvals";
+import { STALE_AFTER_MS } from "@/lib/state";
 import { ApprovalBook } from "@/server/approval-book";
 import { openDb } from "@/server/db";
 import { parseEnv } from "@/server/env";
@@ -126,6 +127,33 @@ describe("approvals: two versions of one request", () => {
     expect(again.decide("request-1", "deny", again.list(T0).find((i) => i.id === "request-1")!.digest, T0 + 12_000)).toBe("written");
   });
 
+  it.each([
+    ["only its id", { id: "request-1" }], ["no task", ask("1", { task: undefined })], ["hidden characters", ask("1", { reason: "Чете\u200Bне" })], ["a time ahead of ours", ask("1", { requestedAt: at(HOUR) })],
+  ])("an unreadable first version is remembered until the readable one comes: %s", (_name, first) => {
+    for (const restart of [false, true]) {
+      for (const alone of [false, true]) { // alone: the whole document is unreadable and is refused
+        const path = join(mkdtempSync(join(tmpdir(), "liveos-")), "x.db");
+        book = open(path);
+        const before = () => book.ingest(doc(0, first, ...(alone ? [] : [ask("2")])), T0);
+        if (alone) expect(before).toThrow("no readable requests");
+        else expect(before()).toBe(true);
+        if (restart) book = open(path);
+        book.ingest(doc(1000, one, ask("2")), T0 + 1000);
+        book.ingest(doc(2000, one, { ...one }, ask("2")), T0 + 2000); // copies do not wash it off
+        const item = book.list(T0).find((i) => i.id === "request-1")!;
+        expect(item).toMatchObject({ barrier: "changed", reason: one!.reason });
+        expect(book.decide(item.id, "approve", item.digest, T0 + 3000)).toBe("not_allowed");
+        expect(book.answer(item.id, T0 + 3000)!.token).toBeNull();
+        expect(book.decide(item.id, "deny", item.digest, T0 + 3000)).toBe("written");
+        // The other request in the same documents is not touched.
+        expect(book.decide("request-2", "approve", digest("2"), T0 + 3000)).toBe("written");
+        // Nothing of the unreadable content is kept.
+        const kept = openDb(path).prepare("SELECT * FROM approval_unreadable").all();
+        expect(kept).toEqual([{ id: "request-1", seen_at: T0 }]);
+      }
+    }
+  });
+
   it("exact copies stay one request that can be allowed", () => {
     book.ingest(doc(0, one, { ...one }), T0);
     book.ingest(doc(1000, one), T0 + 1000);
@@ -184,6 +212,17 @@ describe("approvals: what can never be allowed from here", () => {
     const secret = `ghp_${"a1".repeat(12)}`;
     book.ingest(doc(0, ask("1", { reason: `Ползва ${secret}` })), T0);
     expect(book.list(T0)[0]).toMatchObject({ reason: "Ползва [скрито]", barrier: "hidden" });
+  });
+});
+
+describe("approvals: a source that is not there", () => {
+  it("takes an answer only from a source that answers, can be read and is fresh", () => {
+    const health = { state: "ok", generatedAt: at(0), rejected: 0 } as const;
+    expect(canDecide(health, T0 + STALE_AFTER_MS)).toBe(true);
+    expect(canDecide({ ...health, rejected: 3 }, T0)).toBe(true);
+    expect(canDecide(health, T0 + STALE_AFTER_MS + 1)).toBe(false);
+    expect(canDecide({ ...health, generatedAt: null }, T0)).toBe(false);
+    for (const state of ["failing", "invalid", "not_configured"] as const) expect(canDecide({ ...health, state }, T0), state).toBe(false);
   });
 });
 

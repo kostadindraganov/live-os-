@@ -1,6 +1,6 @@
 import "server-only";
-import type { ApprovalsView } from "@/lib/approvals";
-import { ApprovalBook } from "./approval-book";
+import { type ApprovalsView, type Decision, canDecide } from "@/lib/approvals";
+import { ApprovalBook, type Outcome } from "./approval-book";
 import { db } from "./db";
 import { env } from "./env";
 import { Poller } from "./poller";
@@ -20,6 +20,14 @@ const desk = () => (shared.__liveosDesk === undefined ? (shared.__liveosDesk = c
 
 /** null: approvals are not set up. */
 export const approvalBook = (): ApprovalBook | null => desk()?.book ?? null;
+
+/** Reads the source again first. When it is silent, unreadable or old, nothing is written, not even a refusal. */
+export async function decideApproval(id: string, decision: Decision, digest: string): Promise<Outcome | "source_unavailable"> {
+  const d = desk();
+  await d?.poller.refresh(0);
+  if (!d || !canDecide(d.poller.health, Date.now())) return "source_unavailable";
+  return d.book.decide(id, decision, digest);
+}
 
 export async function getApprovals(): Promise<ApprovalsView> {
   const d = desk();

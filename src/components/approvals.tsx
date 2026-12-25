@@ -25,12 +25,17 @@ function useDesk(): Desk {
   return desk;
 }
 
+/** Our own server says these before it writes, so they are certain. Any other failure is not. */
 const PROBLEM: Record<string, string> = {
   already_decided: "Тази заявка вече има решение. Нищо не е записано втори път.",
   expired: "Заявката изтече. Нищо не е разрешено.",
   changed: "Заявката се е променила. Нищо не е записано. Прочети я пак.",
   not_allowed: "Това не може да се разреши оттук. Нищо не е записано.",
   not_found: "Заявката вече я няма. Нищо не е записано.",
+  source_unavailable: "Източникът на заявките не отговаря или данните са стари. Решението не е записано. Опитай след малко.",
+  forbidden: "Сесията се промени. Нищо не е записано. Презареди страницата.",
+  bad_request: "Не стана. Нищо не е записано.",
+  too_large: "Не стана. Нищо не е записано.",
 };
 
 export function ApprovalsProvider({ initial, children }: { initial: ApprovalsView; children: React.ReactNode }) {
@@ -51,12 +56,28 @@ export function ApprovalsProvider({ initial, children }: { initial: ApprovalsVie
     setOffline(next === null);
   });
 
+  /** The answer to our question was lost, so ask what is written now. It never claims more than it saw. */
+  const check = async (id: string): Promise<string> => {
+    try {
+      const response = await fetch("/api/approvals", { cache: "no-store", signal: AbortSignal.timeout(15_000) });
+      if (response.ok) {
+        const next = (await response.json()) as ApprovalsView;
+        show(next);
+        const status = next.items.find((i) => i.id === id)?.status;
+        if (status === "approved" || status === "denied") return `Нямаше отговор, затова проверихме. Записано е: ${STATUS_TEXT[status].toLowerCase()}.`;
+        if (status) return "Не знаем дали решението е записано. При проверката заявката още беше без решение. Провери пак, преди да отговориш.";
+      }
+    } catch { /* said below */ }
+    return "Не знаем дали решението е записано. И проверката не успя. Презареди страницата и виж.";
+  };
+
   /** Resolves to what went wrong, or null when the answer was written. */
-  const write = async (item: ApprovalView, decision: Decision) => {
+  const write = async (item: ApprovalView, decision: Decision): Promise<string | null> => {
     const send = () => fetch(`/api/approvals/${encodeURIComponent(item.id)}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", "x-liveos-csrf": live.getState().csrfToken },
       body: JSON.stringify({ decision, digest: item.digest }),
+      signal: AbortSignal.timeout(20_000),
     });
     try {
       let response = await send();
@@ -66,8 +87,10 @@ export function ApprovalsProvider({ initial, children }: { initial: ApprovalsVie
         if (session.ok) {
           live.setState({ csrfToken: ((await session.json()) as { csrfToken: string }).csrfToken });
           response = await send();
-        } else {
+        } else if (session.status === 401) {
           response = session;
+        } else {
+          return PROBLEM.forbidden!;
         }
       }
       if (response.status === 401) {
@@ -79,12 +102,11 @@ export function ApprovalsProvider({ initial, children }: { initial: ApprovalsVie
         return null;
       }
       const { error } = (await response.json().catch(() => ({}))) as { error?: string };
-      const fresh = await fetch("/api/approvals", { cache: "no-store" });
-      if (fresh.ok) show((await fresh.json()) as ApprovalsView);
-      return PROBLEM[error ?? ""] ?? "Не стана. Нищо не е записано.";
+      const certain = error && Object.hasOwn(PROBLEM, error) ? PROBLEM[error]! : null;
+      const now = await check(item.id);
+      return certain ?? now;
     } catch {
-      // The answer was lost on the way, so it may have been written.
-      return "Връзката прекъсна. Не знаем дали решението е записано. Презареди и провери.";
+      return check(item.id);
     }
   };
 

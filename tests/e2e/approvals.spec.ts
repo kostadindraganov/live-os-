@@ -170,6 +170,76 @@ for (const [name, width, height] of [["phone", 375, 812], ["desktop", 1440, 900]
   });
 }
 
+test("a stopped or unreadable source: 503 for both answers, nothing written, and it works again afterwards", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await login(page, SITE, "/approvals");
+  const one = ask({ agent: "Източник" });
+  await put(request, page, [one]);
+  const { digest } = await find(page, one.id);
+  const headers = { "x-liveos-csrf": await csrf(page), origin: SITE };
+  const send = async (decision: string) => {
+    const response = await page.request.post(`${SITE}/api/approvals/${one.id}`, { headers, data: { decision, digest } });
+    return [response.status(), ((await response.json()) as { error?: string }).error];
+  };
+  const set = (mode: string) => request.get(`http://localhost:3193/set?mode=${mode}`);
+  const nothing = async () => {
+    expect((await find(page, one.id)).status).toBe("pending");
+    expect(await (await request.get(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE })).json()).toEqual({ status: "pending", token: null });
+  };
+  await set("down"); // the site asked it a moment ago, and must not lean on that
+  try {
+    expect(await Promise.all(["approve", "deny", "approve", "deny"].map(send))).toEqual(Array(4).fill([503, "source_unavailable"]));
+    await nothing();
+    const card = page.locator(`article[data-request="${one.id}"]`);
+    await page.reload();
+    await card.getByRole("button", { name: "Разреши" }).click();
+    await expect(page.getByText(/Източникът на заявките не отговаря.*Решението не е записано/)).toBeVisible();
+    await nothing();
+  } finally {
+    await set("ok");
+  }
+  await request.post("http://localhost:3193/documents", { data: { "/approvals": { version: 2 } } });
+  expect(await send("approve")).toEqual([503, "source_unavailable"]);
+  await nothing();
+  await request.post("http://localhost:3193/documents", { data: { "/approvals": { version: 1, generatedAt: new Date().toISOString(), requests: [one] } } });
+  expect((await send("approve"))[0]).toBe(200);
+});
+
+test("when the answer is lost it says that it does not know, and looks what is written", async ({ page, request }) => {
+  test.setTimeout(90_000);
+  await login(page, SITE, "/approvals");
+  const ways = ["500", "502", "503", "lost"] as const;
+  const kept = ways.map((way) => ask({ agent: `Чака ${way}` }));
+  const written = ways.map((way) => ask({ agent: `Записано ${way}` }));
+  const blind = ask({ agent: "Сляпо" });
+  await put(request, page, [...kept, ...written, blind]);
+  await page.reload();
+  await page.waitForLoadState("networkidle");
+  const notice = page.getByRole("status");
+  const card = (id: string) => page.locator(`article[data-request="${id}"]`);
+  const answer = async (id: string, way: string, reaches: boolean) => {
+    await page.route(`**/api/approvals/${id}`, async (route) => {
+      if (reaches) await route.fetch(); // the server writes it, and its answer gets lost
+      if (way === "lost") return route.abort();
+      return route.fulfill({ status: Number(way), body: way === "502" ? "<html>Bad gateway</html>" : "{}" });
+    });
+    await card(id).getByRole("button", { name: "Откажи" }).click();
+  };
+  for (const [i, way] of ways.entries()) {
+    await answer(kept[i]!.id, way, false);
+    await expect(notice.filter({ hasText: "Не знаем дали решението е записано. При проверката заявката още беше без решение." }), way).toBeVisible();
+    await expect(page.getByText(/Нищо не е записано|не е записано\. Опитай/)).toHaveCount(0);
+    await expect(card(kept[i]!.id)).toBeVisible();
+    await answer(written[i]!.id, way, true);
+    await expect(notice.filter({ hasText: "Записано е: отказано." }), way).toBeVisible();
+    await expect(card(written[i]!.id)).toHaveCount(0);
+    expect((await find(page, written[i]!.id)).status).toBe("denied");
+  }
+  await page.route("**/api/approvals", (route) => route.abort());
+  await answer(blind.id, "500", false);
+  await expect(notice.filter({ hasText: "И проверката не успя." })).toBeVisible();
+});
+
 test("stale, unreadable or missing data is unknown, with its age, and never an empty list", async ({ page }) => {
   await page.clock.install();
   await login(page, SITE, "/approvals");
