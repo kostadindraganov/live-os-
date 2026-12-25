@@ -1,5 +1,6 @@
 import gsap from "gsap/gsap-core";
 import { useEffect, useId, useRef } from "react";
+import { ARRIVES, BODY_DASH, BODY_SHIFT, FLOW_FROM, FLOW_MS, FLOW_TO, HEAD_DASH, HEAD_SHIFT, TAIL_DASH, receivers } from "@/lib/flow";
 import { useLive, useLiveStore } from "../live-store";
 import { watchFrameRate } from "./frame-rate";
 import type { Plan3D, Road } from "./plan";
@@ -39,7 +40,17 @@ function useTraffic(fresh: boolean, page: number, width: number, onSlow: () => v
 
     // A single tween in projection space: the GPU scene can sleep throughout the pass.
     const stopMeasuring = watchFrameRate(onSlow);
-    const offset = { value: 10 };
+    const at = { share: 0 };
+    const [bodies, heads, near, far] = ["bodies", "heads", "near", "far"].map((name) => layer.querySelector(`[data-part=${name}]`));
+    /** Everything at one moment of the pass. The rings of the receivers begin when the first packet is there. */
+    const show = () => {
+      const offset = FLOW_FROM + (FLOW_TO - FLOW_FROM) * at.share;
+      layer.setAttribute("stroke-dashoffset", String(offset));
+      bodies?.setAttribute("stroke-dashoffset", String(offset + BODY_SHIFT));
+      heads?.setAttribute("stroke-dashoffset", String(offset + HEAD_SHIFT));
+      near?.setAttribute("stroke-dashoffset", String(30 - 131 * Math.min(1, at.share / 0.45)));
+      far?.setAttribute("stroke-dashoffset", String(30 - 131 * Math.max(0, (at.share - ARRIVES) / (1 - ARRIVES))));
+    };
     const listeners = new AbortController();
     const reset = () => {
       if (listeners.signal.aborted) return;
@@ -47,11 +58,11 @@ function useTraffic(fresh: boolean, page: number, width: number, onSlow: () => v
       stopMeasuring?.();
       layer.setAttribute("opacity", "0");
     };
-    layer.setAttribute("stroke-dashoffset", "10");
+    show();
     layer.setAttribute("opacity", "1");
-    const tween = gsap.to(offset, {
-      value: -101, duration: 1.8, ease: "sine.inOut",
-      onUpdate: () => layer.setAttribute("stroke-dashoffset", String(offset.value)),
+    const tween = gsap.to(at, {
+      share: 1, duration: FLOW_MS / 1000, ease: "none",
+      onUpdate: show,
       onComplete: reset,
     });
     const stop = () => { tween.kill(); reset(); };
@@ -72,7 +83,15 @@ export function Ground({ plan, fresh, onSlow }: { plan: Plan3D; fresh: boolean; 
     .sort((a, b) => Number(a.active) - Number(b.active));
   const bed = tracks.map(({ d }) => d).join(" ");
   const line = plan.narrow ? 3 : 4;
+  const live = tracks.filter((t) => t.active);
+  const received = receivers(live.map((t) => ({ to: t.to.node.id, live: true })));
+  const rings = plan.sites.filter((s) => s.active || (received.has(s.node.id) && s.state === "ok"));
+  const ring = ({ node, x, y, diameter }: Plan3D["sites"][number]) => (
+    <ellipse key={node.id} cx={x} cy={y} rx={diameter * 0.53} ry={diameter * 0.34} pathLength={100} />
+  );
+  const color = (failed: boolean) => (failed ? "#d92d20" : "#3f78ff");
   return (
+    <>
     <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${plan.width} ${plan.height}`}>
       <defs>
         <radialGradient id={shadow}>
@@ -97,16 +116,24 @@ export function Ground({ plan, fresh, onSlow }: { plan: Plan3D; fresh: boolean; 
             stroke={active ? "#0047ab" : stale ? "#8b9bb4" : "#dbe4f1"}
             strokeDasharray={stale ? "3 5" : undefined} strokeWidth={active ? line : 2} />
         ))}
-        <g ref={lights} data-traffic="" opacity="0" strokeDasharray="9 200" strokeWidth={line}>
-          {tracks.filter((t) => t.active).map(({ key, d }) => <path key={key} d={d} pathLength={100} stroke="white" />)}
-          {plan.sites.filter((s) => s.active).map(({ node, x, y, diameter }) => (
-            <ellipse key={node.id} cx={x} cy={y} rx={diameter * 0.53} ry={diameter * 0.34} pathLength={100} stroke="#0047ab" />
-          ))}
-        </g>
       </g>
       {plan.sites.map(({ x, y, node, diameter }) => (
         <ellipse key={node.id} cx={x + diameter * 0.06} cy={y + diameter * 0.12} rx={diameter * 0.55} ry={diameter * 0.32} fill={`url(#${shadow})`} />
       ))}
     </svg>
+    {/* Its own surface: while packets run, the relief and the buildings are not painted again. */}
+    <svg aria-hidden="true" className="pointer-events-none absolute inset-0 size-full" viewBox={`0 0 ${plan.width} ${plan.height}`} fill="none" strokeLinecap="round">
+      <g ref={lights} data-traffic="" opacity="0" strokeDasharray={TAIL_DASH}>
+        {live.length > 0 && <g strokeWidth={line + 7} strokeOpacity={0.18}>{live.map((t) => <path key={t.key} d={t.d} pathLength={100} stroke={color(t.failed)} />)}</g>}
+        {live.length > 0 && <g strokeWidth={line - 1}>{live.map((t) => <path key={t.key} d={t.d} pathLength={100} stroke={t.failed ? "#f2a29b" : "#a3bfff"} />)}</g>}
+        {live.length > 0 && <g data-part="bodies" strokeWidth={line + 1.5} strokeDasharray={BODY_DASH}>{live.map((t) => <path key={t.key} d={t.d} pathLength={100} stroke={color(t.failed)} data-stream={t.key} />)}</g>}
+        {live.length > 0 && <g data-part="heads" strokeWidth={line - 1} strokeDasharray={HEAD_DASH} stroke="white">{live.map((t) => <path key={t.key} d={t.d} pathLength={100} />)}</g>}
+        {rings.length > 0 && <g strokeWidth={line} stroke="#0047ab" strokeDasharray="30 400">
+          <g data-part="near">{rings.filter((s) => !received.has(s.node.id)).map(ring)}</g>
+          <g data-part="far">{rings.filter((s) => received.has(s.node.id)).map(ring)}</g>
+        </g>}
+      </g>
+    </svg>
+    </>
   );
 }

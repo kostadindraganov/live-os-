@@ -11,6 +11,7 @@ export interface Row {
   kind?: "agent" | "mcp" | "model" | "service" | "store" | "client" | "script" | "system" | "bot" | "host" | "skill";
   state: "ok" | "blocked" | "stopped";
   active?: boolean;
+  failed?: boolean;
   issues?: number;
   blockedReason?: string;
   blockedBy?: string;
@@ -41,11 +42,13 @@ export interface Act {
   who?: string;
   nodeId?: string;
   agentKey?: string;
+  /** The MCP server that was called, as Archestra names it. Not sent. */
+  server?: string;
   what: string;
   result: "blocked" | "suspicious" | "failed" | "unclear" | "allowed";
   why?: string;
 }
-export interface Link { from: string; to: string; active: boolean }
+export interface Link { from: string; to: string; active: boolean; failed?: boolean }
 export interface Item {
   id: string;
   channel: "alerts" | "reports" | "learning";
@@ -173,9 +176,9 @@ export async function archestraAgents(t: Target): Promise<Reading> {
   return { rows, links, removed };
 }
 
-/** A tool server named after a known system is the real connection to it. */
+/** A tool server named after a known system is the real connection to it. Not 9Router: Archestra does not reach it through MCP. */
 const LEADS_TO: [RegExp, string][] = [
-  [/hindsight|\bbrain\b/i, "brain"], [/9 ?router/i, "ninerouter"], [/nocodb|\bregister\b/i, "register"],
+  [/hindsight|\bbrain\b/i, "brain"], [/nocodb|\bregister\b/i, "register"],
   [/corpus|duckdb/i, "corpus"], [/omnigraph/i, "omnigraph"], [/baalda/i, "baalda"], [/trueforge/i, "trueforge"],
   [/coolify/i, "coolify"], [/proxmox/i, "proxmox"], [/openmausbot/i, "openmausbot"],
 ];
@@ -265,7 +268,7 @@ async function seesOnlyOwn(t: Target, resource: "log" | "guardrailsLog"): Promis
 
 /** Who called which tool. The arguments and the answer are never taken, only whether it was an error. */
 export async function archestraActions(t: Target): Promise<Reading> {
-  const page = await getJson(`${t.url}/api/mcp-tool-calls?limit=50`, archestraHeaders(t));
+  const page = await getJson(`${t.url}/api/mcp-tool-calls?limit=100`, archestraHeaders(t));
   const acts = list(isObject(page) ? page.data : undefined, "tool calls").flatMap((c): Act[] => {
     const [id, at, server] = [idPart(c.id), time(c.createdAt), text(c.mcpServerName, 60)];
     // Listing tools is housekeeping between programs, not something somebody did.
@@ -273,7 +276,7 @@ export async function archestraActions(t: Target): Promise<Reading> {
     const tool = isObject(c.toolCall) ? text(c.toolCall.name, 120) : undefined;
     const failed = isObject(c.toolResult) && c.toolResult.isError === true;
     return [{
-      id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId),
+      id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId), server,
       what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
       result: failed ? "failed" : c.toolResult === null || c.toolResult === undefined ? "unclear" : "allowed",
       why: failed ? "Инструментът върна грешка. Подробностите са в Archestra." : undefined,
@@ -645,6 +648,13 @@ interface PillarReading {
 
 const stat = (label: string, value: unknown) =>
   count(value) === undefined ? [] : [{ label, value: String(value) }];
+
+/** The servers this program itself calls every minute, below. Their "last used" is often only us. */
+const OURS = ["hindsight", "nocodb", "duckdbcorpusread", "omnigraph", "baalda", "nodcontrol", "archestra"];
+export const calledByUs = (label: string | undefined) => {
+  const name = (label ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return OURS.some((o) => name.includes(o));
+};
 
 /**
  * Brain, Register, Corpus, OmniGraph, Baalda, Nod, OpenMausBot and the vault,

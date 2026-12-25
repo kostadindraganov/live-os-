@@ -9,7 +9,7 @@ import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
 import {
   type Act, type Item, type Link, type Reading, type Row, archestraActions, archestraAgents, archestraGuardrails, archestraLimits, archestraMcp,
-  archestraSkills, archestraUsage, coolify, coolifyDeploys, ninerouter, notify, pillars, proxmox, trueforge,
+  archestraSkills, archestraUsage, calledByUs, coolify, coolifyDeploys, ninerouter, notify, pillars, proxmox, trueforge,
 } from "./readers.mts";
 import { type Show, timers } from "./timers.mts";
 
@@ -28,6 +28,8 @@ interface Memory {
   acts?: Act[];
   facts?: Reading["facts"];
   own?: boolean;
+  /** Calls that were not there at the look before. */
+  news?: Act[];
   /** The last time it was read. null: never. */
   readAt: string | null;
   fails: number;
@@ -42,6 +44,8 @@ interface Source {
 }
 /** What was stopped stays in the log for a while, also when many ordinary lines come after it. */
 const KEEP_FLAGGED = 60;
+/** How far the clocks of this machine and of Archestra may be apart. */
+const SKEW_MS = 10_000;
 
 const EMPTY: Memory = { rows: [], links: [], items: [], readAt: null, fails: 0, trouble: null, failingSince: null };
 const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify", proxmox: "Proxmox", board: "Борд" };
@@ -86,6 +90,8 @@ export class Collector {
   private lastMade = 0;
   private readonly certificates: Certificates;
   private readonly machines: ReturnType<typeof machineBackups>;
+  /** When this program itself called servers through Archestra. That use is measuring, not traffic. */
+  private ownCalls: { from: number; to: number }[] = [];
   documents: { status: string; feed: string } | null = null;
   madeAt = 0;
 
@@ -135,8 +141,10 @@ export class Collector {
     const supplies = this.facts(now);
     await Promise.all(this.sources.map(async (source) => {
       const before = this.of(source);
+      const measuring = source.name === "pillars" ? { from: Date.now(), to: Infinity } : null;
+      if (measuring) this.ownCalls = [...this.ownCalls.slice(-9), measuring];
       try {
-        const reading = await source.read();
+        const reading = await source.read().finally(() => { if (measuring) measuring.to = Date.now(); });
         this.memory.set(source.name, { ...this.digest(before, reading, startedAt), readAt: startedAt, fails: 0, trouble: null, failingSince: null });
         if (before.trouble) this.log(`[collector] ${source.name}: works again`);
       } catch (error) {
@@ -182,14 +190,39 @@ export class Collector {
         problemSince: r.state === "blocked" ? blocked.get(r.id) ?? observedAt : undefined,
         stoppedSince: r.state === "stopped" ? stopped.get(r.id) ?? observedAt : undefined,
         // Real use since the last look. On the first look there is nothing to compare with.
-        active: usedBefore.has(r.id) && r.lastUsedAt !== undefined && r.lastUsedAt > (usedBefore.get(r.id) ?? ""),
+        active: usedBefore.has(r.id) && r.lastUsedAt !== undefined && r.lastUsedAt > (usedBefore.get(r.id) ?? "") && !this.isOurs(r),
       }));
-    const busy = new Set(rows.filter((r) => r.active).map((r) => r.id));
-    const links = (reading.links ?? []).map((l) => ({ ...l, active: busy.has(l.from) }));
+    const links = reading.links ?? [];
     const fresh = reading.acts ?? [];
     const listed = new Set(fresh.map((a) => a.id));
+    const newest = (before.acts ?? []).map((a) => a.at).sort().at(-1);
+    const news = before.readAt === null ? [] : fresh.filter((a) => a.server && (!newest || a.at > newest));
     const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
-    return { rows, removed: reading.removed, links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own };
+    return { rows, removed: reading.removed, links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
+  }
+
+  /** The gateway of this program is used by nobody else. A server it calls was used by us if the time fits. */
+  private isOurs(row: Row): boolean {
+    if (this.isOwnGateway(row)) return true;
+    if (row.kind !== "mcp" || !calledByUs(row.label)) return false;
+    const used = Date.parse(row.lastUsedAt ?? "");
+    return this.ownCalls.some(({ from, to }) => used >= from - SKEW_MS && used <= to + SKEW_MS);
+  }
+  private isOwnGateway = (row: Row) => row.parentId === "archestra" && row.kind === "service" && row.label === this.config.gatewaySlug;
+
+  /** Servers and clients that were used since the last look, by row id. true: a call ended in an error. */
+  private traffic(rows: Seen[], now: string): Map<string, boolean> {
+    const used = new Map(rows.filter((r) => r.active && r.observedAt === now).map((r) => [r.id, false]));
+    const ownKey = rows.find(this.isOwnGateway)?.key;
+    const servers = new Map(rows.filter((r) => r.kind === "mcp" && r.observedAt === now).map((r) => [r.label, r.id]));
+    for (const m of this.memory.values()) {
+      if (m.readAt !== now) continue; // an old answer that is shown again is no news
+      for (const { server, agentKey, result } of m.news ?? []) {
+        const id = servers.get(server);
+        if (id && !(agentKey && agentKey === ownKey)) used.set(id, used.get(id) || result === "failed");
+      }
+    }
+    return used;
   }
 
   /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */
@@ -214,13 +247,15 @@ export class Collector {
     return rows;
   }
 
-  private links(): Link[] {
+  private links(used: Map<string, boolean>): Link[] {
     const ends = new Map<string, Link>();
     for (const s of this.sources) {
       for (const l of this.of(s).links) {
-        const active = l.active && this.of(s).fails === 0;
+        // The other end of the real line: the tool server, or a client that has a place of its own.
+        const end = l.from === "archestra" ? l.to : l.from;
         const before = ends.get(l.to);
-        ends.set(l.to, { from: "archestra", to: l.to, active: active || (before?.active ?? false) });
+        const failed = used.get(end) || before?.failed;
+        ends.set(l.to, { from: "archestra", to: l.to, active: used.has(end) || (before?.active ?? false), ...(failed ? { failed } : {}) });
       }
     }
     return [...ends.values()];
@@ -253,9 +288,11 @@ export class Collector {
   /** Calls carry only the number of the agent. The name and the place on the map come from the list of agents. */
   private acts(nodes: Seen[]) {
     const byKey = new Map(nodes.flatMap((n) => (n.key ? [[n.key, n] as const] : [])));
-    return this.sources.flatMap((s) => this.of(s).acts ?? []).map(({ agentKey, ...act }) => {
+    const ownKey = nodes.find(this.isOwnGateway)?.key;
+    // Our own reading, many times a minute, would bury what the others do.
+    return this.sources.flatMap((s) => this.of(s).acts ?? []).filter((a) => !(a.agentKey && a.agentKey === ownKey)).map(({ agentKey, ...act }) => {
       const node = agentKey ? byKey.get(agentKey) : undefined;
-      return { ...act, who: node?.label ?? act.who, nodeId: node?.id };
+      return { ...act, server: undefined, who: node?.label ?? act.who, nodeId: node?.id };
     }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
   }
 
@@ -286,6 +323,10 @@ export class Collector {
     const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
       .filter((id) => !byId.has(id)).slice(0, 3000);
     this.history.note(nodes.filter((n) => n.observedAt === startedAt), startedAt);
+    const used = this.traffic(nodes, startedAt);
+    const shown = nodes.map((n) => ({
+      ...n, unproven: undefined, key: undefined, marks: undefined, ...(used.has(n.id) ? { active: true, ...(used.get(n.id) ? { failed: true } : {}) } : {}),
+    }));
     // The rest is what we last knew, kept for the map to age. It is no news.
     this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);
     // One happening, one message: the same change is not shown in both Скриптове and Диагностика.
@@ -305,7 +346,7 @@ export class Collector {
     };
     const work = available("board") ?? available("notify");
     this.documents = {
-      status: JSON.stringify({ ...envelope, audit, supplies, backups, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined, marks: undefined })), history: this.history.document, links: this.links(), sights: this.sights, events: this.acts(nodes) }),
+      status: JSON.stringify({ ...envelope, audit, supplies, backups, removed: removed.length ? removed : undefined, nodes: shown, history: this.history.document, links: this.links(used), sights: this.sights, events: this.acts(nodes) }),
       feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
@@ -315,7 +356,7 @@ export class Collector {
     if (!this.config.stateFile) return;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, history: this.history.saved }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)) }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
     } catch {
       this.log("[collector] cannot save its state");
@@ -325,10 +366,11 @@ export class Collector {
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; history?: HistoryMemory };
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[] };
       for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
       this.changes.restore(saved.changes);
       this.history.restore(saved.history);
+      this.ownCalls = saved.ownCalls ?? [];
       // A clock that was far ahead must not push our times into the future for good.
       if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;
     } catch (error) {

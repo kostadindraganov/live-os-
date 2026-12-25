@@ -45,7 +45,7 @@ The chat is described in [docs/CHAT.md](docs/CHAT.md). Deadlines and supplies ar
 - **A script that found a problem is not a broken script.** Exit code 10 is a grey note. Any other failure is red.
 - **The relief is wider than its frame.** Whatever stands next to the map has `over-map`. Round buttons over the page go in `float-stack`,
   where a new one takes its own place. `tests/e2e/layers.spec.ts` checks both.
-- **Movement means traffic.** A path pulses once per new snapshot that reports activity. Asking again for the same one does not count. Nothing moves on its own.
+- **Movement means traffic.** A stream of packets runs along a line once per new snapshot that reports activity, and the building at its end answers when they arrive. What counts as activity is in [collector/README.md](collector/README.md#what-moves-a-line). Asking again for the same one does not count. Nothing moves on its own.
 - **An approval is one answer to one request.** It is written once, for one task, and signed. There is no "approve all".
 - **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.
 - **No secrets in this repository.** Settings live in the server environment only.

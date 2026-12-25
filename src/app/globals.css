@@ -209,23 +209,38 @@
 .path-live { stroke: var(--color-cobalt); fill: none; stroke-linecap: round; }
 .path-stale { stroke: #8593aa; fill: none; stroke-dasharray: 0.9 1.1; }
 
-/* One pass per new snapshot that reports traffic. No traffic, no movement. */
-.path-pulse {
-  stroke: #ffffff; fill: none; stroke-linecap: round;
-  stroke-dasharray: 8 200; stroke-dashoffset: 8; opacity: 0;
-}
+/*
+ * A stream runs once for each new snapshot that reports traffic, then its layer is removed. No traffic, no movement and no frames.
+ * The numbers are those of src/lib/flow.ts. A layer of its own: the browser repaints only the packets, not the relief under them.
+ */
+.flow-layer { pointer-events: none; }
+.flow path { fill: none; stroke-linecap: round; opacity: 0; }
+.flow-tail { stroke-dasharray: 14 16 14 16 14 400; stroke-dashoffset: 74; }
+.flow-body { stroke-dasharray: 7 23 7 23 7 400; stroke-dashoffset: 67; }
+.flow-head { stroke-dasharray: 2 28 2 28 2 400; stroke-dashoffset: 62; }
+/* From the back to the front: a long thin tail, a bright body, a white core. */
+.flow { --packet: #3f78ff; }
+/* A call that ended in an error is a problem, so it may be red. */
+.flow[data-failed="true"] { --packet: var(--color-blocked); }
+.flow-tail { stroke: color-mix(in srgb, var(--packet) 55%, #ffffff); }
+.flow-tail.flow-glow { stroke: color-mix(in srgb, var(--packet) 20%, transparent); }
+.flow-body { stroke: var(--packet); }
+.flow-head { stroke: #ffffff; }
 @media (prefers-reduced-motion: no-preference) {
-  .path-pulse { animation: pulse 1.8s ease-in-out 1; }
-  .wave { animation: wave 1.4s ease-out 1; }
+  .flow path { opacity: 1; }
+  .flow-tail { animation: flow 3.2s linear 1; }
+  .flow-body { animation: flow-body 3.2s linear 1; }
+  .flow-head { animation: flow-head 3.2s linear 1; }
+  .wave { animation: wave 1.3s ease-out 1; }
   .hop { animation: hop 900ms cubic-bezier(0.3, 0, 0.3, 1) 1; }
+  /* At the far end of a stream they wait for the first packet: 57% of the way through. */
+  .on-arrival { animation-delay: 1.84s; }
   .arrive { animation: arrive 700ms cubic-bezier(0.2, 0.9, 0.3, 1) 1; }
   .reveal { animation: reveal 220ms ease-out 1; }
 }
-@keyframes pulse {
-  0% { stroke-dashoffset: 8; opacity: 1; }
-  95% { opacity: 1; }
-  100% { stroke-dashoffset: -100; opacity: 0; }
-}
+@keyframes flow { from { stroke-dashoffset: 74; } to { stroke-dashoffset: -100; } }
+@keyframes flow-body { from { stroke-dashoffset: 67; } to { stroke-dashoffset: -107; } }
+@keyframes flow-head { from { stroke-dashoffset: 62; } to { stroke-dashoffset: -112; } }
 @keyframes wave {
   0% { opacity: 0.9; transform: translateX(-50%) scale(0.75); }
   100% { opacity: 0; transform: translateX(-50%) scale(1.5); }

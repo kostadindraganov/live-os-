@@ -21,7 +21,7 @@ export interface Site {
   artHeight: number;
 }
 
-export interface Road { from: Site; to: Site; active: boolean; stale: boolean }
+export interface Road { from: Site; to: Site; active: boolean; stale: boolean; failed: boolean }
 export type Plan3D = ReturnType<typeof plan3D>;
 const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
 
@@ -52,7 +52,7 @@ function contents(tree: Tree, now: number, fresh: boolean, after: number) {
 function routes(sites: Site[], links: SourceLink[], fresh: boolean) {
   const byId = new Map(sites.map((site) => [site.node.id, site]));
   const roads = new Map<string, Road>();
-  function join(a: string, b: string, traffic: boolean) {
+  function join(a: string, b: string, traffic: boolean, failed = false) {
     const from = byId.get(a);
     const to = byId.get(b);
     if (!from || !to || from === to) return;
@@ -60,10 +60,10 @@ function routes(sites: Site[], links: SourceLink[], fresh: boolean) {
     const ends = [from.state, to.state];
     const stale = ends.includes("unknown") || ends.includes("not_connected");
     const active = fresh && traffic && ends.every((state) => state === "ok");
-    if (!roads.has(key) || active) roads.set(key, { from, to, active, stale });
+    if (!roads.has(key) || active) roads.set(key, { from, to, active, stale, failed: active && failed });
   }
-  for (const site of sites) if (site.unit) join("archestra", site.node.id, site.active);
-  for (const link of links) join(link.from, link.to, link.active);
+  for (const site of sites) if (site.unit) join("archestra", site.node.id, site.active, site.node.failed);
+  for (const link of links) join(link.from, link.to, link.active, link.failed);
   return [...roads.values()];
 }
 

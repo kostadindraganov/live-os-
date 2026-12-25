@@ -381,6 +381,89 @@ describe("collector: skills, the log, limits and usage", () => {
   });
 });
 
+describe("collector: what counts as traffic", () => {
+  const line = (c: Collector, to: string) => status(c).links.find((l) => l.to === to) as { active: boolean; failed?: boolean } | undefined;
+  const hindsight = `archestra/mcp/${uuid(2)}`, github = `archestra/mcp/${uuid(1)}`;
+  const used = (n: number, seconds: number) => { routes["/arch/api/mcp_server"] = () => ({ body: [1, 2, 3].map((i) => install(i, i === n ? { lastUsedAt: new Date(T0 + seconds * 1000).toISOString() } : {})) }); };
+  const allow = (data: object[]) => {
+    rights = { log: ["read", "admin"] };
+    routes["/arch/api/mcp-tool-calls"] = () => ({ body: { data, pagination: { hasNext: false } } });
+  };
+  const call = (n: number, seconds: number, extra: object = {}) => ({ id: uuid(6000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: new Date(T0 + seconds * 1000).toISOString(),
+    toolCall: { name: "get_file" }, toolResult: { isError: false }, ...extra });
+
+  it("our own reading through Archestra moves nothing, a real use in between does", async () => {
+    const { c } = start();
+    await c.cycle(); // it calls Hindsight itself, at T0
+    used(2, 1);
+    later(1);
+    await c.cycle();
+    expect(find(c, hindsight)).toMatchObject({ active: false });
+    expect(line(c, "brain")).toMatchObject({ active: false });
+    used(2, 95); // half a minute after our second look
+    later(2);
+    await c.cycle();
+    expect(find(c, hindsight)).toMatchObject({ active: true });
+    expect(line(c, "brain")).toMatchObject({ active: true });
+    later(3);
+    await c.cycle();
+    expect(line(c, "brain")).toMatchObject({ active: false });
+  });
+
+  it("a server that we do not call is not held back at that moment", async () => {
+    const { c } = start();
+    await c.cycle();
+    used(1, 1);
+    later(1);
+    await c.cycle();
+    expect(find(c, github)).toMatchObject({ active: true });
+  });
+
+  it("with the log: each new call moves its server once, an error is marked, our own calls are left out", async () => {
+    allow([call(1, -60)]);
+    const { c } = start();
+    await c.cycle(); // the first look has nothing to compare with
+    expect(find(c, github)).toMatchObject({ active: false });
+    allow([call(3, 40, { toolResult: { isError: true } }), call(2, 30, { mcpServerName: "hindsight-mcp", agentId: uuid(202) }), call(1, -60)]);
+    later(1);
+    await c.cycle();
+    expect(find(c, github)).toMatchObject({ active: true, failed: true });
+    expect(find(c, hindsight)).toMatchObject({ active: false }); // our own gateway
+    expect((JSON.parse(c.documents!.status) as { events: { id: string }[] }).events.map((e) => e.id)).toEqual([`call/${uuid(6003)}`, `call/${uuid(6001)}`]);
+    later(2);
+    await c.cycle();
+    expect(find(c, github)).toMatchObject({ active: false });
+    expect(find(c, github)?.failed).toBeUndefined();
+    routes["/arch/api/mcp-tool-calls"] = () => ({ status: 502 });
+    later(3);
+    await c.cycle();
+    expect(find(c, github)).toMatchObject({ active: false });
+  });
+
+  it("a client that used its gateway gets the stream, and 9Router never has a line", async () => {
+    const { c } = start();
+    routes["/arch/api/internal_mcp_catalog"] = () => ({ body: [catalog(1, "GitHub"), catalog(2, "9router")] });
+    const agents = (seen: string) => { routes["/arch/api/agents"] = () => ({ body: { data: [agent(201, "QM", { agentType: "mcp_gateway", slug: "qm", lastUsedAt: seen })], pagination: { hasNext: false } } }); };
+    agents(ago(5));
+    await c.cycle();
+    agents(ago(-0.5));
+    later(1);
+    await c.cycle();
+    expect(line(c, "client/qm")).toMatchObject({ active: true });
+    expect(line(c, "ninerouter")).toBeUndefined();
+  });
+
+  it("does not take its calls from before a restart for traffic", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "collector-"));
+    await start({ STATE_DIRECTORY: dir }).c.cycle();
+    used(2, 1);
+    later(1);
+    const again = start({ STATE_DIRECTORY: dir }).c;
+    await again.cycle();
+    expect(find(again, hindsight)).toMatchObject({ active: false });
+  });
+});
+
 describe("collector: when something cannot be read", () => {
   const run = async (c: Collector, from: number, to: number) => {
     for (let m = from; m <= to; m++) { later(m); await c.cycle(); }
