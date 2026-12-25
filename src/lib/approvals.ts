@@ -8,7 +8,7 @@ export const REQUEST_LIFE_MS = 24 * 60 * 60 * 1000;
 export type Decision = "approve" | "deny";
 
 /** Why a request can only be refused from here. */
-export type Barrier = "admin" | "secret" | "money" | "deletion" | "access" | "changed" | "hidden";
+export type Barrier = "admin" | "secret" | "money" | "deletion" | "access" | "unlisted" | "changed" | "hidden";
 
 export const BARRIER_TEXT: Record<Barrier, string> = {
   admin: "Иска административни права.",
@@ -16,7 +16,8 @@ export const BARRIER_TEXT: Record<Barrier, string> = {
   money: "Засяга пари.",
   deletion: "Може да изтрие нещо.",
   access: "Иска достъп, който не е четене или запис.",
-  changed: "Съдържанието ѝ е сменено, след като дойде.",
+  unlisted: "Инструментът с този достъп не е в списъка на позволените.",
+  changed: "Дошла е с различно съдържание под един и същ номер.",
   hidden: "В текста ѝ има нещо, което прилича на парола или ключ.",
 };
 
@@ -28,16 +29,28 @@ const FORBIDDEN: [Barrier, stems: string[], words: string[]][] = [
   ["deletion", ["delete", "remove", "destroy", "truncate", "uninstall", "purge", "erase", "изтри", "триене", "премах", "унищож"], ["drop", "wipe", "prune", "rm", "trash", "reset", "трие", "трий", "затрий"]],
 ];
 
-/** Fail closed: a harmless request that only mentions such a word is refused here too, and handled elsewhere. */
-export function barrierOf(request: Pick<ApprovalRequest, "tool" | "access" | "reason">): Barrier | null {
-  const text = [request.tool, request.access, request.reason].join(" ").normalize("NFKC")
+export function forbiddenIn(...texts: string[]): Barrier | null {
+  const text = texts.join(" ").normalize("NFKC")
     .replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2").toLowerCase();
   const words = new Set(text.split(/[^\p{L}\p{N}]+/u));
   const joined = text.replace(/[-_.:/ ]+/g, "");
   for (const [barrier, stems, alone] of FORBIDDEN) {
     if (stems.some((s) => joined.includes(s)) || alone.some((w) => words.has(w))) return barrier;
   }
-  return request.access === "read" || request.access === "write" ? null : "access";
+  return null;
+}
+
+/** One permitted pair of exact tool and access, as in the setting LIVEOS_APPROVABLE_TOOLS. */
+export const permit = (tool: string, access: string) => `${tool}=${access}`;
+
+/**
+ * What may be allowed is only what the server's own list names, tool and access together. Anything else can only be
+ * refused. The words are a second lock, over everything he reads: a harmless request that mentions one is refused too.
+ */
+export function barrierOf(request: Pick<ApprovalRequest, "tool" | "access" | "reason" | "task">, permitted: ReadonlySet<string>): Barrier | null {
+  const { tool, access, reason, task } = request;
+  return forbiddenIn(tool, access, reason, task.id, task.title)
+    ?? (access !== "read" && access !== "write" ? "access" : permitted.has(permit(tool, access)) ? null : "unlisted");
 }
 
 export type ApprovalStatus = "pending" | "approved" | "denied" | "expired";

@@ -8,10 +8,10 @@ import { Signer } from "./signer";
 import { fetchJson } from "./sources/http";
 
 function createDesk() {
-  const { LIVEOS_DATA_MODE: mode, LIVEOS_ORIGIN, LIVEOS_SIGNING_KEY, APPROVALS_URL: url, APPROVALS_READ_KEY: key } = env();
+  const { LIVEOS_DATA_MODE: mode, LIVEOS_ORIGIN, LIVEOS_SIGNING_KEY, LIVEOS_APPROVABLE_TOOLS, APPROVALS_URL: url, APPROVALS_READ_KEY: key } = env();
   // Sample mode signs nothing: a sample "yes" must never look like a real one.
   if (mode === "mock" || !LIVEOS_SIGNING_KEY || !url || !key) return null;
-  const book = new ApprovalBook(db(), new Signer(LIVEOS_SIGNING_KEY), LIVEOS_ORIGIN);
+  const book = new ApprovalBook(db(), new Signer(LIVEOS_SIGNING_KEY), LIVEOS_ORIGIN, LIVEOS_APPROVABLE_TOOLS);
   return { book, poller: new Poller("approvals", () => fetchJson(url, key), book) };
 }
 

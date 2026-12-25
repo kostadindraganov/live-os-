@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ApprovalRequest, ApprovalsEnvelope } from "@/lib/approval-schema";
+import { ApprovalRequest, ApprovalsEnvelope, RequestId } from "@/lib/approval-schema";
 import {
   type ApprovalStatus, type ApprovalView, type Barrier, type Decision,
   REQUEST_LIFE_MS, barrierOf,
@@ -26,10 +26,10 @@ const SELECT = `SELECT a.*, d.decision, d.decided_at, d.token FROM approval_requ
 const statusOf = (row: Row, now: number): ApprovalStatus =>
   row.decision ? (row.decision === "approve" ? "approved" : "denied") : now >= row.expires_at ? "expired" : "pending";
 
-function barrier(row: Row, request: ApprovalRequest): Barrier | null {
+function barrier(row: Row, request: ApprovalRequest, permitted: ReadonlySet<string>): Barrier | null {
   if (row.changed) return "changed";
   if ([request.agent, request.reason, request.task.title, request.tool].some((t) => scrub(t) !== t)) return "hidden";
-  return barrierOf(request);
+  return barrierOf(request, permitted);
 }
 
 export type Outcome = "written" | "not_found" | "expired" | "already_decided" | "changed" | "not_allowed";
@@ -43,6 +43,7 @@ export class ApprovalBook extends Keeper {
     private readonly db: DatabaseSync,
     private readonly signer: Signer,
     private readonly issuer: string,
+    private readonly permitted: ReadonlySet<string>,
   ) {
     super();
   }
@@ -52,11 +53,27 @@ export class ApprovalBook extends Keeper {
     const received = this.receive(envelope.generatedAt, now);
     if (received === null) return false;
     let rejected = 0;
-    const seen = new Set<string>();
+    // All versions of one id are compared before any of them is stored. Exact copies are one request.
+    const versions = new Map<string, { request?: ApprovalRequest; digests: Set<string> }>();
     for (const raw of envelope.requests) {
       const parsed = ApprovalRequest.safeParse(raw);
-      if (!parsed.success || seen.has(parsed.data.id) || !this.keep(parsed.data, now)) rejected++;
-      else seen.add(parsed.data.id);
+      const good = parsed.success && Date.parse(parsed.data.requestedAt) <= now + MAX_CLOCK_SKEW_MS ? parsed.data : undefined;
+      if (!good) rejected++;
+      const id = RequestId.safeParse((raw as { id?: unknown } | null)?.id);
+      if (!id.success) continue;
+      const seen = versions.get(id.data) ?? { digests: new Set() };
+      seen.request ??= good;
+      // A version that cannot be read is another version too.
+      seen.digests.add(good ? digestOf(good) : "unreadable");
+      versions.set(id.data, seen);
+    }
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const [id, { request, digests }] of versions) this.keep(id, request, digests);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
     }
     if (envelope.requests.length > 0 && rejected === envelope.requests.length) throw new UnusablePayload("no readable requests");
     // Unanswered and long over. An old request sent again is over from the start, so this forgets nothing that matters.
@@ -65,21 +82,18 @@ export class ApprovalBook extends Keeper {
     return this.accept(envelope.generatedAt, received, rejected);
   }
 
-  private keep(request: ApprovalRequest, now: number): boolean {
-    const requestedAt = Date.parse(request.requestedAt);
-    if (requestedAt > now + MAX_CLOCK_SKEW_MS) return false;
-    const expiresAt = Math.min(requestedAt + REQUEST_LIFE_MS, request.expiresAt ? Date.parse(request.expiresAt) : Infinity);
-    const digest = digestOf(request);
-    const known = this.db.prepare("SELECT digest FROM approval_requests WHERE id = ?").get(request.id) as { digest: string } | undefined;
-    if (!known) {
-      if (expiresAt > now) {
-        this.db.prepare("INSERT OR IGNORE INTO approval_requests (id, digest, request, requested_at, expires_at) VALUES (?, ?, ?, ?, ?)")
-          .run(request.id, digest, JSON.stringify(request), requestedAt, expiresAt);
-      }
-    } else if (known.digest !== digest) {
-      this.db.prepare("UPDATE approval_requests SET changed = 1 WHERE id = ?").run(request.id);
+  /** The first version stays. Once two versions differ, that is remembered for good. */
+  private keep(id: string, request: ApprovalRequest | undefined, digests: Set<string>): void {
+    if (request) {
+      const requestedAt = Date.parse(request.requestedAt);
+      const expiresAt = Math.min(requestedAt + REQUEST_LIFE_MS, request.expiresAt ? Date.parse(request.expiresAt) : Infinity);
+      this.db.prepare("INSERT OR IGNORE INTO approval_requests (id, digest, request, requested_at, expires_at) VALUES (?, ?, ?, ?, ?)")
+        .run(id, digestOf(request), JSON.stringify(request), requestedAt, expiresAt);
     }
-    return true;
+    const known = this.db.prepare("SELECT digest FROM approval_requests WHERE id = ?").get(id) as { digest: string } | undefined;
+    if (known && (digests.size > 1 || !digests.has(known.digest))) {
+      this.db.prepare("UPDATE approval_requests SET changed = 1 WHERE id = ?").run(id);
+    }
   }
 
   private row(id: string): Row | undefined {
@@ -93,7 +107,7 @@ export class ApprovalBook extends Keeper {
     if (now >= row.expires_at) return "expired";
     if (row.digest !== digest) return "changed";
     const request = JSON.parse(row.request) as ApprovalRequest;
-    if (decision === "approve" && barrier(row, request)) return "not_allowed";
+    if (decision === "approve" && barrier(row, request, this.permitted)) return "not_allowed";
     const token = this.signer.sign({
       iss: this.issuer, jti: id, digest, decision,
       agent: request.agent, tool: request.tool, access: request.access, task: request.task.id,
@@ -126,7 +140,7 @@ export class ApprovalBook extends Keeper {
         expiresAt: new Date(row.expires_at).toISOString(),
         status: statusOf(row, now),
         decidedAt: row.decided_at ? new Date(row.decided_at).toISOString() : null,
-        barrier: barrier(row, r),
+        barrier: barrier(row, r, this.permitted),
       };
     });
   }

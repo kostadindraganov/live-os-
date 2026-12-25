@@ -6,7 +6,20 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const LINE = /(?:^|\n)approval:\s*(\{.*\})\s*$/;
 
 /** Only these fields leave this machine. Live OS checks each of them again. */
-const FIELDS = ["agent", "tool", "access", "reason", "task", "requestedAt", "expiresAt", "actionHash"];
+const FIELDS = ["agent", "tool", "access", "reason", "task", "expiresAt", "actionHash"];
+
+export const time = (v: unknown) => {
+  if (typeof v !== "string" && typeof v !== "number") return undefined;
+  const date = new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v);
+  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+};
+/** Notify's own time of an event. The message and the deadline of a request both come from here. `ts` is the real field. */
+export const eventTime = (e: Json) =>
+  time(e.ts ?? e.occurredAt ?? e.occurred_at ?? e.created_at ?? e.createdAt ?? e.timestamp ?? e.time);
+export const eventId = (e: Json) => {
+  const id = e.id ?? e.event_id ?? e.uuid;
+  return typeof id === "number" ? String(id) : id;
+};
 
 /** The body of an event without the line that is meant for programs. */
 export const withoutRequest = (body: string | undefined) => body?.replace(LINE, "").trim() || undefined;
@@ -14,13 +27,14 @@ export const withoutRequest = (body: string | undefined) => body?.replace(LINE, 
 /**
  * The approval requests among the Notify events of the last day: {type: "approval_request"} with an `approval`
  * object, or with a last body line `approval: {json}`. One without these details is passed on with its id only,
- * so Live OS counts it as unreadable instead of losing it.
+ * so Live OS counts it as unreadable instead of losing it. So is one without a time from Notify: the 24 hours must
+ * never start from a time that the sender wrote. More than Live OS accepts is sent as it is, and it says it cannot read it.
  */
 export function readRequests(events: unknown, now = Date.now()): Json[] {
   if (!Array.isArray(events)) throw new ReadError("unreadable", "Notify events have another shape");
-  return events.filter(isObject).filter((e) => e.type === "approval_request").flatMap((e) => {
-    const at = typeof e.ts === "number" ? e.ts * (e.ts < 1e11 ? 1000 : 1) : Date.parse(String(e.ts ?? ""));
-    if (Number.isFinite(at) && now - at > DAY_MS) return [];
+  return events.filter(isObject).filter((e) => String(e.type).trim().toLowerCase() === "approval_request").flatMap((e) => {
+    const requestedAt = eventTime(e);
+    if (requestedAt && now - Date.parse(requestedAt) >= DAY_MS) return [];
     let details = e.approval;
     if (!isObject(details)) {
       try {
@@ -29,10 +43,9 @@ export function readRequests(events: unknown, now = Date.now()): Json[] {
         details = null;
       }
     }
-    const id = `notify-${String(e.id ?? "")}`;
-    const requestedAt = Number.isFinite(at) ? new Date(at).toISOString() : undefined;
-    if (!isObject(details)) return [{ id }];
-    const given = { ...details, ...(requestedAt ? { requestedAt } : {}) }; // Notify's own time wins over the sender's
-    return [{ id, ...Object.fromEntries(FIELDS.filter((f) => f in given).map((f) => [f, (given as Json)[f]])) }];
-  }).slice(0, 200);
+    const id = `notify-${String(eventId(e) ?? "")}`;
+    if (!isObject(details) || !requestedAt) return [{ id }];
+    const given = details;
+    return [{ id, requestedAt, ...Object.fromEntries(FIELDS.filter((f) => f in given).map((f) => [f, given[f]])) }];
+  });
 }

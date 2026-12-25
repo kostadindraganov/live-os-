@@ -11,6 +11,7 @@ if (!process.env.E2E_SIGNING_KEY) {
   process.env.E2E_PUBLIC_KEY = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
 }
 
+const SHARED_DB = `./test-results/db-approvals-${Date.now()}.db`;
 const app = (port: number, extra: Record<string, string>) => ({
   command: `node tests/e2e/serve.mjs ${port}`,
   url: `http://localhost:${port}/api/health`,
@@ -57,14 +58,17 @@ export default defineConfig({
     }),
     app(3103, { LIVEOS_DATA_MODE: "live" }),
     { command: "node tests/e2e/fake-source.mjs 3193", url: "http://localhost:3193/ready", reuseExistingServer: false },
-    app(3106, {
+    // Two processes on one database file, as during a rolling deploy.
+    ...[3106, 3107].map((port) => app(port, {
       LIVEOS_DATA_MODE: "live",
+      LIVEOS_DB_PATH: SHARED_DB,
+      LIVEOS_APPROVABLE_TOOLS: "exa__search=read,github__push_files=write",
       ARCHESTRA_STATUS_URL: "http://localhost:3193/status",
       ARCHESTRA_READ_KEY: "e2e-read-key",
       APPROVALS_URL: "http://localhost:3193/approvals",
       APPROVALS_READ_KEY: "e2e-read-key",
       LIVEOS_SIGNING_KEY: process.env.E2E_SIGNING_KEY!,
       LIVEOS_DECISIONS_KEY: "e2e-decisions-key-not-a-real-one-000",
-    }),
+    })),
   ],
 });

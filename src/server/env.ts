@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { forbiddenIn } from "@/lib/approvals";
 import { readSigningKey } from "./signer";
 import { isAllowedSourceUrl } from "./source-url";
 
@@ -36,6 +37,14 @@ const schema = z
     APPROVALS_URL: sourceUrl,
     APPROVALS_READ_KEY: optional,
     LIVEOS_SIGNING_KEY: optional.refine((value) => !value || isSigningKey(value), { message: "must come from scripts/signing-key.mjs" }),
+    LIVEOS_APPROVABLE_TOOLS: optional.transform((value, context) => {
+      const list = (value ?? "").split(",").map((item) => item.trim()).filter(Boolean);
+      for (const item of list) {
+        if (!/^[a-z0-9][a-z0-9._:/-]{0,119}=(?:read|write)$/i.test(item)) context.addIssue({ code: "custom", message: "must be a list like tool_name=read,other_tool=write" });
+        else if (forbiddenIn(item.split("=")[0]!)) context.addIssue({ code: "custom", message: "names a tool for admin rights, secrets, money or deletion" });
+      }
+      return new Set(list) as ReadonlySet<string>;
+    }),
     LIVEOS_DECISIONS_KEY: optional.refine((value) => !value || value.length >= 32, { message: "must be at least 32 characters" }),
   })
   .superRefine((v, context) => {

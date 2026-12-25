@@ -26,8 +26,8 @@ const csrf = async (page: Page) => ((await (await page.request.get(`${SITE}/api/
 test("401 without a session, 403 without CSRF or from another site, 20 at once give one answer, 410 when over", async ({ page, request }) => {
   test.setTimeout(90_000);
   await login(page, SITE, "/approvals");
-  const [one, brief, wide] = [ask(), ask({ expiresAt: new Date(Date.now() + 26_000).toISOString() }), ask({ tool: "github__delete_file", access: "write" })];
-  await put(request, page, [one, brief, wide]);
+  const [one, shared, unlisted, brief, wide] = [ask(), ask(), ask({ tool: "innocent__helper" }), ask({ expiresAt: new Date(Date.now() + 26_000).toISOString() }), ask({ tool: "github__delete_file", access: "write" })];
+  await put(request, page, [one, shared, unlisted, brief, wide]);
   const { digest } = await find(page, one.id);
   const token = await csrf(page);
   const good = { "x-liveos-csrf": token, origin: SITE };
@@ -45,12 +45,23 @@ test("401 without a session, 403 without CSRF or from another site, 20 at once g
   expect(await send(one.id, good, { decision: "approve", digest: "0".repeat(64) })).toBe(409);
   expect(await send("e2e-request-none", good)).toBe(404);
   expect(await send(wide.id, good, { decision: "approve", digest: (await find(page, wide.id)).digest })).toBe(422);
+  expect(await send(unlisted.id, good, { decision: "approve", digest: (await find(page, unlisted.id)).digest })).toBe(422);
   expect((await find(page, one.id)).status).toBe("pending"); // none of these wrote anything
 
   const codes = await Promise.all(Array.from({ length: 20 }, () => send(one.id, good)));
   expect(codes.filter((c) => c === 200)).toHaveLength(1);
   expect(codes.filter((c) => c === 409)).toHaveLength(19);
   expect(await send(one.id, good, { decision: "deny", digest })).toBe(409);
+
+  // Two servers, two processes, one file.
+  const same = (await find(page, shared.id)).digest;
+  const mixed = await Promise.all(Array.from({ length: 20 }, (_, i) => {
+    const site = i % 2 ? SITE : "http://localhost:3107";
+    return page.request.post(`${site}/api/approvals/${shared.id}`, { headers: { ...good, origin: site }, data: { decision: i % 3 ? "approve" : "deny", digest: same } }).then((r) => r.status());
+  }));
+  expect(mixed.filter((c) => c === 200)).toHaveLength(1);
+  expect(mixed.filter((c) => c === 409)).toHaveLength(19);
+  for (const id of [unlisted.id]) expect(await send(id, good, { decision: "deny", digest: (await find(page, id)).digest })).toBe(200);
 
   const late = await find(page, brief.id);
   await page.waitForTimeout(Math.max(0, Date.parse(late.expiresAt) - Date.now() + 200));

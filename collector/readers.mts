@@ -1,4 +1,4 @@
-import { readRequests, withoutRequest } from "./approvals.mts";
+import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import type { Config, Target } from "./config.mts";
 import { ReadError, getJson, parse, request } from "./http.mts";
 
@@ -43,11 +43,6 @@ const text = (v: unknown, max: number) => {
   return clean.length > max ? `${clean.slice(0, max - 1)}…` : clean || undefined;
 };
 const count = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : undefined);
-const time = (v: unknown) => {
-  if (typeof v !== "string" && typeof v !== "number") return undefined;
-  const date = new Date(typeof v === "number" && v < 1e11 ? v * 1000 : v);
-  return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
-};
 const idPart = (v: unknown) => (typeof v === "string" && /^[a-z0-9][a-z0-9._:-]{0,79}$/i.test(v) ? v : undefined);
 const scope = (v: unknown) => (v === "org" || v === "team" || v === "personal" ? v : undefined);
 
@@ -343,11 +338,10 @@ export function readEvents(answer: unknown): Item[] {
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
   const items = raw.map((e): Item => {
     const event = isObject(e) ? e : {};
-    const rawId = event.id ?? event.event_id ?? event.uuid;
-    const id = idPart(typeof rawId === "number" ? String(rawId) : rawId);
+    const id = idPart(eventId(event));
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);
     const body = text(event.body ?? event.details ?? (event.title || event.subject ? event.message ?? event.text : undefined), 4000);
-    const occurredAt = time(event.occurredAt ?? event.occurred_at ?? event.created_at ?? event.createdAt ?? event.timestamp ?? event.time ?? event.ts);
+    const occurredAt = eventTime(event);
     const typed = lookup(NOTIFY_TYPE, event.type);
     const level = lookup(LEVEL, event.level ?? event.severity ?? event.priority) ?? typed?.level;
     const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel

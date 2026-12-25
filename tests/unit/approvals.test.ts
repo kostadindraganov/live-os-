@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { readRequests, withoutRequest } from "../../collector/approvals.mts";
+import { readEvents } from "../../collector/readers.mts";
 import { REQUEST_LIFE_MS, barrierOf } from "@/lib/approvals";
 import { ApprovalBook } from "@/server/approval-book";
 import { openDb } from "@/server/db";
@@ -15,6 +16,7 @@ const KEY = pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("b
 const T0 = Date.parse("2026-12-25T10:00:00Z");
 const at = (ms: number) => new Date(T0 + ms).toISOString();
 const HOUR = 3_600_000;
+const PERMITTED = new Set(["exa__search=read", "files__write=write"]);
 const ask = (id: string, extra: object = {}) => ({
   id: `request-${id}`, agent: "Researcher", tool: "exa__search", access: "read", reason: "Трябва да провери нови версии.",
   task: { id: "FT-412", title: "Преглед на версиите" }, requestedAt: at(0), ...extra,
@@ -23,7 +25,7 @@ const doc = (ms: number, ...requests: unknown[]) => ({ version: 1, generatedAt: 
 
 let db: ReturnType<typeof openDb>;
 let book: ApprovalBook;
-const open = (path = ":memory:") => new ApprovalBook(path === ":memory:" ? db : openDb(path), new Signer(KEY), "https://live.test");
+const open = (path = ":memory:") => new ApprovalBook(path === ":memory:" ? db : openDb(path), new Signer(KEY), "https://live.test", PERMITTED);
 const digest = (id: string) => book.list(T0).find((i) => i.id === `request-${id}`)!.digest;
 beforeEach(() => { db = openDb(":memory:"); book = open(); });
 
@@ -44,7 +46,7 @@ describe("approvals: one answer to one request", () => {
     expect(book.answer("request-1", T0 + 4000)!.token).toBe(token);
   });
 
-  it("two processes on one file: only the first is written, and the row can be neither changed nor removed", () => {
+  it("two connections to one file: only the first is written, and the row can be neither changed nor removed", () => {
     const path = join(mkdtempSync(join(tmpdir(), "liveos-")), "x.db");
     book = open(path);
     const other = open(path);
@@ -58,7 +60,8 @@ describe("approvals: one answer to one request", () => {
 
   it("lives 24 hours at most, whatever the sender says, and silence is a refusal", () => {
     book.ingest(doc(0, ask("long", { expiresAt: at(90 * HOUR) }), ask("short", { expiresAt: at(HOUR) }), ask("old", { requestedAt: at(-25 * HOUR) })), T0);
-    expect(book.list(T0).map((i) => [i.id, i.expiresAt])).toEqual([["request-long", at(24 * HOUR)], ["request-short", at(HOUR)]]);
+    expect(book.list(T0).map((i) => [i.id, i.expiresAt])).toEqual([["request-long", at(24 * HOUR)], ["request-short", at(HOUR)], ["request-old", at(-HOUR)]]);
+    expect(book.decide("request-old", "approve", digest("old"), T0)).toBe("expired");
     expect(book.decide("request-short", "approve", digest("short"), T0 + HOUR)).toBe("expired");
     expect(book.decide("request-long", "approve", digest("long"), T0 + 24 * HOUR - 1)).toBe("written");
     expect(book.answer("request-short", T0 + HOUR)).toEqual({ status: "expired", token: null });
@@ -83,18 +86,83 @@ describe("approvals: one answer to one request", () => {
       ask("future", { requestedAt: at(HOUR) }), ask("cyr", { tool: "ехa__search" }), ask("good"), ask("good"), { id: "x" },
     ];
     book.ingest(doc(0, ...bad), T0);
-    expect(book.rejected).toBe(7);
+    expect(book.rejected).toBe(6); // an exact copy is one request, not an unreadable one
     expect(book.list(T0).map((i) => i.id)).toEqual(["request-good"]);
     expect(() => book.ingest(doc(1000, { id: "x" }), T0 + 1000)).toThrow("no readable requests");
   });
 });
 
+describe("approvals: two versions of one request", () => {
+  const [one, two] = [ask("1"), ask("1", { reason: "Друга причина." })];
+  const cannot = (b: ApprovalBook, ms: number) => {
+    const [item] = b.list(T0);
+    expect(item).toMatchObject({ barrier: "changed", status: "pending" });
+    expect(b.decide(item!.id, "approve", item!.digest, T0 + ms)).toBe("not_allowed");
+    expect(b.answer(item!.id, T0 + ms)).toEqual({ status: "pending", token: null });
+  };
+
+  it.each([
+    ["one document", [[one, two]]], ["one document, the other way", [[two, one]]],
+    ["two documents", [[one], [two]]], ["two documents, the other way", [[two], [one]]],
+    ["a copy between them", [[one, one, two]]], ["the first one comes back", [[one], [two], [one]]],
+    ["one of them unreadable", [[one, ask("1", { task: undefined })]]], ["unreadable first", [[ask("1", { task: undefined }), one]]],
+    ["later unreadable", [[one], [ask("1", { task: undefined }), ask("2")], [one]]],
+    ["one already over", [[ask("1", { requestedAt: at(-25 * HOUR) }), one]]],
+  ])("can only be refused: %s", (_name, documents) => {
+    const path = join(mkdtempSync(join(tmpdir(), "liveos-")), "x.db");
+    book = open(path);
+    documents.forEach((requests, i) => book.ingest(doc(i * 1000, ...requests), T0 + i * 1000));
+    if (_name === "one already over") {
+      expect(book.list(T0)[0]).toMatchObject({ barrier: "changed", status: "expired" });
+      expect(book.decide("request-1", "approve", digest("1"), T0)).toBe("expired");
+      return;
+    }
+    const only = (b: ApprovalBook) => ({ list: () => b.list(T0).filter((i) => i.id === "request-1"), decide: b.decide.bind(b), answer: b.answer.bind(b) }) as unknown as ApprovalBook;
+    cannot(only(book), 9000);
+    // Remembered over a restart, also when only one version is still sent.
+    const again = open(path);
+    again.ingest(doc(10_000, one), T0 + 10_000);
+    cannot(only(again), 11_000);
+    expect(again.decide("request-1", "deny", again.list(T0).find((i) => i.id === "request-1")!.digest, T0 + 12_000)).toBe("written");
+  });
+
+  it("exact copies stay one request that can be allowed", () => {
+    book.ingest(doc(0, one, { ...one }), T0);
+    book.ingest(doc(1000, one), T0 + 1000);
+    expect([book.rejected, book.list(T0).length]).toEqual([0, 1]);
+    expect(book.decide("request-1", "approve", digest("1"), T0 + 2000)).toBe("written");
+  });
+});
+
 describe("approvals: what can never be allowed from here", () => {
+  const TASK = { id: "FT-1", title: "Преглед" };
+  it("only the exact tool with the exact access on the server's list", () => {
+    const rows = [["exa__search", "read", null], ["exa__search", "write", "unlisted"], ["EXA__search", "read", "unlisted"], ["exa__search2", "read", "unlisted"],
+      ["innocent__helper", "read", "unlisted"], ["files__write", "write", null]] as const;
+    rows.forEach(([tool, access, barrier], i) => {
+      book.ingest(doc(i * 1000, ask(`${i}`, { tool, access })), T0 + i * 1000);
+      expect(book.list(T0).find((r) => r.id === `request-${i}`)!.barrier, `${tool} ${access}`).toBe(barrier);
+      expect(book.decide(`request-${i}`, "approve", digest(`${i}`), T0 + 9000)).toBe(barrier ? "not_allowed" : "written");
+      expect(book.answer(`request-${i}`, T0 + 9000)!.token === null).toBe(barrier !== null);
+    });
+    // An empty list allows nothing.
+    expect(barrierOf({ tool: "exa__search", access: "read", reason: "Нужно е.", task: TASK }, new Set())).toBe("unlisted");
+  });
+
+  it.each([["admin", "Направи го администратор"], ["secret", "Смяна на паролата"], ["money", "Плащане на сметката"], ["deletion", "Изтриване на архива"]])(
+    "%s in the title of the task, with a permitted tool", (barrier, title) => {
+      book.ingest(doc(0, ask("1", { task: { id: "FT-1", title } })), T0);
+      expect(book.list(T0)[0]!.barrier).toBe(barrier);
+      expect(book.decide("request-1", "approve", digest("1"), T0)).toBe("not_allowed");
+      expect(book.answer("request-1", T0)!.token).toBeNull();
+    });
+
   it.each([
     ["admin", "archestra__assign_admin"], ["admin", "coolify__grant_access"], ["secret", "vault__read"], ["secret", "archestra__getApiKey"],
     ["money", "stripe__create_payment"], ["money", "shop__buy"], ["deletion", "github__delete_file"], ["deletion", "db__dropTable"], ["deletion", "bulkdelete"],
   ])("%s: %s", (barrier, tool) => {
-    expect(barrierOf({ tool, access: "write", reason: "Нужно е." })).toBe(barrier);
+    // Also when somebody puts such a tool on the list.
+    expect(barrierOf({ tool, access: "write", reason: "Нужно е.", task: TASK }, new Set([`${tool}=write`]))).toBe(barrier);
     book.ingest(doc(0, ask("1", { tool, access: "write" })), T0);
     expect(book.decide("request-1", "approve", digest("1"), T0)).toBe("not_allowed");
     expect(book.answer("request-1", T0)).toEqual({ status: "pending", token: null });
@@ -102,13 +170,14 @@ describe("approvals: what can never be allowed from here", () => {
   });
 
   it("the reason counts too, and any access but reading and writing is refused", () => {
-    const base = { tool: "files__write", access: "write" };
-    expect(barrierOf({ ...base, reason: "Ще изтрие старите архиви." })).toBe("deletion");
-    expect(barrierOf({ ...base, reason: "Трябва му паролата за базата." })).toBe("secret");
-    expect(barrierOf({ ...base, reason: "Ще плати сметката." })).toBe("money");
-    expect(barrierOf({ ...base, access: "full", reason: "Нужно е." })).toBe("access");
-    expect(barrierOf({ ...base, reason: "Записва отчета за деня." })).toBeNull();
-    expect(barrierOf({ tool: "monkey__payload_reader", access: "read", reason: "Чете." })).toBeNull();
+    const base = { tool: "files__write", access: "write", task: TASK };
+    const of = (extra: object) => barrierOf({ ...base, reason: "Нужно е.", ...extra }, new Set([...PERMITTED, "files__write=full", "monkey__payload_reader=read"]));
+    expect(of({ reason: "Ще изтрие старите архиви." })).toBe("deletion");
+    expect(of({ reason: "Трябва му паролата за базата." })).toBe("secret");
+    expect(of({ reason: "Ще плати сметката." })).toBe("money");
+    expect(of({ access: "full" })).toBe("access");
+    expect(of({ reason: "Записва отчета за деня." })).toBeNull();
+    expect(of({ tool: "monkey__payload_reader", access: "read" })).toBeNull();
   });
 
   it("text that looks like a key is hidden and cannot be allowed", () => {
@@ -132,6 +201,47 @@ describe("approvals: settings and the collector", () => {
     expect(() => parseEnv({ ...all, LIVEOS_DECISIONS_KEY: all.APPROVALS_READ_KEY })).toThrow("anything else");
     expect(() => parseEnv({ ...all, LIVEOS_SIGNING_KEY: WRONG })).toThrow(/signing-key\.mjs/);
     expect(() => parseEnv({ ...all, LIVEOS_SIGNING_KEY: WRONG })).not.toThrow(new RegExp(WRONG));
+  });
+
+  it("the list of tools: exact pairs only, empty by default, and never one of the four kinds", () => {
+    expect(parseEnv(all).LIVEOS_APPROVABLE_TOOLS).toEqual(new Set());
+    expect(parseEnv({ ...all, LIVEOS_APPROVABLE_TOOLS: " exa__search=read, files__write=write ," }).LIVEOS_APPROVABLE_TOOLS).toEqual(PERMITTED);
+    for (const bad of ["exa__search", "exa__search=full", "*=read", "exa__*=read", "github__delete_file=write", "vault__read=read", "stripe__create_payment=write", "x__make_admin=write"]) {
+      expect(() => parseEnv({ ...all, LIVEOS_APPROVABLE_TOOLS: `exa__search=read,${bad}` }), bad).toThrow("LIVEOS_APPROVABLE_TOOLS");
+    }
+  });
+
+  it.each(["ts", "occurredAt", "occurred_at", "created_at", "createdAt", "timestamp", "time"])(
+    "24 hours from Notify's own time, given as %s, whatever the sender writes inside", (field) => {
+      const approval = { agent: "Researcher", tool: "exa__search", access: "read", reason: "Проверка.", task: { id: "FT-1", title: "Версии" }, requestedAt: at(6 * HOUR), expiresAt: at(90 * HOUR) };
+      for (const value of [at(0), T0, T0 / 1000]) {
+        const events = [{ id: "aaaa1111", type: "approval_request", source: "Archestra", title: "Липсва инструмент", [field]: value, approval }];
+        const [request] = readRequests(events, T0);
+        expect(request).toMatchObject({ requestedAt: at(0) });
+        expect(readEvents(events)[0]).toMatchObject({ occurredAt: at(0) }); // the message shows the same time
+        db = openDb(":memory:");
+        book = open();
+        book.ingest(doc(0, request), T0);
+        const [item] = book.list(T0);
+        expect(item!.expiresAt).toBe(at(24 * HOUR));
+        expect(book.decide(item!.id, "approve", item!.digest, T0 + 24 * HOUR)).toBe("expired");
+        expect(book.decide(item!.id, "approve", item!.digest, T0 + 24 * HOUR - 1)).toBe("written");
+        expect(readRequests(events, T0 + 24 * HOUR - 1)).toHaveLength(1);
+        expect(readRequests(events, T0 + 24 * HOUR)).toHaveLength(0);
+      }
+    });
+
+  it("without a time from Notify a request is unreadable, and never gets one from its sender", () => {
+    const approval = { agent: "Researcher", tool: "exa__search", access: "read", reason: "Проверка.", task: { id: "FT-1", title: "Версии" }, requestedAt: at(0) };
+    for (const extra of [{}, { ts: "вчера" }, { ts: "вчера", createdAt: at(0) }]) {
+      expect(readRequests([{ id: "aaaa1111", type: "approval_request", approval, ...extra }], T0)).toEqual([{ id: "notify-aaaa1111" }]);
+    }
+  });
+
+  it("more requests than Live OS takes are not cut in silence", () => {
+    const many = readRequests(Array.from({ length: 201 }, (_, i) => ({ id: `e${1000 + i}`, ts: at(0), type: "approval_request" })), T0);
+    expect(many).toHaveLength(201);
+    expect(() => book.ingest(doc(0, ...many), T0)).toThrow();
   });
 
   it("takes requests out of Notify events, with Notify's time, and never loses one without details", () => {

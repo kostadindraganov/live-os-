@@ -11,12 +11,18 @@ agent -> Notify -> collector /approvals -> Live OS -> his answer, signed -> GET 
 ## Rules
 
 - One answer to one request, for one task. There is no "approve all" and no permission that outlives the task.
-- A request lives 24 hours from the time Notify gave it. The sender can shorten this, never extend it. No answer is a refusal.
-- The first version of a request is kept. If the same id comes back with other content, it can only be refused.
+- A request lives 24 hours from the time Notify gave the event. The sender can shorten this, never extend it. An event
+  without a time from Notify counts as unreadable. No answer is a refusal.
+- The first version of a request is kept. If one id comes with different content, in one document or in several, it can only be
+  refused, and that is remembered. A version that cannot be read counts as different. Exact copies are one request.
 - An answer is written once. The database refuses to change or delete it.
-- **Never from here:** admin rights, passwords and keys, money, deletion. Such a request is shown and can only be refused.
-  The check reads the names of the tool, the access and the reason, in English and Bulgarian. It is a list of words, so it stops some
-  harmless requests, and a tool with a misleading name can pass. **The bridge must keep its own list of tools it may give.**
+- **Only what is on the list can be allowed.** `LIVEOS_APPROVABLE_TOOLS` names each tool with its access, exactly and without
+  wildcards. Any other request is shown and can only be refused. The list is empty until someone fills it. Before adding a tool,
+  check what it really does: one that can run any command or query does not belong there.
+- **Never from here:** admin rights, passwords and keys, money, deletion. The site does not start with a tool on the list that is named
+  like that, and a request whose tool, reason or task mentions them can only be refused, in English and Bulgarian. This second check
+  reads words, so it also stops some harmless requests.
+- **The bridge must keep its own list too.** It is the last gate.
 
 ## Request
 
@@ -84,6 +90,7 @@ Body: `{"decision": "approve" | "deny", "digest": "<fingerprint from the screen>
    The public key goes to the bridge.
 2. In Coolify also: `LIVEOS_DECISIONS_KEY` (`openssl rand -hex 32`), `APPROVALS_URL=http://<collector>:8787/approvals`, and
    `APPROVALS_READ_KEY` with the collector's `read-key`. With only some of the four the site does not start.
-3. Send one test request, answer it, and verify the token on the bridge.
+3. `LIVEOS_APPROVABLE_TOOLS`, for example `exa__search=read`. Without it nothing can be allowed.
+4. Send one test request, answer it, and verify the token on the bridge.
 
 **Off:** empty all four and redeploy. **New key:** run the script again and replace both halves together. Old answers then no longer verify.
