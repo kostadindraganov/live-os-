@@ -60,6 +60,17 @@ and [Guardrails](https://github.com/archestra-ai/archestra/blob/16e227a69909586b
 Checks whose answer is in words we do not know are `unclear`, never "allowed". The words were taken from the public source of Archestra
 (25.12.2026) and still have to be compared with real rows once the rights are there.
 
+## Baalda · folder counts only
+
+On the **active collector gateway** (check `ARCHESTRA_GATEWAY_SLUG`, not just the display name), the operator must allow
+`baalda__list_folders` alongside `baalda__list_vaults` and `baalda__list_notes` and confirm a read in the collector's own scope.
+No `read_note`, search, write, new credential or change to other agents is needed. The collector cannot grant itself access.
+
+After updating the collector, verify a fresh private `/status` by following `parentId` from `baalda` through the vault and its folders.
+Each `Бележки` is a **direct** count. `В корена` is not a folder. `Personal` is one count with no descendants. Only aggregate
+file types are reported. `Табла` counts HTML files, not attachments. An incomplete read is `Не се чете`, not zero.
+Do not export the upstream responses, note titles, filenames, IDs or cursors. See [Baalda's read contract](https://github.com/naveedharri/baalda/blob/d6e3c4ab750d0cebf442bddc24637ce51602224e/app/apps/server/src/mcp/tools.ts#L414-L459).
+
 ## Notify
 
 Real shape, seen live 2026-12-25 with `--probe`: events are `{id, ts, type, source, title, body}`.
