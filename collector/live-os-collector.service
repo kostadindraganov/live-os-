@@ -16,7 +16,7 @@ LoadCredential=proxmox-key:/etc/live-os-collector/proxmox-key
 Environment=COLLECTOR_READ_KEY_FILE=%d/read-key ARCHESTRA_KEY_FILE=%d/archestra-key NINEROUTER_KEY_FILE=%d/ninerouter-key
 Environment=COOLIFY_KEY_FILE=%d/coolify-key NOTIFY_KEY_FILE=%d/notify-key PROXMOX_KEY_FILE=%d/proxmox-key
 # Proxmox nodes use their own CA; the public CA file sits next to the keys.
-Environment=NODE_EXTRA_CA_CERTS=/etc/live-os-collector/proxmox-ca.pem
+Environment=NODE_EXTRA_CA_CERTS=/etc/live-os-proxmox-ca.pem
 DynamicUser=yes
 StateDirectory=live-os-collector
 Restart=always
