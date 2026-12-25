@@ -289,10 +289,32 @@ export async function archestraActions(t: Target): Promise<Reading> {
 const NO = new Set(["deny", "denied", "block", "blocked", "reject", "rejected", "refuse", "refused"]);
 const YES = new Set(["ok", "allow", "allowed", "approve", "approved", "accept", "accepted"]);
 
-/**
- * What Guardrails recorded: its checks, and the reports of agents that a rule stopped.
- * An answer in words we do not know is "unclear". It is counted on the site, never called fine.
- */
+/** A completed check can label data as suspicious without blocking the action. Never copy recipients or raw answers. */
+function consultDecision(consult: Json): Pick<Act, "result" | "why"> {
+  if (consult.outcome !== "answered") {
+    const why = consult.outcome === "timeout" ? "Времето за проверката изтече." : `Проверката не завърши (${idPart(consult.outcome) ?? "без причина"}).`;
+    return { result: "suspicious", why };
+  }
+  const answer = isObject(consult.answer) ? consult.answer : {};
+  const said = text(answer.verdict ?? answer.decision, 20)?.toLowerCase() ?? "";
+  if (NO.has(said)) return { result: "blocked", why: "Правилата спряха действието." };
+  if (!("delta" in answer || "requires" in answer)) {
+    if (YES.has(said)) return { result: "allowed" };
+    return { result: "unclear", why: "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." };
+  }
+
+  const { trust, audience } = isObject(answer.delta) ? answer.delta : {};
+  const changes: string[] = [];
+  if (trust === "trusted") changes.push("Доверието е повишено: данните са надеждни.");
+  if (trust === "suspicious") changes.push("Доверието е понижено: данните са подозрителни.");
+  if (audience === "internal") changes.push("Само за вътрешно ползване.");
+  if (audience === "public") changes.push("Разрешено е публично споделяне.");
+  if (audience === "self") changes.push("Само за лично ползване.");
+  if (Array.isArray(audience)) changes.push("Само за посочените получатели.");
+  return { result: "allowed", why: changes.join(" ") || "Без промяна в доверието и видимостта." };
+}
+
+/** What Guardrails recorded: its checks, and the reports of agents that a rule stopped. */
 export async function archestraGuardrails(t: Target): Promise<Reading> {
   const page = await getJson(`${t.url}/api/openappa/guardrail-events?limit=100`, archestraHeaders(t));
   const acts = list(isObject(page) ? page.data : undefined, "guardrail events").flatMap((e): Act[] => {
@@ -311,16 +333,11 @@ export async function archestraGuardrails(t: Target): Promise<Reading> {
     const { consult } = e;
     const [id, at] = [idPart(consult.id), time(consult.createdAt)];
     if (!id || !at) return [];
-    const said = isObject(consult.answer) ? String(consult.answer.verdict ?? consult.answer.decision ?? "").toLowerCase() : "";
-    const answered = consult.outcome === "answered";
-    const result = !answered ? "suspicious" : NO.has(said) ? "blocked" : YES.has(said) ? "allowed" : "unclear";
     return [{
-      id: `consult/${id}`, from: "guardrails", at, result, agentKey: idPart(consult.agentId),
+      id: `consult/${id}`, from: "guardrails", at, agentKey: idPart(consult.agentId),
       who: text(isObject(e.agent) ? e.agent.name : undefined, 80),
       what: `Проверка от ${text(consult.externalName, 80) ?? "Guardrails"}`,
-      why: !answered ? `Проверката не завърши (${idPart(consult.outcome) ?? "без причина"}).`
-        : result === "blocked" ? "Правилата спряха действието."
-        : result === "unclear" ? "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." : undefined,
+      ...consultDecision(consult),
     }];
   });
   return { rows: [], acts };
@@ -616,13 +633,23 @@ function isProbe(e: unknown): boolean {
   return starts(e.title ?? e.subject) || (String(e.type).trim().toLowerCase() === "info" && starts(e.body ?? e.message ?? e.text));
 }
 
+/**
+ * A retry publishes the same report or lesson again under the same `ref_id`. It is one message, the newest one.
+ * Only for plain reports and lessons of one sender: alarms, requests, decisions and task updates are each an event of their own.
+ */
+function refOf(event: Json, item: Item): string | undefined {
+  const ref = typeof event.ref_id === "string" || typeof event.ref_id === "number" ? String(event.ref_id).trim() : "";
+  const plain = item.channel === "learning" || (item.channel === "reports" && String(event.type).trim().toLowerCase() === "info");
+  return ref && plain ? JSON.stringify([item.channel, item.source, ref]) : undefined;
+}
+
 /** `ignored`: ids of events that the operator named. Notify has no tool to delete one. */
 export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new Set()): Item[] {
   const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
   // Probe messages from wiring the channel up ("TEST", "TEST доклад: ...") are not reports.
   const real = raw.filter((e) => !isProbe(e) && !(isObject(e) && ignored.has(String(eventId(e) ?? ""))));
-  const items = real.map((e): Item => {
+  const items = real.map((e): { item: Item; ref?: string } => {
     const event = isObject(e) ? e : {};
     const id = idPart(eventId(event));
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);
@@ -633,9 +660,13 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
     const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel
       ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
     if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
-    return { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    const item: Item = { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    return { item, ref: refOf(event, item) };
   });
-  return items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 900);
+  const refs = new Set<string>();
+  return items.sort((a, b) => b.item.occurredAt.localeCompare(a.item.occurredAt))
+    .filter(({ ref }) => !ref || (!refs.has(ref) && refs.add(ref)))
+    .map(({ item }) => item).slice(0, 900);
 }
 
 export async function notify(t: Target, tools: Config["notifyTools"], ignored?: ReadonlySet<string>): Promise<Reading> {

@@ -135,6 +135,9 @@ describe("Workers only", () => {
 });
 
 describe("Live OS boundary", () => {
+  const submit = (body: unknown, session = "one", settings: typeof config | null = config) =>
+    chatResponse(request(body), session, settings, async () => ({ now: new Date().toISOString(), factory: {} }));
+
   it.each(["agent network", "agent HTML", "card network", "card HTML", "card HTTP"])(
     "%s failure says not sent and makes zero submissions", async (fault) => {
       let posts = 0;
@@ -144,7 +147,7 @@ describe("Live OS boundary", () => {
         if (fault.endsWith("network")) throw new TypeError("fixture offline");
         return new Response("<html>unavailable</html>", { status: fault.endsWith("HTTP") ? 503 : 200 });
       });
-      const reply = await (await chatResponse(request(input()), "one", config)).text();
+      const reply = await (await submit(input())).text();
       expect(reply).toContain('"code":"not_sent"');
       expect(reply).not.toMatch(/fixture offline|unavailable|interrupted/);
       expect(posts).toBe(0);
@@ -156,7 +159,7 @@ describe("Live OS boundary", () => {
       .mockResolvedValueOnce(Response.json({ capabilities: { streaming: true } }))
       .mockRejectedValueOnce(new TypeError("disconnect"));
     vi.stubGlobal("fetch", fn);
-    const reply = await (await chatResponse(request(input()), "one", config)).text();
+    const reply = await (await submit(input())).text();
     expect(reply).toContain('"code":"interrupted"');
     expect(fn).toHaveBeenCalledTimes(3);
     expect(fn.mock.calls[2]?.[1]).toMatchObject({ method: "POST" });
@@ -165,7 +168,7 @@ describe("Live OS boundary", () => {
   it("distinguishes a key-shaped name without echoing or forwarding it", async () => {
     const fn = vi.fn();
     vi.stubGlobal("fetch", fn);
-    const res = await chatResponse(request({ ...input(), text: "Защо спря archestra-agent-summarizer?" }), "one", config);
+    const res = await submit({ ...input(), text: "Защо спря archestra-agent-summarizer?" });
     expect(res.status).toBe(400);
     expect(await res.json()).toEqual({ error: "looks_like_key" });
     expect(fn).not.toHaveBeenCalled();
@@ -174,12 +177,12 @@ describe("Live OS boundary", () => {
   it("rejects model, endpoint, upstream context, role and tools from the browser, even with valid local ids", async () => {
     const fn = vi.fn();
     vi.stubGlobal("fetch", fn);
-    for (const field of ["model", "endpoint", "contextId", "role", "tools", "messages"]) {
-      expect((await chatResponse(request({ ...input(), [field]: "override" }), "one", config)).status).toBe(400);
+    for (const field of ["model", "endpoint", "contextId", "role", "tools", "messages", "factory", "snapshot"]) {
+      expect((await submit({ ...input(), [field]: "override" })).status).toBe(400);
     }
-    expect((await chatResponse(request({ ...input(), text: " " }), "one", config)).status).toBe(400);
-    expect((await chatResponse(request({ ...input(), text: "a".repeat(24000) }), "one", config)).status).toBe(400);
-    expect((await chatResponse(request(input()), "one", null)).status).toBe(503);
+    expect((await submit({ ...input(), text: " " })).status).toBe(400);
+    expect((await submit({ ...input(), text: "a".repeat(24000) })).status).toBe(400);
+    expect((await submit(input(), "one", null)).status).toBe(503);
     expect(fn).not.toHaveBeenCalled();
   });
 
@@ -190,7 +193,7 @@ describe("Live OS boundary", () => {
       if (url === "/api/chat") {
         const body = JSON.parse(String(init.body));
         expect(Object.keys(body).sort()).toEqual(["continued", "runId", "text", "threadId"]);
-        const response = await chatResponse(request(body), "one", config);
+        const response = await submit(body);
         const copy = await response.clone().text();
         expect(copy).not.toContain(contextId);
         expect(copy).not.toContain("draft-only");
@@ -213,6 +216,6 @@ describe("Live OS boundary", () => {
     expect(first).toHaveBeenCalledTimes(2);
     expect(wire).toHaveLength(2);
     expect(wire[0]!.match(/TEXT_MESSAGE_CONTENT/g)).toHaveLength(1);
-    expect((await chatResponse(request({ ...prompt, continued: true }), "another session", config)).status).toBe(409);
+    expect((await submit({ ...prompt, continued: true }, "another session")).status).toBe(409);
   });
 });

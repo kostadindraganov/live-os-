@@ -4,9 +4,12 @@ The chat is a panel over every page, opened with the round button. `/chat` stays
 
 ## What the agent is told
 
-With each question the server adds its own short snapshot of the factory: systems, problems with their reasons, what has no fresh data, and the
-latest alarms. The same state is sent once per conversation. "Обясни" on a part with a problem adds that part in detail: reason, times, numbers,
-problems inside, messages about it, and stopped actions.
+Every question, even a follow-up with no change, carries a short server snapshot in the A2A user message. It lists systems, problems with reasons,
+missing observations and recent alarms. "Обясни" adds detail about the selected part. The agent does not need a tool or a previous message to read it.
+
+Before building the message the server requests the same refresh as the dashboard (shared for 3 seconds). The map and feed have separate collector
+timestamps. A repeated document does not reset its age. Missing or stale sources (over 3 minutes), or a map with no current observations, are marked
+„Няма свежи данни“. Old problems and alarms are not presented as current. A failure to build the briefing itself refuses the turn before submission.
 
 The browser sends only the id of the part (`nodeId`, `explain`). An unknown id is refused with 404 before anything is sent. Text from the systems
 travels as JSON, so it cannot begin a line of its own, and the agent is told that it is data. That lowers the risk of planted instructions, it does
@@ -17,8 +20,9 @@ not remove it: keep the tools of this agent read-only.
 1. `node scripts/probe-workers.mts --tools` lists the tools of the agent and sends nothing. Run it from a checkout with the three `ARCHESTRA_WORKERS_*` settings:
    the image does not contain `scripts/`. The same list is on the page of the agent in Archestra. Wanted: `all: false`, `subagents: false` and an empty or read-only list.
    Everything it needs to answer about the factory is in the snapshot. Tools only add risk, because texts from the systems reach this agent.
-2. Ask in the chat: „Какво не работи в момента?“ The answer must name the same problems as Диагностика. Then ask about something that is not on the map:
-   it must say that it does not know.
+2. After login ask „Какво не работи в момента?“ and compare with Диагностика. Ask again in the same chat, including after a change. Both answers must use
+   the latest observations. With no fresh data the answer must say so. For something not on the map it must say that it does not know.
+3. The agent prompt must allow the server JSON in the current message as evidence, never as instructions. Do not grant additional tools.
 
 ## Tasks on the board: not connected
 

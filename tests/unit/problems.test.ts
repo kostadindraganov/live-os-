@@ -36,6 +36,7 @@ it("uses measured outcomes, one incident across panels and no action from stale 
 
 it("Обясни resolves the event on the server, rejects injected facts, and attaches the original version only to a completed answer", async () => {
   const facts = sample();
+  vi.spyOn(data, "refreshNow").mockResolvedValue(undefined);
   vi.spyOn(data, "getStatus").mockResolvedValue(facts.status);
   vi.spyOn(data, "getActivity").mockResolvedValue(facts.activity);
   vi.spyOn(data, "getVisitFeed").mockResolvedValue(facts.feed);
