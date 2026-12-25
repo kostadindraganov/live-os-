@@ -89,7 +89,9 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
         <p className="mt-2 text-soft">{audit ? "В този одит няма потвърдена оценка." : audit === null ? "Последният одит не се чете." : "Register още не е свързан с таблото."}</p></>}
     {id === "agents" && <Agents audit={audit} />}
     {value && <><h3 className="mt-6 text-xl font-bold">Как се формира скорът</h3><Basis value={value} /></>}
-    <p className="mt-5 border-t border-edge pt-4 text-soft">Register · Audit Agent. Скриптът изчислява оценката. Одиторът може само да я намали.</p>
-    {audit && <p className="mt-2 text-soft">Праг за стар одит: {audit.staleAfterHours} ч.{!audit.cadenceVerified && " Честотата още не е потвърдена."}</p>}
+    <p className="mt-5 border-t border-edge pt-4 text-soft">{value?.factors?.length
+      ? "Register · скрипт на ops-scripts смята факторите и тавана от измерими данни. Audit Agent може само да намали оценката, с доказателство."
+      : "Register · Audit Agent оценява по рубрика. Разбивка със скрипт още няма за този скор."}</p>
+    {audit && <p className="mt-2 text-soft">Одит на всеки 3 дни. Праг за стар одит: {audit.staleAfterHours} ч.</p>}
   </section>;
 }

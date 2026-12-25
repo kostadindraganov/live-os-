@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { readAudit, readAuditGateway } from "../../collector/audit.mts";
+import { parseBreakdown, readAudit, readAuditGateway } from "../../collector/audit.mts";
 import { Collector } from "../../collector/collector.mts";
 import { readConfig } from "../../collector/config.mts";
 import { readRatings } from "@/server/audit";
@@ -137,4 +137,25 @@ it("the NocoDB reader actually requests the script score and ceiling before acce
     return Response.json({ list, pageInfo: { totalRows: 1, isLastPage: true } });
   });
   expect(readRatings(await readAudit(target, "published"), t)).toBeNull();
+});
+
+it("reads the script breakdown from the Register note, drops a malformed one whole", async () => {
+  const note = JSON.stringify({ v: 1, scriptScore: 7.38, ceiling: 7.38, basis: "Скрипт, UNKNOWN = 2",
+    factors: [{ label: "Правила (UNKNOWN)", score: 5 }, { label: "Точност", score: 8 }] });
+  expect(parseBreakdown(note)?.factors).toHaveLength(2);
+  expect(parseBreakdown("{broken")).toBeUndefined();
+  expect(parseBreakdown(JSON.stringify({ v: 1, scriptScore: 99, ceiling: 7, basis: "x", factors: [{ label: "a", score: 1 }] }))).toBeUndefined();
+  expect(parseBreakdown("plain evidence text")).toBeUndefined();
+  vi.stubGlobal("fetch", async (_url: string, opts: RequestInit) => {
+    const { id } = JSON.parse(String(opts.body)) as { id?: number };
+    return Response.json({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: JSON.stringify({ records: [
+      { fields: { date: "2026-10-01", section: "jarvis", score: 7.3, note } },
+      { fields: { date: "2026-10-01", section: "system", score: 6.8, note: "{broken" } },
+    ] }) }] } });
+  });
+  const audit = readRatings(await readAuditGateway({ url: "https://gateway.invalid", key: "" }, "g", new Map()), t);
+  expect(audit?.scores.jarvis).toMatchObject({ score: 7.3, scriptScore: 7.38, ceiling: 7.38 });
+  expect(audit?.scores.jarvis?.factors).toHaveLength(2);
+  expect(audit?.scores.system).toMatchObject({ score: 6.8 });
+  expect(audit?.scores.system?.factors).toBeUndefined();
 });
