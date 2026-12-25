@@ -616,13 +616,23 @@ function isProbe(e: unknown): boolean {
   return starts(e.title ?? e.subject) || (String(e.type).trim().toLowerCase() === "info" && starts(e.body ?? e.message ?? e.text));
 }
 
+/**
+ * A retry publishes the same report or lesson again under the same `ref_id`. It is one message, the newest one.
+ * Only for plain reports and lessons of one sender: alarms, requests, decisions and task updates are each an event of their own.
+ */
+function refOf(event: Json, item: Item): string | undefined {
+  const ref = typeof event.ref_id === "string" || typeof event.ref_id === "number" ? String(event.ref_id).trim() : "";
+  const plain = item.channel === "learning" || (item.channel === "reports" && String(event.type).trim().toLowerCase() === "info");
+  return ref && plain ? JSON.stringify([item.channel, item.source, ref]) : undefined;
+}
+
 /** `ignored`: ids of events that the operator named. Notify has no tool to delete one. */
 export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new Set()): Item[] {
   const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
   // Probe messages from wiring the channel up ("TEST", "TEST доклад: ...") are not reports.
   const real = raw.filter((e) => !isProbe(e) && !(isObject(e) && ignored.has(String(eventId(e) ?? ""))));
-  const items = real.map((e): Item => {
+  const items = real.map((e): { item: Item; ref?: string } => {
     const event = isObject(e) ? e : {};
     const id = idPart(eventId(event));
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);
@@ -633,9 +643,13 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
     const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel
       ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
     if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
-    return { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    const item: Item = { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    return { item, ref: refOf(event, item) };
   });
-  return items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 900);
+  const refs = new Set<string>();
+  return items.sort((a, b) => b.item.occurredAt.localeCompare(a.item.occurredAt))
+    .filter(({ ref }) => !ref || (!refs.has(ref) && refs.add(ref)))
+    .map(({ item }) => item).slice(0, 900);
 }
 
 export async function notify(t: Target, tools: Config["notifyTools"], ignored?: ReadonlySet<string>): Promise<Reading> {

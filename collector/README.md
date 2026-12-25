@@ -70,6 +70,8 @@ To see the field names again, without any values: `node collector/main.mts --pro
 Test messages are left out: a title that begins with `TEST` or `ТЕСТ` in capitals, and an `info` event whose text begins so. Notify has no tool to
 delete an event, so any other one is named by its id in `NOTIFY_IGNORE_EVENTS`. That never touches an approval request, which is read on its own.
 Учене stays empty until somebody publishes an event with type `learning`. No `channel` field is needed.
+A report (`info`) or lesson (`learning`) that the same sender publishes again with the same `ref_id` is shown once, the newest. Alarms, requests,
+decisions and task updates are never merged. This needs the events tool to return `ref_id`.
 
 An `approval_request` can also carry the details for the approval card, see [`docs/APPROVALS.md`](../docs/APPROVALS.md).
 They are served at `/approvals`. One without details stays a plain message, and Live OS says that it cannot read it.
