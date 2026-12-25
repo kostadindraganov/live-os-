@@ -33,16 +33,51 @@ export function reportFields(v: unknown) {
   return v as Record<string,string>;
 }
 
+/** NocoDB v3: /api/v3/data/{baseId}/{tableId}/records. */
+const isV3 = (url: string) => /\/api\/v3\/data\/[^/]+\/[^/]+\/records$/.test(new URL(url).pathname);
+
+/**
+ * v3 answers `{ records: [{ id, fields }], next }`. `next` is left out on the last page and there is no total.
+ * It is only a sign that there is more: the page is asked for by its number, so our key never goes to an address from an answer.
+ * A thousand rows a page, the usual ceiling, so that a week is one consistent answer. A smaller ceiling just makes more pages.
+ */
+async function readV3(target: ReportsTarget, fields: Record<string, string>, now: number, signal: AbortSignal): Promise<Batch> {
+  const url = new URL(target.url);
+  if (target.view) url.searchParams.set("viewId", target.view);
+  url.searchParams.set("fields", Object.values(fields).join(","));
+  url.searchParams.set("pageSize", "1000");
+  const ids = new Set<string>();
+  const rows: unknown[] = [];
+  for (let page = 1; page <= 20; page++) {
+    url.searchParams.set("page", String(page));
+    const doc = await getJson(url.href, { "xc-token": target.key }, signal);
+    if (!object(doc) || !Array.isArray(doc.records) || !(doc.next == null || (typeof doc.next === "string" && doc.next !== ""))) return invalid();
+    for (const record of doc.records) {
+      // The same row twice: the rows moved between two pages, so another one may be missing.
+      if (!object(record) || (typeof record.id !== "string" && typeof record.id !== "number") || ids.has(String(record.id)) ||
+          (record.fields !== undefined && !object(record.fields))) return invalid();
+      ids.add(String(record.id));
+      const values = record.fields ?? {};
+      rows.push(Object.fromEntries(Object.entries(fields).map(([key, col]) => [key, (values as Dict)[col]])));
+    }
+    if (rows.length > MAX_ROWS) return invalid();
+    if (doc.next == null) return { asOf: now, complete: true, rows };
+    if (!doc.records.length) return invalid();
+  }
+  return invalid();
+}
+
 interface Batch { asOf: number; complete: boolean; rows: unknown[] }
-/** A bounded NocoDB v2 view of the last seven days, sorted by its stable record ID. */
+/** A bounded NocoDB v2 view of the last seven days, sorted by its stable record ID. v3 has its own reader above. */
 async function readRows(target: ReportsTarget, now: number): Promise<Batch> {
   const signal = AbortSignal.timeout(8000);
+  const fields = target.fields ?? Object.fromEntries([...required,...optional].map((key)=>[key,key]));
+  if (isV3(target.url)) return readV3(target, fields, now, signal);
   if (!target.view) {
     const doc = await getJson(target.url, { Authorization:`Bearer ${target.key}` }, signal);
     if (!object(doc) || doc.version !== 1 || doc.table !== "agent_reports" || !Array.isArray(doc.rows) || doc.rows.length > MAX_ROWS) return invalid();
     return { asOf: stamp(doc.generatedAt), complete:doc.complete === true && doc.partial !== true, rows:doc.rows };
   }
-  const fields = target.fields ?? Object.fromEntries([...required,...optional].map((key)=>[key,key]));
   const url = new URL(target.url);
   url.searchParams.set("viewId",target.view);
   url.searchParams.set("fields",["Id",...Object.values(fields)].join(","));

@@ -393,7 +393,7 @@ describe("collector: skills, the log, limits and usage", () => {
     open();
     const [permissions, path] = ["/arch/api/user/permissions", "/arch/api/roles/r0Le"];
     routes[permissions] = () => ({ status: 404 });
-    const role = (permission: unknown, extra: object = {}) => ({ body: { id: "r0Le", role: "live-os-collector", name: CANARY, predefined: false, permission, ...extra } });
+    const role = (permission: unknown, extra: object = {}) => ({ body: { id: "r0Le", role: "live_os_collector", name: CANARY, predefined: false, permission, ...extra } });
     const scopes = async (answer: Answer | null, extra: Record<string, string> = { ARCHESTRA_COLLECTOR_ROLE: "r0Le" }) => {
       if (answer) routes[path] = () => answer; else delete routes[path];
       seen = [];
@@ -417,8 +417,26 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(await scopes(role(undefined, { permissions: all }))).toEqual(unknown);
     expect(await scopes(role(all, { id: "other" }))).toEqual(unknown);
     expect(await scopes(role(all, { role: "admin" }))).toEqual(unknown); // another role proves nothing about our key
+    // The id of another role was copied, whatever that one is called on the screen.
+    expect(await scopes(role(all, { role: "auditors", name: "live-os-collector" }))).toEqual(unknown);
+    expect(await scopes(role(all, { role: "auditors" }), { ARCHESTRA_COLLECTOR_ROLE: "r0Le", ARCHESTRA_COLLECTOR_ROLE_NAME: "Auditors" })).toEqual(["admin", "admin"]);
     // Our key has just read it, so a role that may not read roles is not ours.
     expect(await scopes(role({ ...all, ac: [] }))).toEqual(unknown);
+
+    // With its account the key proves the role itself, and then the word of the operator is never enough.
+    const key = `archestra_${"k".repeat(43)}`, self = { ARCHESTRA_KEY: key, ARCHESTRA_COLLECTOR_ROLE: "r0Le", ARCHESTRA_COLLECTOR_ACCOUNT: uuid(77) };
+    const proof = `/arch/api/service-accounts/${uuid(77)}`;
+    const account = (extra: object = {}) => () => ({ body: { id: uuid(77), name: CANARY, role: "live_os_collector", disabled: false, tokens: [{ tokenStart: "archestra_zzzzzz", disabled: false }, { tokenStart: key.slice(0, 16), disabled: false }], ...extra } });
+    routes[proof] = account();
+    expect(await scopes(role(all), self)).toEqual(["admin", "admin"]);
+    for (const [name, answer] of Object.entries({
+      "another role": account({ role: "member" }), "several roles": account({ role: "live_os_collector,member" }), "stopped": account({ disabled: true }),
+      "another key": account({ tokens: [{ tokenStart: "archestra_zzzzzz", disabled: false }] }), "a stopped key": account({ tokens: [{ tokenStart: key.slice(0, 16), disabled: true }] }),
+      "no keys": account({ tokens: undefined }), "refused": () => ({ status: 403 }), "not there": () => ({ status: 404 }),
+    })) {
+      routes[proof] = answer;
+      expect(await scopes(role(all), self), name).toEqual(unknown);
+    }
 
     // Not set: nothing more is asked. An answer about ourselves always wins.
     expect(await scopes(role(all), {})).toEqual(unknown);
@@ -427,6 +445,7 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(await scopes(role(all))).toEqual(["own", "unknown"]);
     expect(seen.some((r) => r.path === path)).toBe(false);
     expect(() => start({ ARCHESTRA_COLLECTOR_ROLE: "../users" })).toThrow("ARCHESTRA_COLLECTOR_ROLE");
+    expect(() => start({ ...self, ARCHESTRA_COLLECTOR_ACCOUNT: "me" })).toThrow("ARCHESTRA_COLLECTOR_ACCOUNT");
   });
 
   it("lights up by itself when the role gets the rights, with names from the list of agents and no content of a call", async () => {
@@ -835,4 +854,3 @@ it("a repeated unreachable outage after recovery gets a new stable incident onse
   }
   expect(at).toEqual([ago(-1), ago(-1), ago(-6)]);
 });
-

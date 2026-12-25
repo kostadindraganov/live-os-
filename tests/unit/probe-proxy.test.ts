@@ -109,11 +109,15 @@ it("passes one question a minute, for everyone together, also after a failure", 
 });
 
 it("a failure of 9Router is a bare 502, and a refusal is marked as one", async () => {
+  // Follows the redirect with method and body, if anybody does. One to another server, one back to 9Router.
+  let followed = 0;
+  const elsewhere = await listen(createServer((_req, res) => { followed++; res.end("{}"); }));
   const cases: [string, ReturnType<typeof answer>, string | null][] = [
     ["down", { status: 503, body: { error: CANARY } }, null],
     ["key", { status: 401, body: { error: CANARY } }, "refused"],
     ["limit", { status: 429, body: { error: CANARY } }, "refused"],
-    ["redirect", { status: 302, raw: CANARY, headers: { location: `${address}/elsewhere` } }, "refused"],
+    ["redirect", { status: 307, raw: CANARY, headers: { location: `${elsewhere}/v1/chat/completions` } }, "refused"],
+    ["redirect home", { status: 307, raw: CANARY, headers: { location: "/v1/chat/completions" } }, "refused"],
     ["error in 200", { body: { error: { message: CANARY } } }, "refused"],
     ["not JSON", { raw: CANARY }, "refused"],
     ["too long", { body: { text: "x".repeat(17_000) } }, "refused"],
@@ -124,7 +128,8 @@ it("a failure of 9Router is a bare 502, and a refusal is marked as one", async (
     const reply = await post();
     expect([reply.status, reply.headers.get("x-liveos-upstream"), reply.headers.get("x-liveos-route"), await reply.text()], name).toEqual([502, mark, null, '{"error":"upstream"}']);
   }
-  expect(asked).toHaveLength(cases.length); // the redirect was not followed
+  expect(followed).toBe(0);
+  expect(asked).toHaveLength(cases.length); // one question each, also for the redirect back to the same server
   const said = log.join("\n");
   for (const secret of [CANARY, KEY, UPSTREAM_KEY]) expect(said).not.toContain(secret);
 });
@@ -137,13 +142,19 @@ it("lights a combo up in the collector, and a refusal stays unknown instead of a
   const checks = new AnswerChecks();
   await checks.tick(plan, [row], now, () => true);
   expect(checks.project(row, now)).toMatchObject({ state: "ok", answerCheck: { outcome: "answered" } });
-  answer = () => ({ status: 429 });
-  for (const n of [1, 2]) {
+  for (const [n, status] of [[1, 429], [2, 429], [3, 501], [4, 501]] as const) {
+    answer = () => ({ status, body: { error: CANARY } });
     clock += 60_000;
     await checks.tick(plan, [row], now + n * day, () => true);
     expect(checks.project(row, now + n * day)).toMatchObject({ state: "ok", unproven: true, answerCheck: { outcome: "unavailable" } });
   }
-  expect(asked).toHaveLength(3);
+  expect(asked).toHaveLength(5);
+});
+
+it("says 501 when 9Router says it, without its words", async () => {
+  answer = () => ({ status: 501, body: { error: CANARY } });
+  const reply = await post();
+  expect([reply.status, reply.headers.get("x-liveos-route"), await reply.text()]).toEqual([501, null, '{"error":"unsupported"}']);
 });
 
 it("a paid route needs the operator's yes at this door too, and then one slot in six hours", async () => {
@@ -176,4 +187,3 @@ it("does not start with unsafe settings", () => {
   expect(start({ PROBE_PROXY_ALLOWLIST_FILE: file("agents", JSON.stringify([LIST[1]])) })).toThrow("no ninerouter/combo");
   expect(start({ PROBE_PROXY_ALLOWLIST_FILE: file("broken", "{") })).toThrow("PROBE_PROXY_ALLOWLIST_FILE");
 });
-

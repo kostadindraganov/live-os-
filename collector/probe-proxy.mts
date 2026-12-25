@@ -145,6 +145,8 @@ export function serveProxy(config: ProxyConfig, log: (line: string) => void = co
         // Our own words only, see ReadError. The text of 9Router never gets out of here.
         const known = error instanceof ReadError ? error : new ReadError("unreachable", "failed");
         note(`${known.trouble}, ${known.message}`);
+        // "Not supported" is no broken route. The collector knows 501 as such and keeps it unknown.
+        if (known.status === 501) return send(501, '{"error":"unsupported"}');
         // "refused": 9Router works, but said no (key, limit, unknown route). That is no proof that the route is down.
         return send(502, '{"error":"upstream"}', known.trouble === "unreachable" ? {} : { "X-LiveOS-Upstream": "refused" });
       }
@@ -171,4 +173,3 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     process.exit(1);
   }
 }
-
