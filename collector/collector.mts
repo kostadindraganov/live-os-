@@ -121,7 +121,7 @@ export class Collector {
     // The collector runs on ops-scripts, so its own work is the check.
     rows.push(
       { id: "ops-scripts", state: "ok", observedAt: now },
-      { id: "ops-scripts/script/live-os-collector", parentId: "ops-scripts", label: "Събирач за Live OS", kind: "script", state: "ok", observedAt: now, issues: this.problems.length, about: "Чете системите на всяка минута и дава данните на Live OS. Нищо не променя." },
+      { id: "ops-scripts/script/live-os-collector", parentId: "ops-scripts", label: "Събирач за Live OS", kind: "script", state: "ok", observedAt: now, lastUsedAt: now, issues: this.problems.length, about: "Чете системите на всяка минута и дава данните на Live OS. Нищо не променя." },
     );
     return rows;
   }

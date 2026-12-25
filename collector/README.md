@@ -34,6 +34,7 @@ It reads the exit code, the last start, the next start and the description. Neve
 |---|---|
 | 0 | "Мина успешно" |
 | 10 | "Откри проблем", grey. The alarm itself comes through Notify. |
+| None finished yet | "Неизвестно" |
 | 1 | Red: the check could not see |
 | Any other code, a timeout, a crash, or a stopped timer | Red, with the reason |
 

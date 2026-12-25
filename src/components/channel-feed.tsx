@@ -18,7 +18,7 @@ const COPY: Record<ChannelId, { title: string; about: string; empty: string }> =
   diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма промени, откакто събирачът гледа." },
   learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
-const LEVEL = {
+export const LEVEL = {
   blocked: { Icon: OctagonX, tone: "text-blocked", label: "Спряно" },
   attention: { Icon: TriangleAlert, tone: "text-ink", label: "Внимание" },
   info: { Icon: Info, tone: "text-soft", label: "Съобщение" },
@@ -50,15 +50,15 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
 
   return (
     <div className="max-w-3xl">
-      {view.mode === "mock" && <SampleNotice className="mb-5 rounded-lg" />}
+      {view.mode === "mock" && <SampleNotice className="mb-6 rounded-lg" />}
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
       {channel === "scripts" && <ScriptInventory />}
       {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
-      {board && <h2 className="mt-10 text-2xl font-bold">Какво се промени</h2>}
-      {trouble && <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">{trouble}</p>}
+      {board && <h2 className="mt-12 text-2xl font-bold">Какво се промени</h2>}
+      {trouble && <p role="status" className="mt-6 rounded-lg bg-white px-4 py-4 text-lg font-semibold">{trouble}</p>}
       {source.rejected > 0 && (
-        <p role="status" className="mt-5 rounded-lg bg-white px-4 py-3 text-lg font-semibold">
+        <p role="status" className="mt-6 rounded-lg bg-white px-4 py-4 text-lg font-semibold">
           Има съобщения, които не се четат: {source.rejected}. Списъкът може да не е пълен.
         </p>
       )}
@@ -77,11 +77,12 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
                 <article className="min-w-0 flex-1">
                   <Heading className="text-xl leading-snug font-bold break-words"><span className="sr-only">{label}: </span>{item.title}</Heading>
                   {item.body && <p className="mt-2 text-lg break-words whitespace-pre-line">{item.body}</p>}
-                  <p className="mt-3 flex flex-wrap items-center gap-x-4 text-soft">
+                  <p className="mt-4 flex flex-wrap items-center gap-x-4 text-soft">
                     <span>{item.source}</span>
+                    {item.times > 1 && <span data-times={item.times}><Num>{`Дойде ${item.times} пъти, последно`}</Num></span>}
                     <time dateTime={item.occurredAt}><Num>{clock.format(new Date(item.occurredAt))}</Num></time>
                     {node && (
-                      <Link href={`/?node=${encodeURIComponent(node.id)}`} className="inline-flex min-h-11 items-center font-semibold text-cobalt underline underline-offset-4">
+                      <Link href={`/?node=${encodeURIComponent(node.id)}`} className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
                         Виж {node.label}
                       </Link>
                     )}

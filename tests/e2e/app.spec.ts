@@ -64,6 +64,11 @@ for (const size of SIZES) {
         await nodes.nth(i).click();
         await expect(page.getByRole("heading", { level: 2, name: label, exact: true })).toBeFocused();
         await expect(nodes.nth(i)).toHaveAttribute("aria-pressed", "true");
+        // Below 1024 px the open part covers the map, so it has to be closed first.
+        if (size.width < 1024) {
+          await page.getByRole("button", { name: "Затвори" }).click();
+          await expect(nodes.nth(i)).toBeFocused();
+        }
       }
     });
   });
@@ -79,7 +84,7 @@ test("follow a stopped agent from the first screen, and use Back", async ({ page
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Researcher" })).toBeVisible();
   await page.getByRole("button", { name: "Затвори" }).click();
-  await expect(page.getByRole("heading", { name: "Иска внимание" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Критични грешки" })).toBeVisible();
 });
 
 test("stale, unconnected and stopped look different", async ({ page }) => {

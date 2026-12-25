@@ -39,7 +39,8 @@ The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deploy
 - **Every page and route handler checks the session itself.** `proxy.ts` only sets the Content Security Policy. A test finds all routes on disk and fails if one answers without a session.
 - **Old data is never shown as healthy.** After 3 minutes without a report a system becomes "Неизвестно", with its age.
 - **A failed source never empties the map.** The last state stays and ages. A part disappears only after 3 good snapshots without it, and an unreadable row is not an absence. The 14 known systems never disappear.
-- **Red means stopped.** Small errors are a grey count. Form errors are not red either.
+- **The first screen holds the map, the three message channels and critical errors.** All else opens on a tap, one thing at a time.
+- **Red means stopped. Cobalt means working now.** Links and buttons are ink. Small errors are a grey count. Form errors are not red either.
 - **A script that found a problem is not a broken script.** Exit code 10 is a grey note. Any other failure is red.
 - **Movement means traffic.** A path pulses once per new snapshot that reports activity. Asking again for the same one does not count. Nothing moves on its own.
 - **Sample data says so.** `LIVEOS_DATA_MODE=mock` puts a notice on every screen. The default is `live`.

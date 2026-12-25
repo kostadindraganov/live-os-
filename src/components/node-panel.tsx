@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, ChevronRight, X } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
@@ -9,7 +9,7 @@ import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, 
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark } from "./state-mark";
-import { TroubleGroups, useOpenGroups } from "./trouble";
+import { blockedNote } from "./trouble";
 
 type Select = (id: string | null) => void;
 
@@ -23,7 +23,7 @@ function NodeRow({ node, note, opener, onSelect }: { node: NodeView; note?: stri
         type="button"
         data-row={opener ? node.id : undefined}
         onClick={() => onSelect(node.id)}
-        className="-mx-3 flex min-h-12 w-[calc(100%+1.5rem)] items-center gap-3 rounded-lg px-3 py-2 text-left hover:bg-white"
+        className="-mx-4 flex min-h-12 w-[calc(100%+2rem)] items-center gap-4 rounded-lg px-4 py-2 text-left hover:bg-white"
       >
         <StateMark state={state} active={active} />
         <span className="min-w-0 flex-1">
@@ -36,33 +36,35 @@ function NodeRow({ node, note, opener, onSelect }: { node: NodeView; note?: stri
   );
 }
 
-function Attention({ doubt, groups, onOpen }: { doubt: string | null; groups: ReturnType<typeof useOpenGroups>; onOpen: (id: string) => void }) {
+const SHOWN = 6;
+
+/** Only what is stopped. Everything else that is not perfect waits in Диагностика. */
+function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string) => void }) {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
+  const tree = useTree();
   const { blocked, unknown, withIssues, notConnected } = summarize(nodes, now);
-  const empty = blocked.length + unknown.length + withIssues.length === 0;
+  const rest = unknown.length + withIssues.length;
 
   return (
-    <section aria-labelledby="attention-title">
-      <h2 id="attention-title" tabIndex={-1} className="text-2xl font-bold outline-none">Иска внимание</h2>
-      {empty ? (
-        <p className="mt-3 text-lg text-soft">
-          {doubt
-            ? `${doubt}. Не знаем дали нещо чака.`
-            : notConnected.length === nodes.length
-            ? "Няма откъде да знаем. Никоя система още не изпраща данни."
+    <section aria-labelledby="attention-title" data-critical={blocked.length}>
+      <h2 id="attention-title" tabIndex={-1} className="scroll-mt-4 text-2xl font-bold outline-none">
+        Критични грешки {blocked.length > 0 && <span className="num text-blocked">{blocked.length}</span>}
+      </h2>
+      {blocked.length === 0 ? (
+        <p className="mt-4 text-lg text-soft">
+          {doubt ? `${doubt}. Не знаем дали нещо чака.`
+            : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
+            : unknown.length > 0 ? "Няма спрени неща. За част от системите обаче няма свежи данни."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
       ) : (
-        <TroubleGroups
-          limit={6}
-          groups={groups}
-          row={(n, note) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={note} />}
-          more={(hidden) => <p className="py-3 text-soft">Още {hidden} са в Диагностика.</p>}
-        />
+        <ul className="mt-2 divide-y divide-edge">
+          {blocked.slice(0, SHOWN).map((n) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n)} />)}
+        </ul>
       )}
-      <Link href="/channels/diagnostics" className="mt-3 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4">
-        Виж Диагностика
+      <Link href="/channels/diagnostics" className="mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
+        {blocked.length > SHOWN ? `Виж всички ${blocked.length} в Диагностика` : rest > 0 ? `Още ${rest} за преглед в Диагностика` : "Виж Диагностика"}
       </Link>
     </section>
   );
@@ -75,10 +77,8 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
   const title = useRef<HTMLHeadingElement>(null);
   const state = stateOf(node, now);
   const parent = node.parentId ? tree.byId.get(node.parentId) : undefined;
-  // Stopped parts first, otherwise the order the source sent.
-  const children = (tree.children.get(node.id) ?? []).toSorted(
-    (a, b) => Number(stateOf(b, now) === "blocked") - Number(stateOf(a, now) === "blocked"),
-  );
+  const children = tree.children.get(node.id) ?? [];
+  const stopped = children.filter((c) => stateOf(c, now) === "blocked");
   const groups = Map.groupBy(children, (c) => c.kind);
   const inside = descendants(tree, node.id);
   const blockedInside = inside.filter((n) => stateOf(n, now) === "blocked").length;
@@ -88,11 +88,8 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
-    // On a phone the panel sits under the map, so bring it into view.
-    if (window.matchMedia("(max-width: 63.99rem)").matches) {
-      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      title.current?.scrollIntoView({ block: "start", behavior: calm ? "auto" : "smooth" });
-    }
+    // On a phone the panel takes the place of the map, so start at its top.
+    if (window.matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
   }, [node.id]);
 
   const facts: [string, string | undefined][] = [
@@ -127,15 +124,16 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
         {isActive(node, now) ? ACTIVE_LABEL : STATE_LABEL[state]}
       </p>
       {state === "blocked" && (
-        <p className="mt-2 rounded-lg bg-blocked-wash px-4 py-3 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
+        <p className="mt-2 rounded-lg bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
       {state === "unknown" && (
-        <p className="mt-2 text-lg">Може да работи, но няма свежи данни. Последно беше: {STATE_LABEL[node.state].toLowerCase()}.</p>
+        <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
+          : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
-      {node.about && <p className="mt-3 text-lg text-soft">{node.about}</p>}
+      {node.about && <p className="mt-4 text-lg text-soft">{node.about}</p>}
 
-      <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-lg">
+      <dl className="mt-6 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-lg">
         {facts.map(([name, value]) => value && (
           <div key={name} className="contents">
             <dt className="text-soft">{name}</dt>
@@ -144,22 +142,38 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
         ))}
       </dl>
 
-      {[...groups].map(([kind, items]) => (
-        <div key={kind} className="mt-7">
-          <h3 className="text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{items.length}</span></h3>
-          <ul className="mt-1 divide-y divide-edge">
-            {items.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} />)}
+      {stopped.length > 0 && (
+        <div className="mt-8">
+          <h3 className="text-xl font-bold">Спрени вътре</h3>
+          <ul className="mt-2 divide-y divide-edge">
+            {stopped.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} note={child.blockedReason} />)}
           </ul>
         </div>
-      ))}
+      )}
+
+      {groups.size > 0 && (
+        <div className="mt-8 divide-y divide-edge border-y border-edge">
+          {[...groups].map(([kind, items]) => (
+            <details key={kind} name="inside" className="group">
+              <summary className="flex min-h-14 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
+                <h3 className="flex-1 text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{items.length}</span></h3>
+                <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
+              </summary>
+              <ul className="divide-y divide-edge pb-2">
+                {items.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} />)}
+              </ul>
+            </details>
+          ))}
+        </div>
+      )}
 
       {linked.length > 0 && (
-        <div className="mt-7">
+        <div className="mt-8">
           <h3 className="text-xl font-bold">Свързано с</h3>
           <ul className="mt-2 flex flex-wrap gap-2">
             {linked.map((other) => (
               <li key={other.id}>
-                <button type="button" onClick={() => onSelect(other.id)} className="flex min-h-11 items-center gap-2 rounded-lg border border-edge bg-white px-3 font-semibold hover:border-cobalt">
+                <button type="button" onClick={() => onSelect(other.id)} className="flex min-h-12 items-center gap-2 rounded-lg border border-edge bg-white px-4 font-semibold hover:border-ink">
                   <StateMark state={stateOf(other, now)} active={isActive(other, now)} /> {other.label}
                   <span className="sr-only">, {STATE_LABEL[stateOf(other, now)]}</span>
                 </button>
@@ -170,7 +184,7 @@ function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
       )}
 
       {parent && (
-        <button type="button" onClick={() => onSelect(parent.id)} className="mt-6 flex min-h-12 items-center gap-2 font-semibold text-cobalt hover:underline">
+        <button type="button" onClick={() => onSelect(parent.id)} className="mt-6 flex min-h-12 items-center gap-2 font-semibold underline underline-offset-4">
           <ArrowLeft aria-hidden="true" className="size-5" /> Към {parent.label}
         </button>
       )}
@@ -185,13 +199,12 @@ export function NodePanel({ doubt, selectedId, onSelect, onOpen }: {
   onOpen: (id: string) => void;
 }) {
   const tree = useTree();
-  const groups = useOpenGroups();
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
   if (node) return <Details node={node} onSelect={onSelect} />;
   return (
     <>
-      {selectedId && <p role="status" className="mb-5 rounded-lg bg-white px-4 py-3 text-lg">Тази част вече не е на картата.</p>}
-      <Attention doubt={doubt} groups={groups} onOpen={onOpen} />
+      {selectedId && <p role="status" className="mb-6 rounded-lg bg-white px-4 py-4 text-lg">Тази част вече не е на картата.</p>}
+      <Critical doubt={doubt} onOpen={onOpen} />
     </>
   );
 }

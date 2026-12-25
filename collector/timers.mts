@@ -77,14 +77,16 @@ export function timers(run: Show = systemctl): () => Promise<Reading> {
       if (!Number.isInteger(code)) throw new ReadError("unreadable", "systemd gave no exit code");
       if (!running) {
         const never = !startedAt && service.Result === "success";
-        finished.set(name, never ? { state: "ok" } : {
+        if (!never) finished.set(name, {
           ...verdict(service.Result ?? "", code),
           exitCode: Object.hasOwn(ENDED, service.Result ?? "") ? undefined : code, // then it is a signal number
         });
       }
       const last = waiting ? finished.get(name) : { state: "blocked" as const, blockedReason: "Таймерът му е спрян. Скриптът не се пуска сам." };
+      const known = finished.has(name);
       const what = service.Description && service.Description !== service.Id ? service.Description : undefined;
-      const about = [last?.about, what, startedAt ? undefined : "Още не е пускан след последния рестарт на машината."]
+      const about = [last?.about, what, known ? undefined
+        : startedAt ? "Първото му пускане още не е свършило." : "Още не е пускан след последния рестарт на машината."]
         .filter((part) => part !== undefined).map((part) => part.replace(/(?<![.!?…])$/, ".")).join(" ");
       return [{
         id: `ops-scripts/script/${name.replace(/[^a-z0-9._:-]/gi, "_").slice(0, 80)}`,
@@ -93,7 +95,8 @@ export function timers(run: Show = systemctl): () => Promise<Reading> {
         label: name.replace(/[-_]+/g, " ").trim().slice(0, 60),
         state: "ok", ...last,
         about: about.slice(0, 400) || undefined,
-        lastUsedAt: startedAt,
+        // Without a finished run there is no result, and Live OS shows it as unknown, not as fine.
+        lastUsedAt: known ? startedAt : undefined,
         nextRunAt: time(timer.NextElapseUSecRealtime),
       }];
     });

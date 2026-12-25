@@ -104,10 +104,23 @@ export interface StatusView {
   links: SourceLink[];
 }
 
+export interface MessageView extends FeedItem {
+  /** How many times the same message came. The time shown is the newest. */
+  times: number;
+}
+
+/** The newest message of the channels on the first screen. */
+export interface LatestView {
+  mode: DataMode;
+  serverNow: string;
+  source: SourceHealth;
+  latest: Partial<Record<ChannelId, MessageView>>;
+}
+
 export interface ChannelView {
   mode: DataMode;
   serverNow: string;
   channel: ChannelId;
   source: SourceHealth;
-  items: FeedItem[];
+  items: MessageView[];
 }

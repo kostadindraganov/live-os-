@@ -48,7 +48,7 @@ export function LoginForm({ next }: { next: string }) {
   return (
     <form onSubmit={submit} noValidate className="mt-8">
       <label htmlFor="password" className="text-lg font-semibold">Парола</label>
-      <div className="mt-2 flex rounded-xl border-2 border-edge bg-white focus-within:border-cobalt">
+      <div className="mt-2 flex rounded-xl border-2 border-edge bg-white focus-within:border-ink">
         <input
           id="password" ref={input} type={visible ? "text" : "password"} autoComplete="current-password" maxLength={512}
           value={password} onChange={(e) => setPassword(e.target.value)}
@@ -60,10 +60,10 @@ export function LoginForm({ next }: { next: string }) {
           <span className="sr-only">Покажи паролата</span>
         </button>
       </div>
-      <p id="login-error" role="alert" className="mt-3 flex min-h-7 items-start gap-2 text-lg">
+      <p id="login-error" role="alert" className="mt-4 flex min-h-7 items-start gap-2 text-lg">
         {error && <><Info aria-hidden="true" className="mt-0.5 size-6 shrink-0" /> {error}</>}
       </p>
-      <button type="submit" disabled={busy} className="mt-3 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-cobalt px-6 text-xl font-bold text-white hover:bg-ink disabled:opacity-70">
+      <button type="submit" disabled={busy} className="mt-4 flex min-h-14 w-full items-center justify-center gap-2 rounded-xl bg-ink px-6 text-xl font-bold text-white hover:bg-soft disabled:opacity-70">
         {busy ? "Влизане…" : "Влез"} <ArrowRight aria-hidden="true" className="size-6" />
       </button>
     </form>

@@ -41,7 +41,7 @@ export const WIDE: Plan = {
 
 export const NARROW: Plan = {
   rows: 5,
-  rowRatio: 0.4,
+  rowRatio: 0.45,
   spots: {
     nod: { x: 17, y: 0.5 }, brain: { x: 50, y: 0.5 }, register: { x: 83, y: 0.5 },
     openmausbot: { x: 17, y: 1.5 }, archestra: { x: 50, y: 1.95 }, corpus: { x: 83, y: 1.5 },
@@ -51,7 +51,7 @@ export const NARROW: Plan = {
   },
   extra: [{ x: 17, y: 5.5 }, { x: 50, y: 5.5 }],
   extraRows: 1,
-  dock: { cols: 3, shown: 9, head: 0.48, row: 0.76, trunk: 33.3 },
+  dock: { cols: 3, shown: 9, head: 0.48, row: 0.72, trunk: 33.3 },
 };
 
 export const MAX_EXTRA = 2;

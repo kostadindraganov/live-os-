@@ -8,6 +8,7 @@ import { readConfig } from "../../collector/config.mts";
 import type { ScriptRow, Show } from "../../collector/timers.mts";
 import { timers } from "../../collector/timers.mts";
 import type { NodeView } from "@/lib/contract";
+import { dedupe } from "@/lib/dedupe";
 import { runText, scriptsOf, untilText } from "@/lib/scripts";
 import { stateOf } from "@/lib/state";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
@@ -57,6 +58,7 @@ describe("scripts: reading systemd", () => {
     expect(rows.slow).toMatchObject({ state: "blocked", exitCode: undefined, blockedReason: expect.stringContaining("навреме") });
     expect(rows.sigusr).toMatchObject({ state: "blocked", exitCode: undefined });
     expect(rows.never).toMatchObject({ state: "ok", about: expect.stringContaining("Още не е пускан") });
+    expect(rows.never!.lastUsedAt).toBeUndefined();
     expect(rows.never).not.toHaveProperty("exitCode");
     expect(rows["no-start"]).toMatchObject({ state: "blocked" });
   });
@@ -81,6 +83,11 @@ describe("scripts: reading systemd", () => {
     expect((await reader()).rows[0]).toMatchObject({ state: "blocked", exitCode: 3, lastUsedAt: at(1) });
     machine = [script("a", { ExecMainStartTimestamp: stamp(1) })];
     expect((await reader()).rows[0]).toMatchObject({ state: "ok", exitCode: 0 });
+  });
+
+  it("a first run that is still going is not a success", async () => {
+    machine = [script("a", { ActiveState: "activating" })];
+    expect((await read()).a).toMatchObject({ lastUsedAt: undefined, about: expect.stringContaining("още не е свършило") });
   });
 
   it("only asks, and only for the named properties", async () => {
@@ -193,8 +200,17 @@ describe("changes", () => {
   });
 });
 
+describe("the same message sent again", () => {
+  const item = (id: string, minute: number, extra: object = {}) => ({ id, channel: "alerts" as const, level: "blocked" as const, title: "Researcher спря", source: "Archestra", occurredAt: at(minute), ...extra });
+
+  it("is one message with a count and its newest time, and a different one stays apart", () => {
+    const seen = dedupe([item("c", 3), item("b", 2), item("x", 1, { body: "Друга причина" }), item("a", 0)]);
+    expect(seen.map((i) => [i.id, i.times, i.occurredAt])).toEqual([["c", 3, at(3)], ["x", 1, at(1)]]);
+  });
+});
+
 describe("scripts: the words", () => {
-  const node = (extra: Partial<NodeView>): NodeView => ({ id: "s", parentId: null, kind: "script", label: "s", state: "ok", observedAt: at(0), active: false, issues: 0, ...extra });
+  const node = (extra: Partial<NodeView>): NodeView => ({ id: "s", parentId: null, kind: "script", label: "s", state: "ok", observedAt: at(0), active: false, issues: 0, lastUsedAt: at(-5), ...extra });
 
   it("says how the last run ended", () => {
     expect(runText(node({ exitCode: 0 }), T0)).toBe("Мина успешно");
@@ -202,6 +218,8 @@ describe("scripts: the words", () => {
     expect(runText(node({ state: "blocked", exitCode: 21 }), T0)).toBe("Грешка, код 21");
     expect(runText(node({ state: "blocked" }), T0)).toBe("Спряно");
     expect(runText(node({ exitCode: 0, observedAt: at(-10) }), T0)).toBe("Неизвестно"); // old good news is not good news
+    expect(runText(node({ lastUsedAt: undefined }), T0)).toBe("Неизвестно"); // never finished a run
+    expect(stateOf(node({ kind: "agent", lastUsedAt: undefined }), T0)).toBe("ok");
     expect([untilText(at(5), T0), untilText(at(120), T0), untilText(at(-3), T0)]).toEqual(["след 5 мин", "след 2 часа", "всеки момент"]);
   });
 

@@ -7,10 +7,12 @@ export const STALE_AFTER_MS = 3 * 60 * 1000;
 /** The server refuses anything further ahead than this, so waiting can never make a bad time look fresh. */
 export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
-export function stateOf(node: Pick<NodeView, "observedAt" | "state">, now: number): NodeState {
+export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt">>, now: number): NodeState {
   if (node.observedAt === null) return "not_connected";
   const age = now - Date.parse(node.observedAt);
   if (age > STALE_AFTER_MS || age < -MAX_CLOCK_SKEW_MS) return "unknown";
+  // A script that has never finished a run has proved nothing yet.
+  if (node.kind === "script" && node.state === "ok" && !node.lastUsedAt) return "unknown";
   return node.state;
 }
 

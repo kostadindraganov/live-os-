@@ -20,7 +20,7 @@ const NAV = [
   { href: "/systems", label: "Списък", Icon: LayoutList, second: true },
 ];
 
-const TAB = "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 rounded-lg text-[0.85rem] font-semibold text-soft hover:text-ink aria-[current=page]:text-cobalt data-[current=true]:text-cobalt lg:min-h-12 lg:flex-row lg:gap-1.5 lg:px-2 lg:text-base";
+const TAB = "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-base font-semibold text-soft hover:text-ink aria-[current=page]:font-extrabold aria-[current=page]:text-ink aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-ink)] data-[current=true]:font-extrabold data-[current=true]:text-ink data-[current=true]:shadow-[inset_0_-3px_0_var(--color-ink)] lg:min-h-12 lg:flex-row lg:gap-2 lg:px-2";
 
 /** On a phone only: the rest of the navigation. */
 function More({ path }: { path: string }) {
@@ -33,19 +33,20 @@ function More({ path }: { path: string }) {
     const outside = (e: PointerEvent) => { if (!box.current?.contains(e.target as Node)) setOpenOn(null); };
     const escape = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      e.stopPropagation(); // only the menu closes, not a panel behind it
       setOpenOn(null);
       button.current?.focus();
     };
     document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", escape);
+    document.addEventListener("keydown", escape, true);
     return () => {
       document.removeEventListener("pointerdown", outside);
-      document.removeEventListener("keydown", escape);
+      document.removeEventListener("keydown", escape, true);
     };
   }, [open]);
   const second = NAV.filter((n) => n.second);
   return (
-    <li ref={box} className="flex-1 sm:hidden">
+    <li ref={box} className="flex-1 md:hidden">
       <button ref={button} type="button" aria-expanded={open} data-current={second.some((n) => n.href === path)} onClick={() => setOpenOn(open ? null : path)} className={TAB}>
         <Ellipsis aria-hidden="true" className="size-5.5" /> Още
       </button>
@@ -53,7 +54,7 @@ function More({ path }: { path: string }) {
         <ul className="absolute right-2 bottom-full mb-2 w-60 divide-y divide-edge rounded-xl border border-edge bg-white px-4 shadow-lg">
           {second.map(({ href, label, Icon }) => (
             <li key={href}>
-              <Link href={href} aria-current={path === href ? "page" : undefined} onClick={() => setOpenOn(null)} className="flex min-h-14 items-center gap-3 text-lg font-semibold aria-[current=page]:text-cobalt">
+              <Link href={href} aria-current={path === href ? "page" : undefined} onClick={() => setOpenOn(null)} className="flex min-h-14 items-center gap-4 text-lg font-semibold aria-[current=page]:font-extrabold">
                 <Icon aria-hidden="true" className="size-5.5" /> {label}
               </Link>
             </li>
@@ -121,15 +122,15 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Към съдържанието</a>
       <header>
       {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}
-        <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-5 pt-3 lg:gap-x-6 sm:px-8">
+        <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-4 pt-2 sm:px-6">
         <span className="text-xl font-extrabold tracking-tight">Live OS</span>
         <nav
           aria-label="Основна навигация"
           className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
         >
-          <ul className="relative mx-auto flex max-w-3xl justify-between px-2 lg:px-0">
+          <ul className="relative mx-auto flex max-w-3xl justify-between lg:px-0">
             {NAV.map(({ href, label, Icon, second }) => (
-              <li key={href} className={`flex-1 lg:flex-none ${second ? "max-sm:hidden" : ""}`}>
+              <li key={href} className={`flex-1 lg:flex-none ${second ? "max-md:hidden" : ""}`}>
                 <Link
                   href={href}
                   aria-current={path === href ? "page" : undefined}
@@ -142,11 +143,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
             <More path={path} />
           </ul>
         </nav>
-        <div className="ml-auto flex items-center gap-5 text-soft"><span className="hidden xl:block"><Freshness /></span><Logout /></div>
+        <div className="ml-auto flex items-center gap-6 text-soft"><span className="hidden xl:block"><Freshness /></span><Logout /></div>
         </div>
       </header>
-      <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-5 pt-4 pb-32 outline-none sm:px-8 lg:pb-16">
-        <p className="mb-3 text-soft xl:hidden"><Freshness /></p>
+      <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-32 outline-none sm:px-6 lg:pb-16">
+        <p className="mb-4 text-soft xl:hidden"><Freshness /></p>
         {children}
       </main>
     </>

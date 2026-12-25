@@ -60,7 +60,8 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
   keeps its last good state and ages. A bad row never counts as a removal. Send no `null`: leave the field out.
 - **Nothing readable**, or a bad envelope, keeps the previous state and shows "Данните от източника не се четат".
 - **Scripts** (`kind: "script"`) are also listed in Скриптове. Exit code 10 means the script worked and found a problem:
-  send `state: "ok"` with `issues: 1`. Any other failure is `blocked`.
+  send `state: "ok"` with `issues: 1`. Any other failure is `blocked`. Without `lastUsedAt` a script is "Неизвестно": send it only
+  after a finished run.
 - **Vault:** send health only. Everything else about it, and everything under it, is dropped. This row is complete:
 
   ```json
@@ -92,6 +93,8 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 The same rules hold for `generatedAt`: only a newer list replaces the shown one, so an empty list clears a channel only
 if it is newer. Rebuild the document at least every 3 minutes, even without new messages, or the channel says that no
 new data is coming.
+
+The same message sent again (same channel, source, level, title and body) is shown once, with its newest time and a count.
 
 Send the newest items. Each channel shows its latest 100, from at most 1000 in the document.
 

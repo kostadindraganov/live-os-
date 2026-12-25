@@ -10,6 +10,7 @@ test("phone: the rest of the navigation is behind one button and nothing is cut 
   await login(page);
   const nav = page.getByRole("navigation");
   const more = nav.getByRole("button", { name: "Още" });
+  await page.waitForLoadState("networkidle"); // the first page of a cold server: wait until its scripts run
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.screenshot({ path: "test-results/shots/phone-more.png" });
@@ -34,7 +35,7 @@ test("phone: the rest of the navigation is behind one button and nothing is cut 
 
 test("wider screens show all seven places in one row", async ({ page }) => {
   await login(page);
-  for (const width of [640, 768, 1024, 1280, 1440]) {
+  for (const width of [768, 900, 1024, 1280, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const links = page.getByRole("navigation").getByRole("link");
     await expect(links).toHaveCount(7);
@@ -57,7 +58,9 @@ test("scripts: trouble first, a tap opens the details, and they lead to the map"
   await expect(rows.nth(0)).toContainText("Грешка, код 21");
   await expect(rows.nth(1)).toContainText("Откри проблем");
   await expect(rows.nth(1)).toHaveAttribute("data-state", "ok"); // it did its job, so it is not red
-  await expect(page.getByRole("heading", { name: "Наред 2" })).toBeVisible();
+  await expect(rows.nth(2)).toBeHidden(); // what is fine is a count until asked for
+  await page.locator("[data-fine] > summary").click();
+  await expect(rows.nth(2)).toContainText("Мина успешно");
   await expect(page.getByText("Код от последното пускане").first()).toBeHidden();
   await rows.nth(0).locator("summary").click();
   await expect(rows.nth(0)).toContainText("Следващо пускане");
@@ -75,39 +78,121 @@ test("an error is a red marker on its system and a line in the side panel", asyn
   await expect(badge).toHaveText(/^1 спрени$/);
   expect(await badge.evaluate((e) => getComputedStyle(e).backgroundColor)).toBe("rgb(196, 22, 42)");
   const panel = page.getByRole("complementary", { name: "Подробности" });
-  await expect(panel.locator('[data-trouble="blocked"]')).toContainText("release-check");
+  await expect(panel.locator("[data-critical]")).toContainText("release-check");
   await building.click();
   await page.getByTestId("node-panel").getByRole("button", { name: /^release-check/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Скриптът спря с код 21");
 });
 
-test("the side panel folds what is not stopped, and finds it open on the way back", async ({ page }) => {
+test("the first screen: the map, three channels and only critical errors", async ({ page }) => {
   await login(page);
-  const issues = page.locator('[data-trouble="issues"]');
-  await expect(issues.getByRole("button", { name: /^Ops Watcher/ })).toHaveCount(0);
-  await issues.locator("summary").click();
-  await issues.getByRole("button", { name: /^Ops Watcher/ }).press("Enter");
-  await expect(page.getByRole("heading", { level: 2, name: "Ops Watcher" })).toBeFocused();
-  await page.getByRole("button", { name: "Затвори" }).press("Enter");
-  await expect(issues.getByRole("button", { name: /^Ops Watcher/ })).toBeFocused();
+  const side = page.getByRole("complementary", { name: "Подробности" });
+  await expect(side.getByRole("heading")).toHaveText(["Критични грешки 2", "Последни съобщения"]);
+  await expect(side).not.toContainText("Ops Watcher"); // small errors wait in Диагностика
+  await expect(side.getByRole("link", { name: "Още 4 за преглед в Диагностика" })).toBeVisible();
+  await expect(side.locator('[data-latest="alerts"]')).toContainText("Няма свежи данни от базата");
+  await expect(side.locator('[data-latest="reports"]')).toContainText("Архивите са проверени");
+  await side.locator('[data-latest="learning"]').click();
+  await expect(page.getByRole("heading", { level: 1, name: "Учене" })).toBeVisible();
 });
 
-test("many errors: the first screen shows six, Диагностика shows all", async ({ page }) => {
+/** Every red marker on the map, added up. */
+const markers = (page: Page) => page.locator(".map-node").evaluateAll((nodes) => nodes.reduce((sum, n) => {
+  const badge = n.querySelector(".map-badge.bg-blocked");
+  const unit = n.classList.contains("map-unit") && (n as HTMLElement).dataset.state === "blocked";
+  return sum + (badge ? parseInt(badge.textContent!, 10) : unit ? 1 : 0);
+}, 0));
+
+test("the errors panel counts what the map marks; six are shown and Диагностика has all", async ({ page }) => {
   await page.clock.install();
   await login(page);
+  const critical = page.locator("[data-critical]");
+  await expect(critical).toHaveAttribute("data-critical", "2");
+  expect(await markers(page)).toBe(2);
   const body = (await (await page.request.get("/api/status")).json()) as StatusView;
+  const stop = new Set(["archestra/mcp/vercel", "archestra/mcp/gmail", "archestra/agent/audit-agent", "coolify", "coolify/service/kaneo", "ninerouter/model/voyage"]);
   await page.route("**/api/status", (route) => route.fulfill({
-    json: { ...body, nodes: body.nodes.map((n) => (n.kind === "mcp" ? { ...n, state: "blocked", blockedReason: "Изтекъл достъп." } : n)) },
+    json: { ...body, nodes: body.nodes.map((n) => (stop.has(n.id) ? { ...n, state: "blocked", blockedReason: "Изтекъл достъп." } : n)) },
   }));
   await page.clock.runFor(31_000);
-  const blocked = page.locator('[data-trouble="blocked"]');
-  await expect(blocked.getByRole("button")).toHaveCount(6);
-  await expect(blocked).toContainText("Още 16 са в Диагностика.");
-  await page.getByRole("link", { name: "Виж Диагностика" }).click();
+  await expect(critical).toHaveAttribute("data-critical", "8");
+  expect(await markers(page)).toBe(8);
+  await expect(critical.getByRole("button")).toHaveCount(6);
+  await page.getByRole("link", { name: "Виж всички 8 в Диагностика" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Диагностика" })).toBeVisible();
-  await expect(blocked.getByRole("link")).toHaveCount(22);
+  const blocked = page.locator('[data-trouble="blocked"]');
+  await expect(blocked.getByRole("link")).toHaveCount(8);
   await blocked.getByRole("link", { name: /^Vercel/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Изтекъл достъп.");
+});
+
+test("a script that never finished a run is unknown, never fine", async ({ page }) => {
+  await page.clock.install();
+  await login(page, "", "/channels/scripts");
+  const body = (await (await page.request.get("/api/status")).json()) as StatusView;
+  await page.route("**/api/status", (route) => route.fulfill({
+    json: { ...body, nodes: body.nodes.map((n) => (n.id.endsWith("/quota-check") ? { ...n, lastUsedAt: undefined, exitCode: undefined } : n)) },
+  }));
+  await page.clock.runFor(31_000);
+  const row = page.locator('[data-script="ops-scripts/script/quota-check"]');
+  await expect(row).toHaveAttribute("data-state", "unknown");
+  await expect(row).toContainText("Неизвестно");
+  await expect(page.locator("[data-fine]")).toContainText("Наред 1");
+});
+
+for (const [name, width, height] of [["phone", 375, 812], ["tablet", 768, 1024], ["desktop", 1440, 900]] as const) {
+  test(`${name}: one part is open at a time, and Esc, Back and the button close it`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await login(page);
+    const panel = page.getByTestId("node-panel");
+    const archestra = page.locator('[data-node="archestra"]');
+    const list = page.getByRole("heading", { name: /^Критични грешки/ });
+    for (const close of ["Escape", "Back", "button"]) {
+      await archestra.click();
+      await expect(panel).toHaveCount(1);
+      await expect(list).toBeHidden();
+      if (width < 1024) {
+        await expect(archestra).toBeHidden();
+        expect(await panel.evaluate((e) => e.getBoundingClientRect().width)).toBeGreaterThanOrEqual(width - 48);
+        await expect(panel.getByRole("button", { name: "Затвори" })).toBeInViewport();
+        await page.waitForTimeout(300);
+        await page.screenshot({ path: `test-results/shots/${name}-open.png` });
+      }
+      // Inside it, too, one list at a time.
+      const lists = panel.locator("details");
+      await lists.nth(0).locator("summary").click();
+      await lists.nth(1).locator("summary").click();
+      await expect(panel.locator("details[open]")).toHaveCount(1);
+      if (close === "Escape") await page.keyboard.press("Escape");
+      else if (close === "Back") await page.goBack();
+      else await panel.getByRole("button", { name: "Затвори" }).click();
+      await expect(panel).toHaveCount(0);
+      await expect(list).toBeVisible();
+      await expect(archestra).toBeFocused();
+    }
+  });
+}
+
+test("phone: text is 16 px or more, everything to tap is 44 px or more, cobalt is only for working parts", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page);
+  for (const path of ["/", "/?node=archestra", "/?node=ops-scripts%2Fscript%2Frelease-check", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning", "/channels/scripts", "/channels/diagnostics"]) {
+    await page.goto(path);
+    // Open everything that opens, without the one-at-a-time rule.
+    await page.locator("details").evaluateAll((all) => all.forEach((d) => { d.removeAttribute("name"); (d as HTMLDetailsElement).open = true; }));
+    const wrong = await page.evaluate(() => {
+      const seen = (e: Element) => e.checkVisibility({ visibilityProperty: true }) && !e.closest(".sr-only") && !e.matches('[href="#main"]');
+      const say = (e: Element) => `${e.tagName} ${(e.textContent ?? "").trim().slice(0, 30)}`;
+      const all = [...document.querySelectorAll("body *")].filter(seen);
+      return {
+        small: all.filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) && parseFloat(getComputedStyle(e).fontSize) < 16).map(say),
+        tight: all.filter((e) => e.matches("a, button, summary")).filter((e) => { const r = e.getBoundingClientRect(); return r.height < 44 || r.width < 44; }).map(say),
+        cobalt: all.filter((e) => getComputedStyle(e).color === "rgb(23, 70, 200)" && !e.closest("svg")).map(say),
+      };
+    });
+    expect(wrong, path).toEqual({ small: [], tight: [], cobalt: [] });
+    expect(await overflow(page), path).toBe(0);
+  }
 });
 
 test("Диагностика says whether the data arrives, and claims nothing without it", async ({ page }) => {

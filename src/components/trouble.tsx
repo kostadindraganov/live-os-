@@ -1,67 +1,66 @@
 "use client";
 
-import { ChevronDown, CircleHelp, TriangleAlert } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
+import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
-import { type Tree, ageText, summarize, topAncestor } from "@/lib/state";
+import { type Tree, ageText, isActive, stateOf, summarize, topAncestor } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
+import { StateMark } from "./state-mark";
 
-function noteFor(tree: Tree, node: NodeView, group: Group["id"], now: number): string {
+const where = (tree: Tree, node: NodeView) => {
   const top = topAncestor(tree, node.id);
-  const where = top && top.id !== node.id ? `${top.label}. ` : "";
-  if (group === "blocked") return `${where}${node.blockedReason ?? "Спряно, без посочена причина."}`;
-  if (group === "unknown") return `${where}Последни данни ${node.observedAt ? ageText(node.observedAt, now) : ""}.`;
-  return `${where}${node.exitCode === 10 && node.about ? node.about : `Работи, но има дребни грешки: ${node.issues}.`}`;
+  return top && top.id !== node.id ? `${top.label}. ` : "";
+};
+
+export const blockedNote = (tree: Tree, node: NodeView) => `${where(tree, node)}${node.blockedReason ?? "Спряно, без посочена причина."}`;
+
+function unknownNote(tree: Tree, node: NodeView, now: number): string {
+  const fresh = node.observedAt && stateOf({ ...node, kind: "other" }, now) !== "unknown";
+  return `${where(tree, node)}${fresh ? "Още няма завършено пускане." : `Последни данни ${node.observedAt ? ageText(node.observedAt, now) : ""}.`}`;
 }
 
-interface Group { id: "blocked" | "unknown" | "issues"; title: string; Icon: typeof CircleHelp; nodes: NodeView[] }
-
-/** Folded groups the reader has opened. Kept outside, so that opening a part and coming back finds them open. */
-export const useOpenGroups = () => useState<ReadonlySet<string>>(new Set());
-
-/**
- * Everything that is wrong now. What is stopped is in the open, the rest is a count that opens on a tap.
- * null when there is nothing to show.
- */
-export function TroubleGroups({ limit = Infinity, groups: [open, setOpen], row, more }: {
-  limit?: number;
-  groups: ReturnType<typeof useOpenGroups>;
-  row: (node: NodeView, note: string) => ReactNode;
-  /** Shown under the stopped ones when some did not fit. */
-  more?: (hidden: number) => ReactNode;
-}) {
+/** Everything that is wrong now. What is stopped is in the open, the rest is a count that opens on a tap, one at a time. */
+export function TroubleGroups() {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
   const { blocked, unknown, withIssues } = summarize(nodes, now);
-  const folded: Group[] = [
-    { id: "unknown", title: "Без свежи данни", Icon: CircleHelp, nodes: unknown },
-    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, nodes: withIssues },
+  const rows = (list: NodeView[], note: (node: NodeView) => string) => (
+    <ul className="divide-y divide-edge">
+      {list.map((node) => (
+        <li key={node.id}>
+          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="-mx-4 flex min-h-16 items-center gap-4 rounded-lg px-4 py-2 hover:bg-white">
+            <StateMark state={stateOf(node, now)} active={isActive(node, now)} />
+            <span className="min-w-0 flex-1 text-lg">
+              <span className="block font-semibold break-words">{node.label}</span>
+              <span className="block text-soft break-words">{note(node)}</span>
+            </span>
+            <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+  const folded = [
+    { id: "unknown", title: "Без свежи данни", Icon: CircleHelp, list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
+    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
   ];
-  const toggle = (id: string, isOpen: boolean) => {
-    if (open.has(id) === isOpen) return;
-    const next = new Set(open);
-    if (isOpen) next.add(id);
-    else next.delete(id);
-    setOpen(next);
-  };
   return (
-    <div className="mt-3 divide-y divide-edge">
+    <div className="mt-4 divide-y divide-edge">
       {blocked.length > 0 && (
         <div data-trouble="blocked">
-          <h3 className="flex items-center gap-2 py-2 text-lg font-bold text-blocked">Спрени <span className="num">{blocked.length}</span></h3>
-          <ul className="divide-y divide-edge">{blocked.slice(0, limit).map((n) => row(n, noteFor(tree, n, "blocked", now)))}</ul>
-          {blocked.length > limit && more?.(blocked.length - limit)}
+          <h3 className="py-2 text-lg font-bold text-blocked">Спрени <span className="num">{blocked.length}</span></h3>
+          {rows(blocked, (n) => blockedNote(tree, n))}
         </div>
       )}
-      {folded.map(({ id, title, Icon, nodes: rows }) => rows.length > 0 && (
-        <details key={id} data-trouble={id} className="group" open={open.has(id)} onToggle={(e) => toggle(id, e.currentTarget.open)}>
-          <summary className="flex min-h-14 list-none items-center gap-3 text-lg font-semibold [&::-webkit-details-marker]:hidden">
+      {folded.map(({ id, title, Icon, list, note }) => list.length > 0 && (
+        <details key={id} name="trouble" data-trouble={id} className="group">
+          <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
             <Icon aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.2} />
-            <span className="flex-1">{title} <span className="num">{rows.length}</span></span>
+            <span className="flex-1">{title} <span className="num">{list.length}</span></span>
             <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
           </summary>
-          <ul className="divide-y divide-edge pb-3">{open.has(id) && rows.map((n) => row(n, noteFor(tree, n, id, now)))}</ul>
+          <div className="pb-4">{rows(list, note)}</div>
         </details>
       ))}
     </div>

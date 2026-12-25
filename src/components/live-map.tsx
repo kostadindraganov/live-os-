@@ -222,14 +222,14 @@ function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
             <span className="sr-only"> спрени</span>
           </span>
         ) : issues > 0 ? (
-          <span className="num map-badge grid size-6 place-items-center rounded-full border-2 border-soft bg-white text-sm font-bold text-ink">
+          <span className="num map-badge grid size-7 place-items-center rounded-full border-2 border-soft bg-white text-base font-bold text-ink">
             {issues}
             <span className="sr-only"> дребни грешки</span>
           </span>
         ) : null}
       </span>
-      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-[0.85rem] lg:text-[0.95rem]" : "text-[0.95rem] sm:text-[1.05rem]"}`}>{node.label}</span>
-      <span className={`map-label halo leading-tight ${unit ? "text-[0.8rem] lg:text-[0.88rem]" : "text-[0.82rem] sm:text-[0.95rem]"} ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
+      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-base sm:text-[0.85rem] lg:text-[0.95rem]" : "text-base sm:text-[1.05rem]"}`}>{node.label}</span>
+      <span className={`map-label halo leading-tight ${unit ? "text-base sm:text-[0.8rem] lg:text-[0.88rem]" : "text-base sm:text-[0.95rem]"} ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>
     </button>
@@ -283,7 +283,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
-          className={`mt-2 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4 ${foldable.join(" ")}`}
+          className={`mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 ${foldable.join(" ")}`}
         >
           {showAll ? "Покажи по-малко MCP сървъри" : `Покажи всички ${units.length} MCP сървъра`}
         </button>
