@@ -135,6 +135,42 @@ describe("Workers only", () => {
 });
 
 describe("Live OS boundary", () => {
+  it.each(["agent network", "agent HTML", "card network", "card HTML", "card HTTP"])(
+    "%s failure says not sent and makes zero submissions", async (fault) => {
+      let posts = 0;
+      vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+        if (init.method === "POST") posts++;
+        if (fault.startsWith("card") && url.endsWith(agentId)) return Response.json(pin);
+        if (fault.endsWith("network")) throw new TypeError("fixture offline");
+        return new Response("<html>unavailable</html>", { status: fault.endsWith("HTTP") ? 503 : 200 });
+      });
+      const reply = await (await chatResponse(request(input()), "one", config)).text();
+      expect(reply).toContain('"code":"not_sent"');
+      expect(reply).not.toMatch(/fixture offline|unavailable|interrupted/);
+      expect(posts).toBe(0);
+    },
+  );
+
+  it("a disconnect during the POST is ambiguous, never retried or classified as not sent", async () => {
+    const fn = vi.fn().mockResolvedValueOnce(Response.json(pin))
+      .mockResolvedValueOnce(Response.json({ capabilities: { streaming: true } }))
+      .mockRejectedValueOnce(new TypeError("disconnect"));
+    vi.stubGlobal("fetch", fn);
+    const reply = await (await chatResponse(request(input()), "one", config)).text();
+    expect(reply).toContain('"code":"interrupted"');
+    expect(fn).toHaveBeenCalledTimes(3);
+    expect(fn.mock.calls[2]?.[1]).toMatchObject({ method: "POST" });
+  });
+
+  it("distinguishes a key-shaped name without echoing or forwarding it", async () => {
+    const fn = vi.fn();
+    vi.stubGlobal("fetch", fn);
+    const res = await chatResponse(request({ ...input(), text: "Защо спря archestra-agent-summarizer?" }), "one", config);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "looks_like_key" });
+    expect(fn).not.toHaveBeenCalled();
+  });
+
   it("rejects model, endpoint, upstream context, role and tools from the browser, even with valid local ids", async () => {
     const fn = vi.fn();
     vi.stubGlobal("fetch", fn);

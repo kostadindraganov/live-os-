@@ -4,7 +4,7 @@ import { z } from "zod";
 import { apiJson } from "../auth";
 import { scrub } from "../scrub";
 import { MAX_INPUT, NeedsApproval, readJson } from "./wire.mts";
-import { type WorkersSettings, askWorkers, RoutingError, workersSettings } from "./workers.mts";
+import { type WorkersSettings, askWorkers, NotSentError, RoutingError, workersSettings } from "./workers.mts";
 
 export const configuredChat = () => process.env.LIVEOS_DATA_MODE === "mock" ? null : workersSettings(process.env);
 
@@ -26,8 +26,9 @@ export async function chatResponse(request: Request, sessionToken: string, setti
     return apiJson({ error: "json_required" }, { status: 415 });
   }
   const parsed = turn.safeParse(await readJson(request.body, 24_576).catch(() => null));
-  if (!parsed.success || scrub(parsed.data.text) !== parsed.data.text) return apiJson({ error: "invalid" }, { status: 400 });
+  if (!parsed.success) return apiJson({ error: "invalid" }, { status: 400 });
   const { threadId, runId, continued, text } = parsed.data;
+  if (scrub(text) !== text) return apiJson({ error: "looks_like_key" }, { status: 400 });
   const local = createHash("sha256").update(sessionToken).update(threadId).digest("hex");
   const now = Date.now();
   for (const [key, ref] of contexts) if (ref.expires <= now) contexts.delete(key);
@@ -65,8 +66,10 @@ export async function chatResponse(request: Request, sessionToken: string, setti
         emit({ type: "TEXT_MESSAGE_END", messageId });
         emit({ type: "RUN_FINISHED", threadId, runId });
       } catch (error) {
-        const code = error instanceof NeedsApproval ? "approval" : error instanceof RoutingError ? "routing" : "interrupted";
-        emit({ type: "RUN_ERROR", code, message: "Не получих завършен отговор." });
+        const code = error instanceof RoutingError ? "routing" : error instanceof NotSentError ? "not_sent"
+          : error instanceof NeedsApproval ? "approval" : "interrupted";
+        const message = error instanceof NotSentError ? "Съобщението не е изпратено." : "Не получих завършен отговор.";
+        emit({ type: "RUN_ERROR", code, message });
       } finally {
         sending = false;
         if (!cancel.signal.aborted) controller.close();

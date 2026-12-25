@@ -15,7 +15,8 @@ export function workersSettings(env: Record<string, string | undefined>) {
 }
 
 export type WorkersSettings = NonNullable<ReturnType<typeof workersSettings>>;
-export class RoutingError extends Error {}
+export class NotSentError extends Error {}
+export class RoutingError extends NotSentError {}
 
 // A2A does not accept a caller-selected model. Check the actual pinned agent before any user text
 // leaves Live OS. An unknown schema, a pool, a deployment default or an auto-router means no send.
@@ -33,13 +34,13 @@ async function capabilities(settings: WorkersSettings, signal: AbortSignal) {
       headers: { Accept: "application/json", Authorization: authorization },
       cache: "no-store", redirect: "error", signal,
     });
-    if (!response.ok) { await response.body?.cancel(); throw new RoutingError(); }
+    if (!response.ok) { await response.body?.cancel(); throw new NotSentError(); }
     return readJson(response.body);
   }
   const agent = pin.safeParse(await get(`${origin}/api/agents/${agentId}`, key));
   if (!agent.success || agent.data.id !== agentId || agent.data.modelId !== modelId) throw new RoutingError();
   const info = card.safeParse(await get(`${endpoint}/.well-known/agent-card.json`, `Bearer ${key}`));
-  if (!info.success) throw new RoutingError();
+  if (!info.success) throw new NotSentError();
   return info.data.capabilities;
 }
 
@@ -49,7 +50,15 @@ export async function askWorkers(
   signal: AbortSignal,
   onProgress?: () => void,
 ) {
-  const { streaming } = await capabilities(settings, signal);
+  // Only the two metadata GETs are safe to classify as definitely not sent.
+  // Once fetch starts the POST, even a network error has an unknown outcome.
+  let streaming: boolean;
+  try {
+    streaming = (await capabilities(settings, signal)).streaming;
+    signal.throwIfAborted();
+  } catch (error) {
+    throw error instanceof RoutingError ? error : new NotSentError();
+  }
   const method = streaming ? "SendStreamingMessage" : "SendMessage";
   const started = Date.now();
   const response = await fetch(settings.endpoint, {
