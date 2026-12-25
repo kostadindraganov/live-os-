@@ -168,7 +168,7 @@ export class SnapshotKeeper extends Keeper {
       else rejected++;
     }
     this.backups = readBackups(envelope.backups, latest);
-    this.storage = readStorage(envelope.storage, latest);
+    this.storage = readStorage(envelope.storage, latest, valid);
     this.history = readHistory(envelope.history, latest);
     this.supplies = readSupplies(envelope.supplies, latest);
     this.weekly = readWeek(envelope.weekly, latest);

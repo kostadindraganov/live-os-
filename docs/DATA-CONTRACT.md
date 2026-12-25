@@ -64,7 +64,7 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 - **Scripts** (`kind: "script"`) are also listed in Скриптове. Exit code 10 means the script worked and found a problem:
   send `state: "ok"` with `issues: 1`. Any other failure is `blocked`. Without `lastUsedAt` a script is "Неизвестно": send it only
   after a finished run.
-- **Storage details:** the optional `storage` section is separate from `nodes`. Only the signed-in, on-demand [storage endpoint](STORAGE.md) returns its names. Never send contents, paths, secret values or raw tool responses.
+- **Storage details:** the separate `storage` section is read by the signed-in [storage endpoint](STORAGE.md). For Baalda, only the vault and folder tree in `nodes` and its direct counts are used. Never send note titles, filenames, document IDs, content, secret values or raw tool responses.
 - **Vault map node:** health and the numeric count only. Everything under it is dropped from the map and chat. This row is complete:
 
   ```json

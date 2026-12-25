@@ -1,9 +1,10 @@
+import { baaldaSummary } from "./baalda.mts";
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
 import { ReadError, getJson, parse, request } from "./http.mts";
 import type { StorageReading, StorageRoot } from "../src/lib/storage.ts";
-import { baaldaInventory, brainInventory, catalogue, coolifyInventory, corpusInventory, graphInventory,
+import { brainInventory, catalogue, coolifyInventory, corpusInventory, graphInventory,
   proxmoxInventory, registerInventory, total, vaultInventory } from "./storage.mts";
 import { storageName } from "../src/server/storage-name.ts";
 
@@ -579,8 +580,10 @@ export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown |
       if (isObject(result?.structuredContent)) {
         const structured = result.structuredContent;
         // Some servers wrap the answer: {results: [...]}, {result: [...]} or {result: "<json>"}.
-        if (call.name === "baalda__list_notes" && isObject(structured.result)) results.push(structured.result);
-        else if (Array.isArray(structured.results) && !(call.name === "baalda__list_notes" && "nextCursor" in structured)) results.push(structured.results);
+        // Baalda's cursor is a sibling of results. Unwrapping that array silently loses the next page.
+        if (call.name.startsWith("baalda__") && isObject(structured.result)) results.push(structured.result);
+        else if (call.name.startsWith("baalda__") && Array.isArray(structured.results)) results.push(structured);
+        else if (Array.isArray(structured.results)) results.push(structured.results);
         else if (Array.isArray(structured.result)) results.push(structured.result);
         else if (typeof structured.result === "string") results.push(parse(structured.result));
         else results.push(structured);
@@ -755,7 +758,7 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
   const storage: Reading["storage"] = {
     brain: brainInventory(banks), omnigraph: graphInventory(graphs), vault: vaultInventory(credentials),
     corpus: corpusInventory(tables, isObject(tables) && Array.isArray(tables.collections) ? tables.collections : collections),
-    register: { groups: [], gap: "unreadable" }, baalda: { groups: [], gap: "unreadable" },
+    register: { groups: [], gap: "unreadable" },
   };
   const ok = (v: unknown): v is Json => isObject(v) && !(v instanceof Error);
   const failed = (what: string): PillarReading => ({
@@ -811,18 +814,10 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
       }
     : failed("OmniGraph");
 
-  let baalda: PillarReading = failed("Baalda");
-  const vaultPage = catalogue(vaults, "vaults");
-  if (vaultPage) {
-    const vaultRows = vaultPage.rows;
-    storage.baalda = await baaldaInventory(vaultRows, requests => callEach(gateway, requests.map(args => ({ name: "baalda__list_notes", args }))));
-    if (vaultPage.more) storage.baalda.gap = "limited";
-    baalda = {
-      state: "ok",
-      stats: [...stat("Хранилища", vaultPage.count), ...stat("Бележки", total(storage.baalda))],
-      children: vaultRows.flatMap(v => row("baalda", "vault", v.vaultId, storageName(v.name), { kind: "store", state: "ok" })),
-    };
-  }
+  const baalda: PillarReading = await baaldaSummary(vaults, (vaultId, cursor) => callEach(gateway, [
+    { name: "baalda__list_notes", args: { vaultId, limit: 500, ...(cursor && { cursor }) } },
+    ...(cursor ? [] : [{ name: "baalda__list_folders", args: { vaultId } }]),
+  ])) ?? failed("Baalda");
 
   const nodOk = ok(nodHealth) && isObject(nodHealth.health) && nodHealth.health.ok === true;
   const nod: PillarReading = ok(nodHealth)

@@ -10,7 +10,7 @@ export interface StorageItem {
   category?: string;
   nodeId?: string;
   count?: number;
-  countUnit?: "rows" | "nodes" | "facts" | "documents";
+  countUnit?: "rows" | "nodes" | "facts" | "documents" | "notes";
   sizeBytes?: number;
   capacityBytes?: number;
   updatedAt?: string;

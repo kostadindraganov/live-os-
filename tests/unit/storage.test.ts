@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { readConfig } from "../../collector/config.mts";
-import { baaldaInventory, brainInventory, coolifyInventory, corpusInventory, graphInventory, proxmoxInventory,
+import { brainInventory, coolifyInventory, corpusInventory, graphInventory, proxmoxInventory,
   registerInventory, vaultInventory } from "../../collector/storage.mts";
 import type { StorageReading, StorageRoot } from "@/lib/storage";
 import { STALE_AFTER_MS } from "@/lib/state";
@@ -14,27 +14,27 @@ const view = (root: StorageRoot, data: StorageReading, nodeId: string = root) =>
   readStorage({ [root]: { ...data, checkedAt } }, now), nodeId, "live", health, now);
 afterEach(() => vi.unstubAllGlobals());
 
-it("Baalda walks metadata pages, groups names by folder and never reads or publishes text, paths or IDs", async () => {
-  const list = vi.fn(async (args: { cursor?: string }[]) => [{ results: [{ docId: `${hidden}-${args[0]?.cursor ?? "first"}`, title: hidden, body: hidden,
-    relPath: args[0]?.cursor ? "Екип/Втора.md" : "Екип/Първа.md", updatedAt }], nextCursor: args[0]?.cursor ? null : "cursor2" }]);
-  const data = await baaldaInventory([{ vaultId: "notes", name: "kokikillara" }], list);
-  expect(list).toHaveBeenCalledTimes(2);
-  const detail = view("baalda", data, "baalda/vault/notes");
-  expect(detail.summary).toMatchObject({ count: 2, status: "ok", checkedAt, updatedAt, sizeBytes: null });
-  expect(detail.groups[0]).toMatchObject({ name: "kokikillara", categories: [{ name: "Екип", count: 2 }],
-    items: [{ name: "Първа" }, { name: "Втора" }] });
-  expect(JSON.stringify(data)).not.toMatch(/not-for-the-panel|cursor2|\.md|relPath/);
-  expect(view("baalda", data, "baalda/vault/another").groups).toEqual([]);
+it("ignores legacy Baalda note data and derives direct counts from validated folders, including zero", () => {
+  const store = new SnapshotKeeper();
+  const vault = "baalda/vault/notes", folder = "baalda/folder/" + "a".repeat(24), nested = "baalda/folder/" + "b".repeat(24);
+  const row = (id: string, label: string, parentId: string | null, counts: Record<string, number>) => ({
+    id, parentId, label, kind: "store", state: "ok", observedAt: checkedAt,
+    stats: Object.entries(counts).map(([label, n]) => ({ label, value: String(n) })),
+  });
+  const legacy = { baalda: { checkedAt, groups: [{ name: "Old", nodeId: vault, count: 1, items: [{ name: hidden, category: "Factory" }] }] } };
+  expect(readStorage(legacy, now).baalda).toBeUndefined();
+  store.ingest({ version: 1, generatedAt: checkedAt, storage: legacy, nodes: [
+    row("baalda", "Baalda", null, { Хранилища: 1 }), row(vault, "Team", "baalda", { Бележки: 2, Папки: 2 }),
+    row(folder, "Factory", vault, { Бележки: 2 }), row(nested, "Archive", folder, { Бележки: 0 }),
+  ] }, now);
+  const response = storageView(store.storage, vault, "live", health, now);
+  expect(response.summary).toMatchObject({ count: 2, unit: "бележки", status: "ok", updatedAt: null, sizeBytes: null });
+  expect(response.groups[0]?.categories).toEqual([{ name: "Factory", count: 2 }, { name: "Factory/Archive", count: 0 }]);
+  expect(storageView(store.storage, nested, "live", health, now).summary.count).toBe(0);
+  expect(JSON.stringify(store.storage)).not.toContain(hidden);
 });
 
-it("missing pages, refused reads, hidden names and genuine zero are distinct", async () => {
-  const data = await baaldaInventory([{ vaultId: "v", name: "V" }], async () => [{ results: [{ relPath: "A.md" }], nextCursor: "repeated" }]);
-  expect(view("baalda", data).summary).toMatchObject({ status: "partial", count: null, reason: expect.any(String) });
-  const blocked = await baaldaInventory([{ vaultId: "v", name: "V" }], async () => [new Error(hidden)]);
-  expect(view("baalda", blocked).summary).toMatchObject({ status: "unreadable", count: null });
-  const unsafe = await baaldaInventory([{ vaultId: "v", name: "V" }], async () => [[{ relPath: `Personal/${hidden}.md` }, { relPath: `key=${hidden}.md` }]]);
-  expect(JSON.stringify(unsafe)).not.toContain(hidden);
-  expect(view("baalda", unsafe).summary.status).toBe("partial");
+it("an unavailable bank list is not a genuine zero", () => {
   expect(view("brain", brainInventory({ banks: [], total: 0 })).summary).toMatchObject({ status: "ok", count: 0 });
   expect(view("brain", brainInventory({ error: hidden, banks: [] })).summary).toMatchObject({ status: "unreadable", count: null });
 });

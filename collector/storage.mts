@@ -37,57 +37,6 @@ function project(name: string, raw: unknown, field: string, make: (v: Json) => S
   return { name, count: page.count, gap, items };
 }
 
-/** Do not expose a whole vault path, note body, title, document ID, permission or paging cursor. */
-function note(v: Json) {
-  if (v.permission === "none" || typeof v.relPath !== "string" || v.relPath.length > 512) return;
-  const parts = v.relPath.split("/");
-  if (parts.some(p => !storageName(p) || /^(personal|private|secret[s]?|лични|частни)$/iu.test(p))) return;
-  const name = parts.pop()!.replace(/\.md$/i, "");
-  return entry(name, { category: parts[0] ?? "Без папка", ...metadata(v) });
-}
-
-export type NoteFetch = (requests: { vaultId: string; limit: number; cursor?: string }[]) => Promise<unknown[]>;
-/** Page only list_notes, never read_note. A failed or truncated page is not zero notes. */
-export async function baaldaInventory(vaults: Json[], fetch: NoteFetch): Promise<StorageReading> {
-  const priority = (v: Json) => Number(v.name === "kokikillara");
-  const visible = vaults.toSorted((a, b) => priority(b) - priority(a)).slice(0, 5).flatMap(v => {
-    const name = storageName(v.name), vaultId = id(v.vaultId);
-    return name && vaultId ? [{ name, vaultId, rows: [] as Json[], docs: new Set<string>(), cursors: new Set<string>(), cursor: undefined as string | undefined,
-      gap: undefined as StorageGap | undefined }] : [];
-  });
-  let pending = visible;
-  for (let round = 0; round < 3 && pending.length; round++) {
-    const pages = await fetch(pending.map(v => ({ vaultId: v.vaultId, limit: 200, cursor: v.cursor }))).catch(e => pending.map(() => e));
-    pending = pending.filter((v, i) => {
-      const value = pages[i];
-      const page = catalogue(value, "results");
-      if (!page) { v.gap = errorOf(value); return false; }
-      for (const item of page.rows) {
-        const key = item.docId ?? item.relPath;
-        if (typeof key === "string") {
-          if (v.docs.has(key)) { v.gap = "limited"; continue; }
-          v.docs.add(key);
-        }
-        v.rows.push(item);
-      }
-      if (!page.more) {
-        if (Array.isArray(value) && value.length >= 200) v.gap = "limited";
-        return false;
-      }
-      const cursor = record(value) ? value.nextCursor : undefined;
-      if (typeof cursor !== "string" || !/^[a-z0-9_-]{1,2048}$/i.test(cursor) || v.cursors.has(cursor) || round === 2) {
-        v.gap = "limited"; return false;
-      }
-      v.cursors.add(cursor); v.cursor = cursor; return true;
-    });
-  }
-  return { gap: vaults.length > 5 ? "limited" : visible.length !== vaults.length ? "hidden" : undefined,
-    groups: visible.map(v => {
-      const group = project(v.name, v.rows, "results", note);
-      return { ...group, nodeId: `baalda/vault/${v.vaultId}`, count: v.gap ? null : group.count, gap: v.gap ?? group.gap };
-    }) };
-}
-
 export function registerInventory(bases: Json[], tables: unknown[], more: boolean): StorageReading {
   const groups = bases.slice(0, 5).flatMap((b, i) => {
     const name = storageName(b.title), baseId = id(b.id);
