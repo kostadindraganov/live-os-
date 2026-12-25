@@ -58,34 +58,50 @@ function row(parentId: string, group: string, id: unknown, label: unknown, rest:
 const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its management API takes no "Bearer"
 
 export async function archestraAgents(t: Target): Promise<Reading> {
+  // A gateway named for a known client is the real line between Archestra and that client.
+  const CLIENT: [RegExp, string][] = [
+    [/^nod$/i, "nod"], [/trueforge/i, "trueforge"], [/openmausbot/i, "openmausbot"],
+    [/ops-scripts|live-os-collector/i, "ops-scripts"],
+  ];
   const rows: Row[] = [];
+  const links: Link[] = [];
   for (let offset = 0; offset < 2000; offset += 100) {
     const query = `agentTypes=agent,mcp_gateway&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
     const page = await getJson(`${t.url}/api/agents?${query}`, archestraHeaders(t));
     if (!isObject(page) || !isObject(page.pagination)) throw new ReadError("unreadable", "agents page has another shape");
     for (const a of list(page.data, "agents")) {
       const gateway = a.agentType === "mcp_gateway";
-      rows.push(...row("archestra", gateway ? "gateway" : "agent", a.id, a.name, {
+      const name = text(a.name, 60);
+      const known = gateway && name ? CLIENT.find(([pattern]) => pattern.test(name))?.[1] : undefined;
+      if (gateway && name && !known) {
+        // A new bot/client gateway stands on the map by itself, with a line to Archestra.
+        // No manual list: whatever gateway the collector can see appears here.
+        // A gateway it cannot see (personal scope, no grant) cannot be invented.
+        const part = idPart(a.slug) ?? idPart(a.id);
+        if (!part) continue;
+        const id = `client/${part}`;
+        rows.push({
+          id, label: name, kind: "client", state: "ok",
+          about: "Бот или клиент, свързан с Archestra през MCP gateway.",
+          toolsCount: count(a.toolsCount), scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt),
+        });
+        links.push({ from: "archestra", to: id, active: false });
+        continue;
+      }
+      const made = row("archestra", gateway ? "gateway" : "agent", a.id, a.name, {
         kind: gateway ? "service" : "agent",
         state: "ok",
         about: gateway ? "Врата, през която клиентите стигат до инструментите." : undefined,
         toolsCount: count(a.toolsCount),
         scope: scope(a.scope),
         lastUsedAt: time(a.lastUsedAt),
-      }));
+      });
+      rows.push(...made);
+      if (gateway && known && made[0] && !links.some((l) => l.to === known)) {
+        links.push({ from: made[0].id, to: known, active: false });
+      }
     }
     if (page.pagination.hasNext !== true) break;
-  }
-  // A gateway named for a known client is the real line between Archestra and that client.
-  const CLIENT: [RegExp, string][] = [
-    [/^nod$/i, "nod"], [/trueforge/i, "trueforge"], [/openmausbot/i, "openmausbot"],
-    [/ops-scripts|live-os-collector/i, "ops-scripts"],
-  ];
-  const links: Link[] = [];
-  for (const r of rows) {
-    if (!r.id.includes("/gateway/")) continue;
-    const to = CLIENT.find(([pattern]) => pattern.test(r.label ?? ""))?.[1];
-    if (to && !links.some((l) => l.to === to)) links.push({ from: r.id, to, active: false });
   }
   return { rows, links };
 }
@@ -336,7 +352,12 @@ const eventList = (answer: unknown) =>
 export function readEvents(answer: unknown): Item[] {
   const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
-  const items = raw.map((e): Item => {
+  // Probe messages from wiring the channel up ("TEST", "TEST доклад: ...") are not reports.
+  const real = raw.filter((e) => {
+    const title = isObject(e) ? String(e.title ?? e.subject ?? "").trim() : "";
+    return !/^TEST(\s|:|$)/.test(title);
+  });
+  const items = real.map((e): Item => {
     const event = isObject(e) ? e : {};
     const id = idPart(eventId(event));
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);

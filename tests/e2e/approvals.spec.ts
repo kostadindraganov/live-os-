@@ -261,7 +261,9 @@ test("stale, unreadable or missing data is unknown, with its age, and never an e
   const old = new Date(Date.parse(real.serverNow) - 12 * 60_000).toISOString();
   for (const source of [{ generatedAt: old }, { state: "failing", generatedAt: old }, { state: "invalid", generatedAt: old }, { rejected: 2 }]) {
     await show(source);
-    await expect(page.getByText("Неизвестно дали има нови заявки."), JSON.stringify(source)).toBeVisible();
+    // Fresh data with unreadable requests is an answer with a count, not unknown.
+    const headline = "rejected" in source ? "Има заявки, които не се четат." : "Неизвестно дали има нови заявки.";
+    await expect(page.getByText(headline), JSON.stringify(source)).toBeVisible();
     await expect(empty).toHaveCount(0);
     await expect(page.locator("[data-unknown]")).toBeVisible();
     if (!("rejected" in source)) await expect(page.getByRole("main")).toContainText(/Последни данни преди 1\d мин/);

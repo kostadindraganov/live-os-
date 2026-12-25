@@ -81,7 +81,7 @@ beforeEach(async () => {
   routes = {
     "/arch/api/agents": (req) => {
       const offset = Number(new URL(req.url!, "http://x").searchParams.get("offset"));
-      const all = [...Array.from({ length: 101 }, (_, i) => agent(i + 1, `Агент ${i + 1}`)), agent(200, "Coding gateway", { agentType: "mcp_gateway", scope: "team" })];
+      const all = [...Array.from({ length: 101 }, (_, i) => agent(i + 1, `Агент ${i + 1}`)), agent(200, "Coding gateway", { agentType: "mcp_gateway", scope: "team" }), agent(201, "QM", { agentType: "mcp_gateway", scope: "org", slug: "qm" }), agent(202, "live-os-collector-2", { agentType: "mcp_gateway", scope: "org", slug: "live-os-collector-2" })];
       return { body: { data: all.slice(offset, offset + 100), pagination: { hasNext: offset + 100 < all.length } } };
     },
     "/arch/api/internal_mcp_catalog": () => ({ body: [catalog(1, "GitHub"), catalog(2, "hindsight-mcp"), catalog(3, "Gmail"), catalog(4, "Never installed"), catalog(5, "Built in", { serverType: "builtin" }), catalog(6, "Half")] }),
@@ -172,7 +172,11 @@ describe("collector: what it sends", () => {
     const view = snapshot.view().nodes;
     const kinds = (parent: string, kind: string) => view.filter((n) => n.parentId === parent && n.kind === kind).length;
     expect(kinds("archestra", "agent")).toBe(101); // both pages
-    expect(kinds("archestra", "service")).toBe(1);
+    expect(kinds("archestra", "service")).toBe(1); // only the collector's own gateway stays inside
+    // A new bot gateway stands on the map by itself, with a line to Archestra. No manual list.
+    expect(find(c, "client/qm")).toMatchObject({ label: "QM", kind: "client", state: "ok" });
+    expect(find(c, "client/qm")?.parentId).toBeUndefined();
+    expect(status(c).links).toContainEqual({ from: "archestra", to: "client/qm", active: false });
     expect(kinds("archestra", "mcp")).toBe(5); // not the one never installed
     expect(view.filter((n) => n.parentId === "ninerouter").map((n) => n.label).sort()).toEqual(["Free", "Workers", "glm", "ocg"]);
     expect(kinds("trueforge", "agent")).toBe(2);
@@ -425,6 +429,14 @@ describe("collector: Notify events", () => {
       ["reports", "info"], ["alerts", "attention"], ["alerts", "blocked"],
     ]);
     expect(() => readEvents({ events: [{ id: "a4", ts: T0 / 1000, type: "mystery", title: "?" }] })).toThrow("another shape");
+  });
+
+  it("probe TEST messages are not shown as reports", () => {
+    const items = readEvents({ events: [
+      { id: "t1", ts: T0 / 1000, type: "info", source: "Ops", title: "TEST", body: "TEST доклад: проба" },
+      { id: "t2", ts: T0 / 1000, type: "info", source: "Ops", title: "Доклад", body: "Готово" },
+    ] });
+    expect(items.map((i) => i.id)).toEqual(["notify/t2"]);
   });
 
   it("never drops an event in silence", () => {

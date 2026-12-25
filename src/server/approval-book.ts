@@ -6,7 +6,7 @@ import {
   REQUEST_LIFE_MS, barrierOf,
 } from "@/lib/approvals";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
-import { Keeper, UnusablePayload } from "./keepers";
+import { Keeper } from "./keepers";
 import { scrub } from "./scrub";
 import type { Signer } from "./signer";
 
@@ -75,7 +75,8 @@ export class ApprovalBook extends Keeper {
       this.db.exec("ROLLBACK");
       throw error;
     }
-    if (envelope.requests.length > 0 && rejected === envelope.requests.length) throw new UnusablePayload("no readable requests");
+    // A document of only unreadable requests is still an answer: the source is there and fresh,
+    // and the page says how many it cannot read. Calling it unknown would hide that.
     // Unanswered and long over. An old request sent again is over from the start, so this forgets nothing that matters.
     this.db.prepare(`DELETE FROM approval_requests WHERE expires_at < ?
       AND NOT EXISTS (SELECT 1 FROM approval_decisions WHERE request_id = id)`).run(now - 30 * REQUEST_LIFE_MS);
