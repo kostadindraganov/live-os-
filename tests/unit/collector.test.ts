@@ -48,6 +48,15 @@ const gatewayTools: Record<string, unknown> = {
   "nocodb__listworkspaces": { list: [{ id: "ws1", title: CANARY }] },
   "nocodb__listbases": [{ id: "base1", title: "jarvis-memory", description: CANARY }],
   "nocodb__gettableslist": { list: [{ id: "t1" }, { id: "t2" }, { id: "t3" }] },
+  "nocodb__queryrecords": { records: [
+    { fields: { date: "2026-12-20", section: "system", score: 6.8 } },
+    { fields: { date: "2026-12-20", section: "brain", score: 6 } },
+    { fields: { date: "2026-12-20", section: "agents_avg", score: 6.8 } },
+    { fields: { date: "2026-12-20", section: "jarvis", score: 7 } },
+  ] },
+  "kaneo_archestra_oauth__list_tasks": { data: { columns: [{ slug: "in-progress", tasks: [
+    { id: "t1", number: 188, title: "Задача", status: "in-progress", createdAt: "2026-12-25T10:00:00.000Z", labels: [{ name: "🤖 Jarvis" }] },
+  ] }] }, pagination: { total: 1, page: 1, totalPages: 1 } },
   "duckdb_corpus_read__list_tables": { success: true, tables: [{ schema: "main", name: "chunks" }, { schema: "main", name: "docs" }] },
   "omnigraph__graphs": { graphs: [{ graph_id: "agent-work", display_name: "Agent work" }, { graph_id: "engineering", display_name: "Engineering" }] },
   "baalda__list_vaults": [{ vaultId: "vault-1", name: "kokikillara" }],
@@ -221,7 +230,7 @@ describe("collector: what it sends", () => {
     const gatewayCalls = seen.filter((r) => r.path === "/arch/v1/mcp/live-os-collector-2")
       .map((r) => (JSON.parse(r.body) as { params: { name?: string } }).params.name).filter(Boolean);
     expect(gatewayCalls).toEqual(expect.arrayContaining(["hindsight__list_documents", "nocodb__listworkspaces", "baalda__list_notes"]));
-    expect(gatewayCalls.every((name) => /list|graphs|health/.test(name!))).toBe(true);
+    expect(gatewayCalls.every((name) => /list|graphs|health|queryrecords/.test(name!))).toBe(true);
     const calls = seen.filter((r) => r.path === "/notify/mcp").map((r) => JSON.parse(r.body) as { method: string; params: { name?: string } });
     expect(calls.map((r) => r.params.name ?? r.method)).toEqual(["initialize", "notifications/initialized", "get_status", "events"]);
     expect(seen.find((r) => r.path === "/arch/api/agents")!.auth).toBe("key-arch"); // no "Bearer" there
@@ -453,7 +462,7 @@ describe("collector: when something cannot be read", () => {
     const view = new SnapshotKeeper();
     view.ingest(status(c), Date.now());
     expect(stateOf(view.view().nodes.find((n) => n.id === "archestra")!, Date.now())).toBe("unknown");
-    expect(feed(c).items.filter((i) => String(i.body).includes("отказва ключа"))).toHaveLength(3);
+    expect(feed(c).items.filter((i) => String(i.body).includes("отказва ключа"))).toHaveLength(4); // agents, mcp, pillars, board
   });
 
   it("when nothing answers it is blind, and calls no system stopped", async () => {
@@ -463,7 +472,7 @@ describe("collector: when something cannot be read", () => {
     fake.closeAllConnections();
     await new Promise((resolve) => fake.close(resolve));
     await run(c, 1, 5);
-    expect(c.problems).toHaveLength(8);
+    expect(c.problems).toHaveLength(9); // + board through the gateway
     // Only the last known Coolify security alert stays red, with its old time.
     expect(status(c).nodes.filter((n) => n.state === "blocked" && !String(n.id).includes("/")).map((n) => n.id)).toEqual(["coolify"]);
   });

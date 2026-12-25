@@ -72,3 +72,47 @@ export function notifyWork(events: unknown): WorkSource | undefined {
   const tasks = [...latest.values()].flatMap(({ value }) => value && !undated.has(value.id) ? [value] : []);
   return { origin: "notify", generatedAt: new Date().toISOString(), partial: true, tasks: tasks.slice(0, 1000) };
 }
+
+/** The Kaneo board through the collector gateway. Only id, title, status, owner and
+ * creation time leave here; descriptions and comments never do. Kaneo gives no
+ * updated-at, so creation is the last board time we can honestly claim. */
+export async function readBoardGateway(archestra: Target, gatewaySlug: string): Promise<WorkSource> {
+  const { callEach } = await import("./readers.mts");
+  const gateway: Target = { url: `${archestra.url}/v1/mcp/${gatewaySlug}`, key: archestra.key };
+  const tasks: WorkItem[] = [];
+  const seen = new Set<string>();
+  let total = 0;
+  for (let page = 1; page <= 5; page++) {
+    const [answer] = await callEach(gateway, [{
+      name: "kaneo_archestra_oauth__list_tasks",
+      args: { projectId: "l03oktdmv53u9lywcy685oq3", limit: 100, page },
+    }]);
+    if (answer instanceof Error || !object(answer)) throw new ReadError("unreadable", "board list unavailable");
+    const data = object(answer.data) ? answer.data : answer;
+    const pagination = object(answer.pagination) ? answer.pagination : {};
+    total = typeof pagination.total === "number" ? pagination.total : total;
+    const rows: unknown[] = [];
+    if (Array.isArray(data.columns)) for (const c of data.columns) if (object(c) && Array.isArray(c.tasks)) rows.push(...c.tasks);
+    if (Array.isArray(data.tasks)) rows.push(...data.tasks);
+    for (const raw of rows) {
+      if (!object(raw)) continue;
+      const number = typeof raw.number === "number" ? raw.number : undefined;
+      const id = number ? `#${number}` : taskId(raw);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const labels = Array.isArray(raw.labels) ? raw.labels.flatMap((l) => object(l) && typeof l.name === "string" ? [l.name] : []) : [];
+      const chip = labels.find((n) => /[🤖🤝💻🔍🔎📚🧠🎯🛡✅🌙🔭📄▶🔗🧾]/u.test(n));
+      const item = task({
+        id, title: raw.title, status: raw.status,
+        owner: chip ? chip.replace(/^[^\p{L}]+/u, "").trim() : raw.assigneeName,
+        lastActivityAt: raw.createdAt,
+        completedAt: raw.status === "done" ? raw.createdAt : undefined,
+      });
+      if (item) tasks.push(item);
+    }
+    const pages = typeof pagination.totalPages === "number" ? pagination.totalPages : 1;
+    if (page >= pages) break;
+  }
+  if (!tasks.length) throw new ReadError("unreadable", "board list empty");
+  return { origin: "board", generatedAt: new Date().toISOString(), tasks: tasks.slice(0, 1000), partial: total > tasks.length };
+}

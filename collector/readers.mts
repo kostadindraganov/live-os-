@@ -453,7 +453,7 @@ export async function trueforge(t: Target): Promise<Reading> {
 export interface ToolCall { name: string; args?: Json }
 
 /** One MCP session, many tool calls. A failed call is returned as its error, the rest still run. */
-async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown | Error)[]> {
+export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown | Error)[]> {
   const headers: Record<string, string> = { Accept: "application/json, text/event-stream", ...(t.key ? { Authorization: `Bearer ${t.key}` } : {}) };
   const send = async (id: number | null, method: string, params: Json) => {
     const answer = await request(t.url, headers, { jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params });
