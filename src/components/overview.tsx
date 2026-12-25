@@ -19,6 +19,7 @@ import { LiveMap } from "./live-map-3d";
 import { useLive, useTree } from "./live-store";
 import { NodePanel } from "./node-panel";
 import { Stalled } from "./stalled";
+import { SuppliesPart, SuppliesRow } from "./supplies";
 import { StateMark } from "./state-mark";
 
 const loadScore = () => import("./score-panel").then((m) => m.ScorePanel);
@@ -55,10 +56,11 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   const openOnMapId = selectedId ? mapAncestor(tree, selectedId)?.id : undefined;
   const parking = !selectedId && params.get("view") === "garage";
   const { part: Garage, failed: garageFailed, retry: retryGarage } = useChunk(loadGarage, parking);
+  const stock = !selectedId && params.get("view") === "supplies";
   const scores = visibleScores(usePref("bots"));
-  const score = !selectedId && !away && !parking ? scores.find((id) => id === params.get("score")) : undefined;
+  const score = !selectedId && !away && !parking && !stock ? scores.find((id) => id === params.get("score")) : undefined;
   const { part: ScorePanel, failed: scoreFailed, retry: retryScore } = useChunk(loadScore, !!score);
-  const panelKey = score ? `@${score}` : parking ? "@garage" : away ? "@brief" : openOnMapId;
+  const panelKey = score ? `@${score}` : stock ? "@supplies" : parking ? "@garage" : away ? "@brief" : openOnMapId;
   const wasOpen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const closed = wasOpen.current;
@@ -80,7 +82,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   }, [panelKey, selectedId]);
 
   // Esc closes the open panel, wherever the keyboard is.
-  const close = useEffectEvent(() => { if (selectedId !== null || away || parking || score) select(null); });
+  const close = useEffectEvent(() => { if (selectedId !== null || away || parking || stock || score) select(null); });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); }; // a card above the panel closes first
     document.addEventListener("keydown", onKey);
@@ -148,12 +150,16 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
       <aside className={`over-map ${open ? "" : "max-lg:mt-8"}`} aria-label="Подробности">
         {score ? ScorePanel ? <ScorePanel id={score} close={() => select(null)} />
           : <div role="status">{scoreFailed ? <button type="button" onClick={retryScore} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
+          : stock ? <SuppliesPart close={() => select(null)} />
           : parking ? Garage ? <Garage rows={stopped} select={select} close={() => select(null)} />
           : <div role="status">{garageFailed ? <button type="button" onClick={retryGarage} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
           : away && report ? <BriefPanel report={report} offline={offline} select={select} close={() => select(null)} />
           : <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />}
         {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
-        <div hidden={open}>{report && <Stalled report={report} offline={offline} />}<Latest initial={latest} /></div>
+        <div hidden={open}>{report && <Stalled report={report} offline={offline} />}<Latest initial={latest} /><SuppliesRow onOpen={() => {
+          opener.current = "#supplies-open";
+          window.history.pushState(null, "", "/?view=supplies");
+        }} /></div>
       </aside>
     </div>
   );

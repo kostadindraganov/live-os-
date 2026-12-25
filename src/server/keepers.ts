@@ -13,6 +13,7 @@ import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
 import { publicId, scrub, scrubDeep } from "./scrub";
 import { readRatings } from "./audit";
+import { readSupplies } from "./supplies";
 import { readWork, type Work } from "./work";
 
 /** A missing system is dropped only after this many good snapshots in a row without it. */
@@ -83,6 +84,7 @@ function idOf(raw: unknown): string | null {
  */
 export class SnapshotKeeper extends Keeper {
   audit: ReturnType<typeof readRatings>;
+  supplies: ReturnType<typeof readSupplies>;
   private lastAudit = -Infinity;
   private retired = new Set<string>();
   private nodes = new Map<string, { node: SourceNode; misses: number }>();
@@ -155,6 +157,7 @@ export class SnapshotKeeper extends Keeper {
       if (parsed.success) this.links.push(scrubDeep(parsed.data));
       else rejected++;
     }
+    this.supplies = readSupplies(envelope.supplies, latest);
     const audit = readRatings(envelope.audit, latest);
     this.audit = audit && Date.parse(audit.auditedAt) < this.lastAudit ? null : audit;
     if (this.audit) this.lastAudit = Date.parse(this.audit.auditedAt);
