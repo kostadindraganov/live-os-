@@ -20,7 +20,12 @@ export function openDb(path: string): DatabaseSync {
     -- A single user's two most recent entrances. No cookie or personal data is persisted here.
     CREATE TABLE IF NOT EXISTS repair_orders (
       incident TEXT PRIMARY KEY, kind TEXT NOT NULL, target TEXT NOT NULL, started INTEGER NOT NULL,
-      confirmed INTEGER NOT NULL DEFAULT 0
+      confirmed INTEGER NOT NULL DEFAULT 0,
+      intent TEXT NOT NULL DEFAULT 'fix', ticket TEXT, last_status TEXT
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS repair_aliases (
+      kind TEXT NOT NULL, target TEXT NOT NULL, incident TEXT NOT NULL REFERENCES repair_orders(incident) ON DELETE CASCADE,
+      PRIMARY KEY(kind, target, incident)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS repair_targets ON repair_orders(kind, target, started);
     -- One quiet alarm per part. It always has an end.
@@ -70,6 +75,11 @@ export function openDb(path: string): DatabaseSync {
     CREATE TRIGGER IF NOT EXISTS decisions_never_go BEFORE DELETE ON approval_decisions
       BEGIN SELECT RAISE(ABORT, 'a decision is written once'); END;
   `);
+  // Old orders are already fix requests. Never resend one on upgrade.
+  const columns = new Set(db.prepare("PRAGMA table_info(repair_orders)").all().map((row) => row.name));
+  if (!columns.has("intent")) db.exec("ALTER TABLE repair_orders ADD COLUMN intent TEXT NOT NULL DEFAULT 'fix'");
+  if (!columns.has("ticket")) db.exec("ALTER TABLE repair_orders ADD COLUMN ticket TEXT");
+  if (!columns.has("last_status")) db.exec("ALTER TABLE repair_orders ADD COLUMN last_status TEXT");
   // A real write: a read-only volume must fail here, not at the first login.
   db.exec("PRAGMA user_version = 1");
   return db;

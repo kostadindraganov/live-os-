@@ -10,6 +10,7 @@ import {
   SourceNode,
 } from "@/lib/contract";
 import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
+import type { ProblemStatus } from "@/lib/repair";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
 import { publicId, scrubDeep } from "./scrub";
 import { readWeek } from "./agent-week";
@@ -130,8 +131,10 @@ export class SnapshotKeeper extends Keeper {
         : start && Date.parse(start) <= Date.parse(observedAt) ? start
         : prior?.state === "stopped" ? prior.stoppedSince ?? prior.observedAt : observedAt;
       const problem = parsed.data.problemSince;
-      const problemSince = parsed.data.state !== "blocked" ? undefined
+      const hasProblem = parsed.data.state === "blocked" || (parsed.data.state === "ok" && parsed.data.issues > 0);
+      const problemSince = !hasProblem ? undefined
         : problem && Date.parse(problem) <= Date.parse(observedAt) ? problem
+        : parsed.data.state === "ok" ? (prior?.state === "ok" && prior.problemSince) || observedAt
         : prior?.state === "blocked" ? prior.problemSince ?? prior.observedAt : observedAt;
       valid.set(id, scrubDeep({ ...parsed.data, observedAt, stoppedSince, problemSince }));
     }
@@ -223,6 +226,10 @@ export class SnapshotKeeper extends Keeper {
   }
 }
 
+const OBSERVATION: Record<ActionEvent["result"], ProblemStatus> = {
+  allowed: "success", failed: "error", suspicious: "suspicious", blocked: "blocked", unclear: "unknown",
+};
+
 /** Counted apart from the map: an unreadable line in the log is no reason to doubt the systems. */
 function readActivity(sights: unknown[] | undefined, rows: unknown[], latest: number): SnapshotKeeper["activity"] {
   if (!sights) return { sights: null, events: [], rejected: 0 };
@@ -235,10 +242,18 @@ function readActivity(sights: unknown[] | undefined, rows: unknown[], latest: nu
       return [];
     });
   const seen = read<Sight>(sights, Sight);
-  const events = read<ActionEvent>(rows, ActionEvent).filter((e) => Date.parse(e.at) <= latest + MAX_CLOCK_SKEW_MS);
+  const events = new Map<string, ActionEvent | null>();
+  for (const e of read<ActionEvent>(rows, ActionEvent)) {
+    if (Date.parse(e.at) > latest + MAX_CLOCK_SKEW_MS) { rejected++; continue; }
+    const before = events.get(e.id);
+    if (before !== undefined && JSON.stringify(before) !== JSON.stringify(e)) {
+      rejected++; events.set(e.id, null);
+    } else events.set(e.id, e);
+  }
   return {
     sights: seen,
-    events: [...new Map(events.map((e) => [e.id, e])).values()].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
+    events: [...events.values()].flatMap((e) => e ? [{ ...e, status: OBSERVATION[e.result] }] : [])
+      .sort((a, b) => Date.parse(b.at) - Date.parse(a.at)),
     rejected,
   };
 }
