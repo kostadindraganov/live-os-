@@ -261,26 +261,67 @@ export async function archestraLogScopes(t: Target): Promise<Record<Act["from"],
   return { actions: scopeFor("log"), guardrails: scopeFor("guardrailsLog") };
 }
 
-/** Who called which tool. The arguments and the answer are never taken, only whether it was an error. */
+/** Optional for attribution only. One read per page, never a lookup per call or a stored directory. */
+async function serviceAccountNames(t: Target) {
+  const names = new Map<string, string>();
+  const accounts = await getJson(`${t.url}/api/service-accounts`, archestraHeaders(t), AbortSignal.timeout(2_000)).catch(() => null);
+  if (!Array.isArray(accounts)) return names;
+  for (const account of accounts) {
+    if (!isObject(account)) continue;
+    const id = idPart(account.id);
+    const name = typeof account.name === "string" ? account.name.trim() : "";
+    if (id && /^[\p{L}\p{N}][\p{L}\p{N} _.()-]{0,79}$/u.test(name)) names.set(id, name);
+  }
+  return names;
+}
+
+const TOOL_ERROR = "Инструментът върна грешка. Подробностите са в Archestra.";
+
+/** Prefer Archestra's typed errors. Only fixed labels leave here, never a message, URL or arbitrary code. */
+function toolFailure(result: Json): string {
+  if (result.__redacted || result.__encryptedChatSealed) return TOOL_ERROR;
+  const first = Array.isArray(result.content) ? result.content[0] : undefined;
+  for (const error of [
+    isObject(result._meta) ? result._meta.archestraError : undefined,
+    isObject(result.structuredContent) ? result.structuredContent.archestraError : undefined,
+    result.error,
+    isObject(first) && first.type === "text" ? first.text : undefined,
+  ]) {
+    const type = isObject(error) ? text(error.type ?? error.code, 48)?.toLowerCase() : undefined;
+    if (type === "auth_required") return "Няма credential за този MCP";
+    if (type === "auth_expired") return "Достъпът до този MCP е изтекъл";
+    if (type === "assigned_credential_unavailable") return "Зададеният credential за този MCP не е достъпен";
+    if (type === "timeout" || type === "etimedout") return "Изтече времето";
+    // Older calls only have an error string or the first MCP text block. Match the start, not arbitrary payloads.
+    const message = text(isObject(error) ? error.message : error, 120) ?? "";
+    if (/^(?:auth_required|credential not found)(?:$|[\s:.,])/i.test(message)) return "Няма credential за този MCP";
+    if (/^(?:MCP error -32001: )?(?:tool call |request |connection )?(?:timeout|timed out|etimedout)(?:$|[\s:.,])/i.test(message)) return "Изтече времето";
+  }
+  return TOOL_ERROR;
+}
+
+/** Collector.acts resolves agentKey against agents and gateways first. A service account is only a fallback. */
 export async function archestraActions(t: Target): Promise<Reading> {
   const page = await getJson(`${t.url}/api/mcp-tool-calls?limit=100`, archestraHeaders(t));
-  const acts = list(isObject(page) ? page.data : undefined, "tool calls").flatMap((c): Act[] => {
+  // Listing tools is housekeeping between programs, not something somebody did.
+  const calls = list(isObject(page) ? page.data : undefined, "tool calls").filter((c) => c.method === "tools/call");
+  const caller = (c: Json) => text(c.userName, 80) ?? text(c.appName, 80);
+  const names = calls.some((c) => !caller(c) && idPart(c.serviceAccountId)) ? await serviceAccountNames(t) : undefined;
+  const acts = calls.flatMap((c): Act[] => {
     const [id, at, server] = [idPart(c.id), time(c.createdAt), text(c.mcpServerName, 60)];
-    // Listing tools is housekeeping between programs, not something somebody did.
-    if (!id || !at || !server || c.method !== "tools/call") return [];
+    if (!id || !at || !server) return [];
     // "server__tool": the server is named on its own, so only the tool is left.
     const tool = isObject(c.toolCall) ? text(text(c.toolCall.name, 200)?.split("__").at(-1), 120) : undefined;
-    const failed = isObject(c.toolResult) && c.toolResult.isError === true;
     // Missing or redacted output is not evidence that the call succeeded.
     const result = isObject(c.toolResult) ? c.toolResult : undefined;
-    const error = failed || result?.error != null;
+    const error = result?.isError === true || result?.error != null;
     const success = !result?.__redacted && (result?.isError === false || (result?.isError === undefined && Array.isArray(result?.content)));
-    const code = isObject(result?.error) && Number.isSafeInteger(result.error.code) ? ` (${result.error.code})` : "";
+    const who = caller(c) ?? names?.get(idPart(c.serviceAccountId) ?? "");
     return [{
-      id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId), server,
+      id: `call/${id}`, from: "actions", at, who, agentKey: idPart(c.agentId), server,
       what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
       result: error ? "failed" : success ? "allowed" : "unclear",
-      why: error ? `Инструментът върна грешка${code}. Подробностите са в Archestra.` : undefined,
+      why: error && result ? toolFailure(result) : undefined,
     }];
   });
   return { rows: [], acts };

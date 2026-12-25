@@ -114,13 +114,18 @@ describe("state", () => {
     expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 проблема");
   });
 
-  it("counts only the last 24 hours in Observability without hiding old problems", () => {
+  it("splits Observability problems at exactly 24 hours, keeping the order in each group", () => {
     const day = 86_400_000;
     const event = (result: ActionEvent["result"], age = 0): ActionEvent => ({ id: result, result, from: "guardrails", what: "Проверка", at: iso(T0 - age) });
-    const bad = [event("blocked"), event("suspicious", day - 1), event("failed", day)];
-    const events = [...bad, event("allowed"), event("unclear")];
-    expect(logProblems(events, T0)).toEqual({ bad, recent: 2, old: 1 });
-    expect(logProblems(events, T0 + day)).toEqual({ bad, recent: 0, old: 3 });
+    const fresh = event("blocked"), older = event("failed", day), last = event("suspicious", day - 1);
+    const events = [fresh, older, event("allowed"), last, event("unclear", day)];
+    expect(logProblems(events, T0)).toEqual({ recent: [fresh, last], old: [older] });
+    expect(logProblems(events, T0 + day)).toEqual({ recent: [], old: [fresh, older, last] });
+  });
+
+  it("does not count a future or unreadable time as either a current or an old problem", () => {
+    const event: ActionEvent = { id: "call/1", from: "actions", what: "Проверка", result: "failed", at: iso(T0 + 1) };
+    expect(logProblems([event, { ...event, id: "call/2", at: "invalid" }], T0)).toEqual({ recent: [], old: [] });
   });
 
   it("writes ages in Bulgarian", () => {

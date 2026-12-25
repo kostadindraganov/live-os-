@@ -22,16 +22,16 @@ const FROM: Record<ActionEvent["result"], ProblemStatus> = { allowed: "success",
 const statusOf = (e: ActionEvent) => e.status ?? FROM[e.result];
 const isProblem = (e: ActionEvent) => ["error", "suspicious", "blocked"].includes(statusOf(e));
 
-/** Only the badge has a 24-hour window. Older problems stay in the list with their age. */
+/** The badge counts exactly the first group. Unreliable times remain available in the full log. */
 export function logProblems(events: ActionEvent[], now: number) {
-  const bad = events.filter(isProblem);
-  let recent = 0, old = 0;
-  for (const event of bad) {
+  const recent: ActionEvent[] = [], old: ActionEvent[] = [];
+  for (const event of events) {
+    if (!isProblem(event)) continue;
     const age = now - Date.parse(event.at);
-    if (age >= 86_400_000) old++;
-    else if (age >= 0) recent++;
+    if (age >= 86_400_000) old.push(event);
+    else if (age >= 0) recent.push(event);
   }
-  return { bad, recent, old };
+  return { recent, old };
 }
 
 /** What each part is, and the exact permission in Archestra that opens it. */
@@ -120,6 +120,18 @@ function Event({ event, onSelect }: { event: ActionEvent; onSelect?: (id: string
 
 const PAGE = 20;
 
+/** Each list pages independently; expanding the archive must not cut off fresh problems. */
+function EventList({ events, onSelect }: { events: ActionEvent[]; onSelect: (id: string) => void }) {
+  const [shown, setShown] = useState(PAGE);
+  if (!events.length) return null;
+  return (
+    <>
+      <ul className="divide-y divide-edge">{events.slice(0, shown).map((e) => <Event key={e.id} event={e} onSelect={onSelect} />)}</ul>
+      {events.length > shown && <button type="button" onClick={() => setShown(shown + PAGE)} className="mr-6 min-h-12 text-lg font-semibold underline underline-offset-4">Още {Math.min(PAGE, events.length - shown)}</button>}
+    </>
+  );
+}
+
 /** What this one agent did last. The log is shared, so an agent that was quiet for long is not in it. */
 export function AgentLog({ id }: { id: string }) {
   const now = useLive((s) => s.now);
@@ -149,8 +161,8 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
   const hasSkills = useLive((s) => s.status.nodes.some((n) => n.kind === "skill"));
   const [view, setView] = useState<ActivityView | null>(null);
   const [failed, setFailed] = useState(false);
-  const [all, setAll] = useState(false);
-  const [shown, setShown] = useState(PAGE);
+  const [mode, setMode] = useState<"recent" | "expanded" | "all">("recent");
+  const all = mode === "all";
   usePolling<ActivityView>("/api/activity", (next) => {
     if (next) setView(next);
     setFailed(next === null);
@@ -170,9 +182,9 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
     hasSkills && !sights?.some((s) => s.id === "skills") ? [] : missing(["skills"])];
   const readableLog = sights?.some((s) => (s.id === "actions" || s.id === "guardrails") && (s.state === "ok" || s.state === "own"));
   const incomplete = logGaps.length > 0 || view.rejected > 0;
-  const { bad, recent, old } = logProblems(events, now);
+  const { recent, old } = logProblems(events, now);
   const unclear = events.filter((e) => e.result === "unclear").length;
-  const list = all ? events : bad;
+  const list = all ? events : recent;
   const facts = (sights ?? []).filter((s) => s.id === "limits" || s.id === "usage").flatMap((s) => s.facts ?? []);
   const doubt = failed ? "Няма връзка с Live OS. Записите може да са стари." : sourceProblem(view.source, now);
   const noRecent = !readableLog && events.length === 0 ? "не се чете" : incomplete || doubt ? "непълно" : "0";
@@ -183,25 +195,33 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
         <Fold key={g.id} part="skills-gap" title="Скилове" badge={hasSkills ? "стари данни" : "не се чете"}><Gap {...g} sights={sights} /></Fold>
       ))}
       <Fold part="log" title="Observability" badge={
-        recent > 0 ? <span title="Проблеми през последните 24 часа" className="inline-flex items-center gap-1 text-ink"><span className="num">{recent}</span><CircleX aria-hidden="true" className="size-5 text-blocked" /></span>
-          : <Num>{old ? `${noRecent} · ${old} ${old === 1 ? "стар" : "стари"}` : noRecent}</Num>
+        recent.length > 0 ? <span title="Проблеми през последните 24 часа" className="inline-flex items-center gap-1 text-ink"><span className="num">{recent.length}</span><CircleX aria-hidden="true" className="size-5 text-blocked" /></span>
+          : <Num>{old.length ? `${noRecent} · ${old.length} ${old.length === 1 ? "стар" : "стари"}` : noRecent}</Num>
       }>
         {doubt && <p role="status" className="py-2 text-lg font-semibold"><Num>{doubt}</Num></p>}
         {logGaps.map((g) => <Gap key={g.id} {...g} sights={sights} />)}
-        {list.length > 0 && <ul className="divide-y divide-edge">{list.slice(0, shown).map((e) => <Event key={e.id} event={e} onSelect={onSelect} />)}</ul>}
+        {!all && recent.length > 0 && <h4 className="py-2 text-lg font-semibold">Последните 24 часа</h4>}
+        <EventList key={all ? "all" : "recent"} events={list} onSelect={onSelect} />
         {list.length === 0 && !incomplete && !doubt && (
-          <p className="py-2 text-lg">{all ? "Още няма записи." : "Няма грешки, блокирани или подозрителни действия в последните записи."}</p>
+          <p className="py-2 text-lg">{all ? "Още няма записи." : "В дневника няма проблеми за последните 24 часа."}</p>
+        )}
+        {!all && old.length > 0 && (
+          <>
+            <button type="button" aria-expanded={mode === "expanded"} onClick={() => setMode(mode === "expanded" ? "recent" : "expanded")}
+              className="flex min-h-12 w-full items-center justify-between gap-2 border-t border-edge text-lg font-semibold text-soft">
+              <span>Стари проблеми: <span className="num">{old.length}</span></span>
+              <ChevronDown aria-hidden="true" className={`size-5 shrink-0 transition-transform ${mode === "expanded" ? "rotate-180" : ""}`} />
+            </button>
+            {mode === "expanded" && <EventList events={old} onSelect={onSelect} />}
+          </>
         )}
         {!all && unclear > 0 && <p className="py-2 text-soft">С неясен резултат: <span className="num">{unclear}</span>. Те са в „Покажи всичко“.</p>}
         {view.rejected > 0 && <p className="py-2 text-soft">Записи, които не се четат: <span className="num">{view.rejected}</span>.</p>}
-        <div className="flex flex-wrap gap-x-6">
-          {list.length > shown && <button type="button" onClick={() => setShown(shown + PAGE)} className="min-h-12 text-lg font-semibold underline underline-offset-4">Още {Math.min(PAGE, list.length - shown)}</button>}
-          {events.length > bad.length && (
-            <button type="button" aria-pressed={all} onClick={() => { setAll(!all); setShown(PAGE); }} className="min-h-12 text-lg font-semibold underline underline-offset-4">
-              {all ? "Само проблемите" : `Покажи всичко (${events.length})`}
-            </button>
-          )}
-        </div>
+        {(all || events.length > recent.length + old.length) && (
+          <button type="button" aria-pressed={all} onClick={() => setMode(all ? "recent" : "all")} className="min-h-12 text-lg font-semibold underline underline-offset-4">
+            {all ? "Само проблемите" : `Покажи всичко (${events.length})`}
+          </button>
+        )}
       </Fold>
       <Fold part="numbers" title="Лимити и разход" badge={numberGaps.length === 2 ? "не се чете" : numberGaps.length === 1 ? "непълно" : null}>
         {facts.length > 0 && (
