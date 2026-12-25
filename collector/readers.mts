@@ -256,7 +256,7 @@ export type LogScope = "own" | "admin" | "unknown";
  */
 async function roleRights(t: Target, role: string): Promise<unknown> {
   const found = await getJson(`${t.url}/api/roles/${encodeURIComponent(role)}`, archestraHeaders(t));
-  if (!isObject(found) || found.id !== role || !isObject(found.permission)) return undefined;
+  if (!isObject(found) || found.id !== role || found.role !== "live-os-collector" || !isObject(found.permission)) return undefined;
   const { ac } = found.permission;
   return Array.isArray(ac) && ac.includes("read") ? found.permission : undefined;
 }
@@ -881,3 +881,4 @@ export async function proxmox(t: Target): Promise<Reading> {
   });
   return { rows, links: [{ from: "archestra", to: "proxmox", active: false }] };
 }
+
