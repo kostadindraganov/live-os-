@@ -13,6 +13,7 @@ import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
 import { KIND, Tile } from "./tile";
+import { WayBack } from "./way-back";
 import { Remind } from "./remind";
 import { BeforeProblem } from "./before-problem";
 import { AgentRoster, roleIcon } from "./agent-roster";
@@ -167,6 +168,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         </div>
       )}
 
+      {node.kind === "system" && <WayBack key={`back ${node.id}`} id={node.id} />}
       {hosts.length > 0 && (
         <div className="mt-8">
           <h3 className="text-xl font-bold">{KIND_LABEL.host[1]} <span className="num font-medium text-soft">{hosts.length}</span></h3>

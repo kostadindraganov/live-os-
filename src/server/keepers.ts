@@ -13,6 +13,7 @@ import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
 import { publicId, scrub, scrubDeep } from "./scrub";
 import { readRatings } from "./audit";
+import { readBackups } from "./backups";
 import { readHistory } from "./history";
 import { readSupplies } from "./supplies";
 import { readWork, type Work } from "./work";
@@ -87,6 +88,7 @@ export class SnapshotKeeper extends Keeper {
   audit: ReturnType<typeof readRatings>;
   supplies: ReturnType<typeof readSupplies>;
   history: ReturnType<typeof readHistory> = null;
+  backups: ReturnType<typeof readBackups> = null;
   private lastAudit = -Infinity;
   private retired = new Set<string>();
   private nodes = new Map<string, { node: SourceNode; misses: number }>();
@@ -159,6 +161,7 @@ export class SnapshotKeeper extends Keeper {
       if (parsed.success) this.links.push(scrubDeep(parsed.data));
       else rejected++;
     }
+    this.backups = readBackups(envelope.backups, latest);
     this.history = readHistory(envelope.history, latest);
     this.supplies = readSupplies(envelope.supplies, latest);
     const audit = readRatings(envelope.audit, latest);
