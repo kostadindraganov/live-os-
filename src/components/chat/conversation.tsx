@@ -1,8 +1,9 @@
 "use client";
 
-import { ArrowUp, MapPin, Plus, Square, X } from "lucide-react";
+import { ArrowUp, MapPin, MessagesSquare, Plus, Square, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { leaveToLogin, useLiveStore } from "../live-store";
+import { Tile } from "../tile";
 import { Answer } from "./answer";
 import { type Topic, useChat, useChatStore } from "./chat-store";
 import type { WorkersAgent } from "./workers-agent";
@@ -138,7 +139,8 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   return (
     <>
       <div className="flex items-center gap-1 border-b border-edge bg-white py-2 pr-2 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))]">
-        <div className="min-w-0 flex-1">
+        <Tile Icon={MessagesSquare} color="#a53fb8" />
+        <div className="ml-2 min-w-0 flex-1">
           <h2 id="chat-title" tabIndex={-1} className="text-xl leading-tight font-bold outline-none">Чат</h2>
           <p className="text-soft">{ready ? "Само обяснява, нищо не променя" : "Не е свързан"}</p>
         </div>
@@ -164,7 +166,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
             <h3 className="text-2xl font-bold">С какво да помогна?</h3>
             <div className="mt-4 flex flex-col items-start gap-2">
               {QUESTIONS.map((q) => (
-                <button key={q} type="button" className="min-h-12 rounded-2xl border border-edge bg-white px-4 py-2 text-left text-lg font-semibold hover:border-ink"
+                <button key={q} type="button" className="btn btn-plain !justify-start text-left"
                   onClick={() => { setDraft(q); box.current?.focus(); }}>{q}</button>
               ))}
             </div>
@@ -173,8 +175,8 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
         )}
         <div ref={log} role="log" aria-label="Съобщения" className="space-y-4">
           {lines.map(({ id, who, text }) => (
-            <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ink px-4 py-2 text-white"
-              : who === "Archestra" ? "rounded-2xl rounded-bl-md border border-edge bg-white px-4 py-4" : "border-l-2 border-soft pl-4"}>
+            <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ask px-4 py-2 text-white"
+              : who === "Archestra" ? "rounded-2xl rounded-bl-md bg-white px-4 py-4 shadow-sheet" : "border-l-2 border-soft pl-4"}>
               <h3 className={who === "Ти" ? "sr-only" : "font-bold text-soft"}>{who}</h3>
               <div className="text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {who === "Archestra" ? <Answer text={text} /> : text}
@@ -216,7 +218,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
                 <Square aria-hidden="true" className="size-4 fill-ink" /><span className="sr-only">Спри изчакването</span>
               </button>
             ) : (
-              <button key="send" type="submit" disabled={!draft.trim()} title="Изпрати" className="grid size-12 shrink-0 place-items-center rounded-full bg-ink text-white disabled:bg-edge disabled:text-soft">
+              <button key="send" type="submit" disabled={!draft.trim()} title="Изпрати" className="grid size-12 shrink-0 place-items-center rounded-full bg-ask text-white disabled:bg-edge disabled:text-soft">
                 <ArrowUp aria-hidden="true" className="size-6" /><span className="sr-only">Изпрати</span>
               </button>
             )}

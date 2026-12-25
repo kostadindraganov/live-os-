@@ -74,7 +74,8 @@ const covered = (page: Page) => page.evaluate(() => {
     .map((b) => `${a.id} / ${b.id}`));
   button.scrollIntoView({ block: "center" });
   const r = button.getBoundingClientRect();
-  const over = [0.02, 0.25, 0.5, 0.75, 0.98].flatMap((x) => [0.05, 0.5, 0.95].map((y) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y)))
+  // Inside the round corners, which are not part of the button.
+  const over = [0.08, 0.25, 0.5, 0.75, 0.92].flatMap((x) => [0.05, 0.5, 0.95].map((y) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y)))
     .filter((e) => !button.contains(e)).map((e) => `over the button: ${(e?.closest(".map-node") as HTMLElement | null)?.dataset.node ?? e?.tagName}`);
   return [...pairs, ...over];
 });

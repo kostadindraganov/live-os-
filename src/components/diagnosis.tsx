@@ -42,7 +42,7 @@ export function Diagnosis({ feed, feedOnline }: { feed: SourceHealth; feedOnline
       </section>
       <section aria-labelledby="sight-title" className="mt-8">
         <h2 id="sight-title" className="text-2xl font-bold">Идват ли данните</h2>
-        <ul className="mt-2 divide-y divide-edge">
+        <ul className="sheet mt-4 divide-y divide-edge px-6">
           <Sight name="Карта и системи" source={source} online={online} />
           <Sight name="Съобщения" source={feed} online={feedOnline} />
         </ul>

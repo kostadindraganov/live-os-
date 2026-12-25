@@ -1,18 +1,19 @@
 "use client";
 
-import { ChevronDown, CircleCheck, CircleHelp, CircleX, OctagonX, TriangleAlert } from "lucide-react";
+import { ChevronDown, CircleCheck, CircleHelp, CircleX, Coins, OctagonX, ScrollText, TriangleAlert, WandSparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import type { ActionEvent, ActivityView, Sight, SightId } from "@/lib/contract";
 import { STALE_AFTER_MS, ageText, sourceProblem } from "@/lib/state";
 import { useLive, usePolling } from "./live-store";
 import { Num } from "./num";
+import { PROBLEM, Tile } from "./tile";
 
-const RESULT: Record<ActionEvent["result"], { Icon: typeof OctagonX; tone: string; label: string }> = {
-  blocked: { Icon: OctagonX, tone: "text-blocked", label: "Спряно" },
-  suspicious: { Icon: TriangleAlert, tone: "text-ink", label: "За проверка" },
-  failed: { Icon: CircleX, tone: "text-soft", label: "Грешка" },
-  unclear: { Icon: CircleHelp, tone: "text-soft", label: "Неясно" },
-  allowed: { Icon: CircleCheck, tone: "text-soft", label: "Пуснато" },
+const RESULT: Record<ActionEvent["result"], { Icon: typeof OctagonX; color: string; label: string }> = {
+  blocked: { Icon: OctagonX, color: PROBLEM, label: "Спряно" },
+  suspicious: { Icon: TriangleAlert, color: "#5b63c9", label: "За проверка" },
+  failed: { Icon: CircleX, color: "#6b7a94", label: "Грешка" },
+  unclear: { Icon: CircleHelp, color: "#6b7a94", label: "Неясно" },
+  allowed: { Icon: CircleCheck, color: "#1f8a5b", label: "Пуснато" },
 };
 const flagged = (e: ActionEvent) => e.result === "blocked" || e.result === "suspicious";
 
@@ -51,10 +52,15 @@ function Gap({ id, why, sights }: { id: SightId; why: string; sights: Sight[] | 
   );
 }
 
+const SIGN: Record<string, { Icon: typeof OctagonX; color: string }> = {
+  log: { Icon: ScrollText, color: "#a53fb8" }, numbers: { Icon: Coins, color: "#138da0" }, "skills-gap": { Icon: WandSparkles, color: "#6b8f16" },
+};
+
 function Fold({ title, badge, children, part }: { title: string; badge: ReactNode; children: ReactNode; part: string }) {
   return (
     <details name="inside" className="group" data-part={part}>
-      <summary className="flex min-h-14 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-16 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
+        <Tile {...SIGN[part]!} className="size-10" />
         <h3 className="flex-1 text-xl font-bold">{title} <span className="font-medium text-soft">{badge}</span></h3>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
       </summary>
@@ -66,10 +72,10 @@ function Fold({ title, badge, children, part }: { title: string; badge: ReactNod
 function Event({ event, onSelect }: { event: ActionEvent; onSelect: (id: string) => void }) {
   const now = useLive((s) => s.now);
   const name = useLive((s) => s.status.nodes.find((n) => n.id === event.nodeId)?.label);
-  const { Icon, tone, label } = RESULT[event.result];
+  const { Icon, color, label } = RESULT[event.result];
   return (
     <li data-event={event.result} className="flex gap-4 py-4 text-lg">
-      <Icon aria-hidden="true" className={`mt-1 size-5 shrink-0 ${tone}`} strokeWidth={2.2} />
+      <Tile Icon={Icon} color={color} className="size-10" />
       <div className="min-w-0 flex-1">
         {name && event.nodeId
           ? <button type="button" onClick={() => onSelect(event.nodeId!)} className="-my-2 min-h-12 text-left font-semibold break-words underline underline-offset-4">{name}</button>

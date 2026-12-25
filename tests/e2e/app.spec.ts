@@ -139,7 +139,7 @@ test("the map never covers the heading, at any width", async ({ page }) => {
       const range = document.createRange();
       range.selectNodeContents(h1);
       return [...range.getClientRects()].flatMap((r) =>
-        [0.05, 0.5, 0.95].map((k) => document.elementsFromPoint(r.x + r.width * k, r.bottom - 6)[0] === h1));
+        [0.05, 0.5, 0.95].map((k) => h1.contains(document.elementsFromPoint(r.x + r.width * k, r.bottom - 6)[0]!)));
     });
     expect(covered, `${width}px`).not.toContain(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), `${width}px`).toBe(0);

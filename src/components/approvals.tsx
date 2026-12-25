@@ -1,6 +1,6 @@
 "use client";
 
-import { ShieldCheck } from "lucide-react";
+import { Bot, Check, ShieldCheck, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { createContext, useContext, useEffect, useRef, useState } from "react";
@@ -10,6 +10,7 @@ import {
 import { ageText, sourceProblem } from "@/lib/state";
 import { leaveToLogin, useLive, useLiveStore, usePolling } from "./live-store";
 import { Num } from "./num";
+import { Tile } from "./tile";
 
 interface Desk {
   view: ApprovalsView;
@@ -19,7 +20,7 @@ interface Desk {
   decide: (item: ApprovalView, decision: Decision) => Promise<void>;
 }
 const Context = createContext<Desk | null>(null);
-function useDesk(): Desk {
+export function useDesk(): Desk {
   const desk = useContext(Context);
   if (!desk) throw new Error("useDesk needs ApprovalsProvider");
   return desk;
@@ -119,10 +120,8 @@ export function ApprovalsProvider({ initial, children }: { initial: ApprovalsVie
   return <Context.Provider value={{ view, offline, notice, decide }}>{children}</Context.Provider>;
 }
 
-const BUTTON = "min-h-12 rounded-lg px-4 text-lg sm:px-6 font-bold disabled:opacity-60";
-
 /** One request, all of it on the screen, and the answer to exactly this one. */
-function Request({ item, titleId, armed = true, onLater }: { item: ApprovalView; titleId: string; armed?: boolean; onLater?: () => void }) {
+export function Request({ item, titleId, armed = true, onLater }: { item: ApprovalView; titleId: string; armed?: boolean; onLater?: () => void }) {
   const { decide } = useDesk();
   const now = useLive((s) => s.now);
   const [busy, setBusy] = useState(false);
@@ -136,8 +135,9 @@ function Request({ item, titleId, armed = true, onLater }: { item: ApprovalView;
   ] as const;
   return (
     <article aria-labelledby={titleId} data-request={item.id}>
-      <h2 id={titleId} tabIndex={-1} className="text-2xl leading-tight font-bold break-words outline-none">
-        {item.agent} иска инструмент <span className="num break-all">{item.tool}</span>
+      <h2 id={titleId} tabIndex={-1} className="flex items-center gap-4 text-2xl leading-tight font-bold outline-none">
+        <Tile Icon={Bot} color="#a53fb8" className="size-14" />
+        <span className="min-w-0 break-words">{item.agent} иска инструмент <span className="num inline-block max-w-full break-words">{item.tool}</span></span>
       </h2>
       <p className="mt-4 text-lg break-words whitespace-pre-line">{item.reason}</p>
       <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-lg">
@@ -151,10 +151,10 @@ function Request({ item, titleId, armed = true, onLater }: { item: ApprovalView;
       {item.barrier && <p className="mt-4 text-lg font-semibold">{BARRIER_TEXT[item.barrier]} Оттук може само да се откаже.</p>}
       <div className="mt-6 flex flex-wrap gap-2 sm:gap-4">
         {!item.barrier && (
-          <button type="button" disabled={busy || !armed} onClick={() => answer("approve")} className={`${BUTTON} bg-ink text-white`}>Разреши</button>
+          <button type="button" disabled={busy || !armed} onClick={() => answer("approve")} className="btn btn-allow max-sm:flex-1"><Check aria-hidden="true" className="size-5.5" strokeWidth={2.6} /> Разреши</button>
         )}
-        <button type="button" disabled={busy || !armed} onClick={() => answer("deny")} className={`${BUTTON} border-2 border-ink bg-white`}>Откажи</button>
-        {onLater && <button type="button" onClick={onLater} className={`${BUTTON} underline underline-offset-4`}>По-късно</button>}
+        <button type="button" disabled={busy || !armed} onClick={() => answer("deny")} className="btn btn-deny max-sm:flex-1"><X aria-hidden="true" className="size-5.5" strokeWidth={2.6} /> Откажи</button>
+        {onLater && <button type="button" onClick={onLater} className="btn btn-plain max-sm:w-full">По-късно</button>}
       </div>
       <p role="status" className="mt-4 text-lg font-semibold empty:hidden">{busy && "Записвам…"}</p>
     </article>
@@ -162,7 +162,7 @@ function Request({ item, titleId, armed = true, onLater }: { item: ApprovalView;
 }
 
 /** Why the list may not be the whole truth, with the age of the last good data. null: it is fresh and readable. */
-function useDoubt(): string | null {
+export function useDoubt(): string | null {
   const { view: { source }, offline } = useDesk();
   const now = useLive((s) => s.now);
   if (source.state === "not_configured") return null;
@@ -224,57 +224,15 @@ export function ApprovalsBell() {
   };
   return (
     <>
-      <Link href="/approvals" aria-current={path === "/approvals" ? "page" : undefined} className="flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-lg px-2 font-semibold hover:bg-white aria-[current=page]:font-extrabold aria-[current=page]:text-ink">
+      <Link href="/approvals" aria-current={path === "/approvals" ? "page" : undefined} className="flex min-h-12 min-w-12 items-center justify-center gap-2 rounded-lg px-2 font-semibold hover:bg-hollow aria-[current=page]:font-extrabold aria-[current=page]:text-ink">
         <ShieldCheck aria-hidden="true" className="size-5" />
         <span className="max-sm:sr-only lg:max-xl:sr-only">Одобрения</span>
         {waiting.length > 0 && <span className="num grid size-7 place-items-center rounded-full bg-ink text-base font-bold text-white" data-waiting={waiting.length}>{waiting.length}<span className="sr-only"> чакат</span></span>}
         {/* No number would read as "nothing waits". */}
         {doubt && waiting.length === 0 && <span className="grid size-7 place-items-center rounded-full border-2 border-soft bg-white text-base font-bold" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
       </Link>
-      <p role="status" className="fixed inset-x-4 bottom-24 z-30 mx-auto max-w-xl rounded-lg bg-ink px-6 py-4 text-lg font-semibold break-words text-white empty:hidden lg:bottom-8">{notice}</p>
+      <p role="status" className="fixed inset-x-4 bottom-[calc(9.25rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl rounded-2xl bg-ink px-6 py-4 text-lg font-semibold break-words text-white shadow-float empty:hidden lg:bottom-8">{notice}</p>
       {next && <Popup key={next.id} item={next} onLater={() => postpone(next.id)} />}
     </>
-  );
-}
-
-const clock = new Intl.DateTimeFormat("bg-BG", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia" });
-
-export function ApprovalsList() {
-  const { view } = useDesk();
-  const doubt = useDoubt();
-  const now = useLive((s) => s.now);
-  const { source, items } = view;
-  const waiting = items.filter((i) => isWaiting(i, now));
-  const past = items.filter((i) => !isWaiting(i, now));
-  return (
-    <div className="max-w-3xl">
-      <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">Одобрения</h1>
-      <p className="mt-2 text-lg text-soft">Агент иска инструмент, който няма. Разрешението е за една задача. Без отговор до <span className="num">24</span> часа е отказ.</p>
-      {doubt && (
-        <p role="status" className="mt-6 text-lg"><strong>{source.state === "ok" && source.rejected > 0
-          ? "Има заявки, които не се четат."
-          : `Неизвестно дали има ${waiting.length > 0 ? "и други" : "нови"} заявки.`}</strong> <Num>{doubt}</Num></p>
-      )}
-      {source.state === "not_configured" ? <p className="mt-8 text-xl">Одобренията още не са свързани.</p>
-        : waiting.length === 0 ? !doubt && <p className="mt-8 text-xl">Няма заявки, които чакат.</p>
-        : (
-          <ul className="mt-8 divide-y divide-edge border-y border-edge">
-            {waiting.map((item) => <li key={item.id} className="py-8"><Request item={item} titleId={`request-${item.id}`} /></li>)}
-          </ul>
-        )}
-      {past.length > 0 && (
-        <details className="mt-8" data-past>
-          <summary className="flex min-h-12 cursor-pointer items-center text-xl font-bold">Решени и изтекли&nbsp;<span className="num font-medium text-soft">{past.length}</span></summary>
-          <ul className="divide-y divide-edge">
-            {past.map((item) => (
-              <li key={item.id} className="py-4 text-lg" data-request={item.id}>
-                <p className="font-semibold break-words">{item.agent}: <span className="num break-all">{item.tool}</span></p>
-                <p className="text-soft break-words"><Num>{`${STATUS_TEXT[item.status === "pending" ? "expired" : item.status]}, ${clock.format(new Date(item.decidedAt ?? item.expiresAt))}. Задача: ${item.task.title}`}</Num></p>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-    </div>
   );
 }

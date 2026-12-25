@@ -10,7 +10,7 @@ export function ExplainButton({ id, label }: Topic) {
   if (!ready) return null;
   return (
     <button type="button" onClick={() => store.setState({ ...OPENED, asked: { id, label } })}
-      className="mt-4 inline-flex min-h-12 items-center gap-2 rounded-full bg-ink px-6 text-lg font-bold text-white hover:bg-soft">
+      className="btn btn-ask mt-4 w-full">
       <MessageCircleQuestion aria-hidden="true" className="size-5.5" /> Обясни
     </button>
   );

@@ -64,15 +64,17 @@ export function ChatDock() {
 
   return (
     <>
+      <div className="float-stack" data-float-stack>
       <button ref={button} type="button" aria-expanded={open} onClick={() => store.setState(OPENED)}
-        className={`fixed right-4 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-20 flex h-14 min-w-14 items-center justify-center gap-2 rounded-full bg-ink px-4 text-lg font-bold text-white shadow-lg ring-2 ring-white hover:bg-soft sm:right-6 lg:bottom-6 lg:px-6 ${open ? "invisible" : ""}`}>
+        className={`btn btn-ask h-14 min-w-14 !rounded-full !px-4 ring-3 ring-white lg:!px-6 ${open ? "invisible" : ""}`}>
         <MessagesSquare aria-hidden="true" className="size-6" />
         <span className={unread ? "" : "max-lg:sr-only"}>{unread ? "Нов отговор" : "Чат"}</span>
       </button>
+      </div>
       <p role="status" className="sr-only">{unread && "Има нов отговор в чата"}</p>
       <dialog ref={dialog} aria-labelledby="chat-title" data-chat-panel
         onCancel={(e) => { e.preventDefault(); close(); }}
-        className="fixed inset-0 z-30 m-0 h-dvh max-h-none w-full max-w-none flex-col overflow-hidden bg-ground text-ink open:flex sm:top-auto sm:right-6 sm:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:left-auto sm:h-[min(44rem,calc(100dvh-7rem))] sm:w-[27rem] sm:rounded-2xl sm:border sm:border-edge sm:shadow-2xl lg:bottom-6">
+        className="fixed inset-0 z-30 m-0 h-dvh max-h-none w-full max-w-none flex-col overflow-hidden bg-ground text-ink open:flex sm:top-auto sm:right-6 sm:bottom-[calc(4.75rem+env(safe-area-inset-bottom))] sm:left-auto sm:h-[min(44rem,calc(100dvh-7rem))] sm:w-[27rem] sm:rounded-2xl sm:shadow-float lg:bottom-6">
         {Conversation ? <Conversation ready={ready} onClose={close} /> : (
           <div className="p-4">
             <div className="flex items-center justify-between">
@@ -80,7 +82,7 @@ export function ChatDock() {
               <button type="button" onClick={close} className="grid size-12 place-items-center rounded-full hover:bg-white"><X aria-hidden="true" className="size-6" /><span className="sr-only">Затвори чата</span></button>
             </div>
             <p role="status" className="mt-4 text-lg">{failed ? "Чатът не се зареди." : used && "Зареждам…"}</p>
-            {failed && <button type="button" onClick={retry} className="mt-4 min-h-12 rounded-full bg-ink px-6 text-lg font-bold text-white">Опитай пак</button>}
+            {failed && <button type="button" onClick={retry} className="btn btn-ask mt-4">Опитай пак</button>}
           </div>
         )}
       </dialog>

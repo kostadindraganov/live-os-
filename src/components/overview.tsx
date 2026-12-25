@@ -1,5 +1,6 @@
 "use client";
 
+import { CircleAlert, CircleCheckBig, OctagonX } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef } from "react";
@@ -11,6 +12,7 @@ import { LiveMap } from "./live-map";
 import { useLive, useTree } from "./live-store";
 import { NodePanel } from "./node-panel";
 import { StateMark } from "./state-mark";
+import { PROBLEM, Tile } from "./tile";
 
 const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
   { state: "ok", active: true, label: ACTIVE_LABEL },
@@ -68,6 +70,9 @@ export function Overview({ latest }: { latest: LatestView }) {
   }, []);
 
   const { unknown, notConnected, blocked } = summarize(nodes, now);
+  // Green only when nothing is in doubt. Grey says "we do not know", never "fine".
+  const sign = blocked.length > 0 ? [OctagonX, PROBLEM] as const
+    : doubt || unknown.length > 0 || notConnected.length === nodes.length ? [CircleAlert, "#6b7a94"] as const : [CircleCheckBig, "#1f8a5b"] as const;
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
@@ -80,33 +85,33 @@ export function Overview({ latest }: { latest: LatestView }) {
   const full = open ? "max-lg:sr-only" : "";
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:gap-x-12">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-8">
       <div className="lg:sticky lg:top-4 lg:self-start">
-        <h1 className={`relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl ${full}`} data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
-        {rest.length > 0 && <p className={`relative z-10 mt-2 text-lg text-soft ${full}`}>{rest.join(" ")}</p>}
+        <h1 className={`over-map flex items-center gap-4 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl ${full}`} data-testid="verdict"><Tile Icon={sign[0]} color={sign[1]} className="size-13 sm:size-14" />{verdict(nodes, now, doubt)}</h1>
+        {rest.length > 0 && <p className={`over-map mt-2 text-lg text-soft ${full}`}>{rest.join(" ")}</p>}
         {blocked.length > 0 && !open && (
-          <a href="#attention-title" className="relative z-10 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 lg:hidden">Виж грешките</a>
+          <a href="#attention-title" className="over-map btn btn-plain mt-3 lg:hidden">Виж грешките</a>
         )}
         {/* Folded, not removed: a map that is drawn again would replay its last movements. */}
-        <div className={open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""} data-map-folded={open}>
-        <div className="mt-6 sm:mt-2">
+        <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open}>
+        <div className="mt-3 sm:mt-2">
           <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} />
         </div>
         {hidden > 0 && (
-          <p className="mt-4">
+          <p className="over-map mt-4">
             <Link href="/systems" className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
               Още {hidden} нови системи са в списъка
             </Link>
           </p>
         )}
-        <ul aria-label="Какво означават знаците" className="mt-12 flex flex-wrap gap-x-6 gap-y-2 text-soft">
+        <ul aria-label="Какво означават знаците" className="over-map mt-12 flex flex-wrap gap-x-6 gap-y-2 text-soft">
           {LEGEND.map((item) => (
             <li key={item.label} className="flex items-center gap-2"><StateMark {...item} /> {item.label}</li>
           ))}
         </ul>
         </div>
       </div>
-      <aside className={open ? "lg:mt-4" : "mt-8 lg:mt-4"} aria-label="Подробности">
+      <aside className={`over-map ${open ? "lg:mt-4" : "mt-8 lg:mt-4"}`} aria-label="Подробности">
         <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />
         {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
         <div hidden={open}><Latest initial={latest} /></div>

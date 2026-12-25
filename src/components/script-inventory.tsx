@@ -7,7 +7,7 @@ import { runText, scriptsOf, untilText } from "@/lib/scripts";
 import { ageText, doubtAbout, stateOf } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
-import { StateMark } from "./state-mark";
+import { NodeIcon } from "./tile";
 
 function Script({ node }: { node: NodeView }) {
   const now = useLive((s) => s.now);
@@ -24,7 +24,8 @@ function Script({ node }: { node: NodeView }) {
     <li>
       <details name="script" className="group/row" data-script={node.id} data-state={state}>
         <summary className="flex min-h-16 list-none items-center gap-4 py-2 [&::-webkit-details-marker]:hidden">
-          {state === "ok" && node.issues > 0 ? <TriangleAlert aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.2} /> : <StateMark state={state} />}
+          <NodeIcon node={node} state={state} active={false} />
+          {state === "ok" && node.issues > 0 && <TriangleAlert aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.2} />}
           <span className="min-w-0 flex-1">
             <span className="block text-lg font-semibold break-words">{node.label}</span>
             <span className={`block ${state === "blocked" ? "font-semibold text-blocked" : "text-soft"}`}><Num>{runText(node, now)}</Num></span>
@@ -33,7 +34,7 @@ function Script({ node }: { node: NodeView }) {
           <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open/row:rotate-180" />
         </summary>
         <div className="pb-6 pl-8 text-lg">
-          {state === "blocked" && <p className="rounded-lg bg-blocked-wash px-4 py-4">{node.blockedReason ?? "Не е посочена причина."}</p>}
+          {state === "blocked" && <p className="rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4">{node.blockedReason ?? "Не е посочена причина."}</p>}
           {node.about && <p className="mt-2 text-soft">{node.about}</p>}
           <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
             {facts.map(([name, value]) => value && (
@@ -43,7 +44,7 @@ function Script({ node }: { node: NodeView }) {
               </div>
             ))}
           </dl>
-          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
+          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="btn btn-plain mt-4">
             Покажи на картата
           </Link>
         </div>
@@ -61,7 +62,7 @@ export function ScriptInventory() {
   const { trouble, fine } = scriptsOf(nodes, now);
   const doubt = doubtAbout(source, now, online);
   const list = (scripts: NodeView[]) => (
-    <ul className="mt-2 divide-y divide-edge border-y border-edge">{scripts.map((n) => <Script key={n.id} node={n} />)}</ul>
+    <ul className="sheet mt-4 divide-y divide-edge px-4 sm:px-6">{scripts.map((n) => <Script key={n.id} node={n} />)}</ul>
   );
   return (
     <>

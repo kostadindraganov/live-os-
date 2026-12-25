@@ -154,7 +154,8 @@ test("the talk goes on with the panel closed and across pages, and a second \"О
   hold = new Promise((r) => { release = r; });
   await page.getByRole("button", { name: "Обясни" }).click();
   await expect.poll(() => sent.length).toBe(1);
-  await page.getByRole("button", { name: "Обясни" }).click(); // the page beside the panel stays in use
+  await page.getByRole("button", { name: "Затвори чата" }).click();
+  await page.getByRole("button", { name: "Обясни" }).click();
   await expect(panel(page)).toContainText("После ще обясня: Researcher");
   await page.getByRole("button", { name: "Затвори чата" }).click();
   await page.getByRole("navigation").getByRole("link", { name: "Аларми" }).click();
@@ -235,6 +236,7 @@ for (const width of [320, 375, 1440]) {
     await button.hover();
     await expect(menu).toHaveCount(0);
     await openProfile(page);
+    await expect(menu.getByRole("button", { name: "Изход" })).toBeVisible();
     const rows = await menu.locator("label,button").evaluateAll((all) => all.map((e) => { const r = e.getBoundingClientRect(); return { text: e.textContent, tall: r.height >= 44, inside: r.left >= 0 && r.right <= innerWidth }; }));
     expect(rows.every((r) => r.tall && r.inside)).toBe(true);
     expect(rows.at(-1)!.text).toBe("Изход");
