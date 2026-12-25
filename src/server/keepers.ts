@@ -182,7 +182,7 @@ export class SnapshotKeeper extends Keeper {
 function vaultView(node: NodeView): NodeView {
   return {
     id: node.id, parentId: null, kind: node.kind, label: node.label, about: node.about,
-    state: node.state, observedAt: node.observedAt, active: false, issues: 0,
+    state: node.state, observedAt: node.observedAt, active: false, issues: 0, stats: node.stats,
   };
 }
 

@@ -36,11 +36,12 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `parentId` | no | The item it sits under. Missing or unknown puts it at the top level of the map. |
 | `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 14 known systems: they keep their own names. |
 | `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store`. Anything else shows as "Друго". |
-| `state` | yes | `ok` or `blocked`. Never send "unknown": Live OS works it out from `observedAt`. |
+| `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (stopped, neutral statistic, never red). Never send "unknown": Live OS works it out from `observedAt`. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
 | `issues` | no | Number of small errors that did not stop it. Grey count. |
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
+| `stats` | no | Up to 12 `{label, value}` plain numbers for the detail panel. Never secrets. |
 | `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`

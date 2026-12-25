@@ -1,7 +1,7 @@
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import type { Config, TargetName } from "./config.mts";
 import { ReadError, type Trouble } from "./http.mts";
-import { type Item, type Link, type Reading, type Row, archestraAgents, archestraMcp, coolify, ninerouter, notify, trueforge } from "./readers.mts";
+import { type Item, type Link, type Reading, type Row, archestraAgents, archestraMcp, coolify, ninerouter, notify, pillars, proxmox, trueforge } from "./readers.mts";
 
 export const POLL_MS = 60_000;
 /** One missed answer is not an alarm. Three in a row, about 3 minutes, are. */
@@ -21,7 +21,7 @@ interface Memory {
 interface Source { name: string; target: TargetName; system: string; label: string; read: () => Promise<Reading> }
 
 const EMPTY: Memory = { rows: [], links: [], items: [], readAt: null, fails: 0, trouble: null, failingSince: null };
-const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify" };
+const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify", proxmox: "Proxmox" };
 const WHY: Record<Trouble, string> = {
   unreachable: "Не отговаря на събирача.",
   denied: "Отговаря, но отказва ключа на събирача. Системата може да работи, но не я виждаме.",
@@ -29,7 +29,7 @@ const WHY: Record<Trouble, string> = {
 };
 
 function sources(config: Config): Source[] {
-  const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell } = config.targets;
+  const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell, proxmox: prox } = config.targets;
   const make = (name: string, target: TargetName, system: string, read: () => Promise<Reading>): Source => ({ name, target, system, label: LABEL[target], read });
   return [
     archestra && make("archestra-agents", "archestra", "archestra", () => archestraAgents(archestra)),
@@ -38,6 +38,8 @@ function sources(config: Config): Source[] {
     cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
+    archestra && make("pillars", "archestra", "archestra", () => pillars(archestra, config.gatewaySlug)),
+    prox && make("proxmox", "proxmox", "proxmox", () => proxmox(prox)),
   ].filter((s) => s !== undefined);
 }
 
@@ -89,7 +91,7 @@ export class Collector {
   private digest(before: Memory, reading: Reading, observedAt: string): Pick<Memory, "rows" | "links" | "items"> {
     const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
     const rows = reading.rows
-      .filter((r) => !(r.state === "blocked" && this.config.quiet.has(r.id)))
+      .filter((r) => !((r.state === "blocked" || r.state === "stopped") && this.config.quiet.has(r.id)))
       .map((r) => ({
         ...r, observedAt,
         // Real use since the last look. On the first look there is nothing to compare with.
@@ -124,7 +126,11 @@ export class Collector {
   private links(): Link[] {
     const ends = new Map<string, Link>();
     for (const s of this.sources) {
-      for (const l of this.of(s).links) ends.set(l.to, { from: "archestra", to: l.to, active: l.active && this.of(s).fails === 0 });
+      for (const l of this.of(s).links) {
+        const active = l.active && this.of(s).fails === 0;
+        const before = ends.get(l.to);
+        ends.set(l.to, { from: "archestra", to: l.to, active: active || (before?.active ?? false) });
+      }
     }
     return [...ends.values()];
   }
@@ -158,8 +164,16 @@ export class Collector {
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
     const rows = this.sources.flatMap((s) => this.of(s).rows);
+    // A reader that reports its own system row (Coolify, the pillars, Proxmox)
+    // wins over the generic system row: it carries the real state and numbers.
+    const byId = new Map<string, Seen>();
+    for (const r of [...this.systems(startedAt), ...rows]) {
+      const before = byId.get(r.id);
+      // The newer report wins; on a tie the reader's own row wins over the generic one.
+      if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
+    }
     this.documents = {
-      status: JSON.stringify({ ...envelope, nodes: [...this.systems(startedAt), ...rows].slice(0, 3000), links: this.links() }),
+      status: JSON.stringify({ ...envelope, nodes: [...byId.values()].slice(0, 3000), links: this.links() }),
       feed: JSON.stringify({ ...envelope, items: [...this.notices(startedAt), ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }
