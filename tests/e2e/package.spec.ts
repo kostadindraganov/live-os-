@@ -111,13 +111,16 @@ for (const [width, height] of [[375, 812], [768, 1024], [1440, 900]] as const) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
     await page.screenshot({ path: `test-results/shots/explain-${width}.png` });
 
-    // A follow-up keeps the part and does not send the same factory state again.
+    // The upstream conversation continues, but the question still carries the full, current evidence.
     await page.getByRole("textbox", { name: "Съобщение" }).fill("Кой да го оправи?");
     await page.keyboard.press("Enter");
     await expect.poll(() => sent.length).toBe(2);
     expect(sent[1]!.continued).toBe(true);
     expect(sent[1]!.text).toContain("ВЪПРОС ОТ КОСТАДИН:\nКой да го оправи?");
-    expect(dataIn(sent[1]!.text)["фабриката"]).toBe("Без промяна от предишното съобщение в този разговор.");
+    expect(dataIn(sent[1]!.text)).toMatchObject({
+      фабриката: { с_проблем: [{ име: "Researcher (Archestra)", причина: REASON }] },
+      отворена_част: { име: "Researcher", причина_според_системата: REASON },
+    });
     await expect(log.getByRole("heading", { name: "Какво става" })).toHaveCount(2);
 
     await page.keyboard.press("Escape");

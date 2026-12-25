@@ -5,7 +5,8 @@ import { describe } from "./briefing";
 
 /** The selector, not the displayed title or a previous model answer, chooses the server-side evidence. */
 export async function briefFromSnapshot(nodeId?: string, problem?: ProblemRef) {
-  const facts = await problemFacts();
+  // Use the dashboard's on-demand refresh (shared across requests for 3 s), not the normal 20 s poll cache.
+  const facts = await problemFacts(true);
   const ref = problem ?? (nodeId ? { kind: "node" as const, id: nodeId } : undefined);
   const resolved = ref && resolveProblem(ref, facts);
   if (problem && !resolved) return null;
