@@ -4,7 +4,7 @@ Runs on ops-scripts. Once a minute it reads the systems and serves the two docum
 [`docs/DATA-CONTRACT.md`](../docs/DATA-CONTRACT.md) behind one read-only key. It changes nothing anywhere.
 Node 24 is all it needs: no packages, no build.
 
-**Not deployed. Jarvis reviews it first.**
+Deployed on ops-scripts 2026-12-25.
 
 | Source | Reads | Key |
 |---|---|---|
@@ -17,11 +17,12 @@ Node 24 is all it needs: no packages, no build.
 What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
 None of these addresses reports whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
 
-## Notify is an assumption
+## Notify
 
-The real format of the Notify answers was not available. The usual field names are accepted. If they do not match, all
-three channels say "Notify не се чете" instead of looking empty. To see the real names, without any values:
-`node collector/main.mts --probe`. Then adjust `readEvents` in `readers.mts`.
+Real shape, seen live 2026-12-25 with `--probe`: events are `{id, ts, type, source, title, body}`.
+The type decides the channel: `info` and decisions go to Доклади, `alarm`, `bot_stuck` and
+`approval_request` go to Аларми. An unknown type is an error, never dropped in silence.
+To see the field names again, without any values: `node collector/main.mts --probe`.
 
 ## When something fails
 

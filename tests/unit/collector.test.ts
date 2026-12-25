@@ -279,6 +279,18 @@ describe("collector: Notify events", () => {
     ]);
   });
 
+  it("reads the real Notify shape: type decides the channel", () => {
+    const items = readEvents({ events: [
+      { id: "a1", ts: T0 / 1000, type: "info", source: "Ops", title: "Доклад", body: "Готово" },
+      { id: "a2", ts: T0 / 1000, type: "approval_request", source: "Agent", title: "Трябва инструмент", body: "" },
+      { id: "a3", ts: T0 / 1000, type: "bot_stuck", source: "Agent", title: "Заседна", body: "" },
+    ] });
+    expect(items.map((i) => [i.channel, i.level])).toEqual([
+      ["reports", "info"], ["alerts", "attention"], ["alerts", "blocked"],
+    ]);
+    expect(() => readEvents({ events: [{ id: "a4", ts: T0 / 1000, type: "mystery", title: "?" }] })).toThrow("another shape");
+  });
+
   it("never drops an event in silence", () => {
     for (const broken of [{}, event(1, { created_at: "yesterday" }), event(1, { channel: "new-channel", level: "info" }), event(1, { id: "" }), null]) {
       expect(() => readEvents([event(2), broken]), JSON.stringify(broken)).toThrow("another shape");

@@ -236,11 +236,20 @@ const lookup = <T,>(map: Record<string, T>, v: unknown) => {
   return Object.hasOwn(map, key) ? map[key] : undefined;
 };
 const EVENT_LISTS = ["events", "items", "notifications", "data", "result"];
+/** The real Notify types, seen live with `--probe` on 2026-12-25: {id, ts, type, source, title, body}. */
+const NOTIFY_TYPE: Record<string, { channel: Item["channel"]; level: Item["level"] }> = {
+  info: { channel: "reports", level: "info" },
+  alarm: { channel: "alerts", level: "attention" },
+  bot_stuck: { channel: "alerts", level: "blocked" },
+  approval_request: { channel: "alerts", level: "attention" },
+  decision: { channel: "reports", level: "info" },
+  approved: { channel: "reports", level: "info" },
+  approval_decision: { channel: "reports", level: "info" },
+};
 
 /**
- * ASSUMED SHAPE. The real answer of Notify was not available when this was written, so the usual
- * names are accepted, and an event without an id, a title, a time or a known channel or level is
- * an error, never dropped in silence. `--probe` prints the real field names, without any values.
+ * An event without an id, a title, a time or a known channel or type is an error,
+ * never dropped in silence. `--probe` prints the real field names, without any values.
  */
 export function readEvents(answer: unknown): Item[] {
   const raw = Array.isArray(answer) ? answer : isObject(answer) ? EVENT_LISTS.map((k) => answer[k]).find(Array.isArray) : undefined;
@@ -252,8 +261,10 @@ export function readEvents(answer: unknown): Item[] {
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);
     const body = text(event.body ?? event.details ?? (event.title || event.subject ? event.message ?? event.text : undefined), 4000);
     const occurredAt = time(event.occurredAt ?? event.occurred_at ?? event.created_at ?? event.createdAt ?? event.timestamp ?? event.time ?? event.ts);
-    const level = lookup(LEVEL, event.level ?? event.severity ?? event.priority);
-    const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category ?? event.type) ?? (level && level !== "info" ? "alerts" : undefined);
+    const typed = lookup(NOTIFY_TYPE, event.type);
+    const level = lookup(LEVEL, event.level ?? event.severity ?? event.priority) ?? typed?.level;
+    const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel
+      ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
     if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
     return { id: `notify/${id}`, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body, source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
   });
