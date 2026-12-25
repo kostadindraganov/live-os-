@@ -51,6 +51,7 @@ export interface Act {
 export interface Link { from: string; to: string; active: boolean; failed?: boolean }
 export interface Item {
   id: string;
+  nodeId?: string;
   channel: "alerts" | "reports" | "learning";
   level: "info" | "attention" | "blocked";
   title: string;
@@ -270,11 +271,16 @@ export async function archestraActions(t: Target): Promise<Reading> {
     // "server__tool": the server is named on its own, so only the tool is left.
     const tool = isObject(c.toolCall) ? text(text(c.toolCall.name, 200)?.split("__").at(-1), 120) : undefined;
     const failed = isObject(c.toolResult) && c.toolResult.isError === true;
+    // Missing or redacted output is not evidence that the call succeeded.
+    const result = isObject(c.toolResult) ? c.toolResult : undefined;
+    const error = failed || result?.error != null;
+    const success = !result?.__redacted && (result?.isError === false || (result?.isError === undefined && Array.isArray(result?.content)));
+    const code = isObject(result?.error) && Number.isSafeInteger(result.error.code) ? ` (${result.error.code})` : "";
     return [{
       id: `call/${id}`, from: "actions", at, who: text(c.userName ?? c.appName, 80), agentKey: idPart(c.agentId), server,
       what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
-      result: failed ? "failed" : c.toolResult === null || c.toolResult === undefined ? "unclear" : "allowed",
-      why: failed ? "Инструментът върна грешка. Подробностите са в Archestra." : undefined,
+      result: error ? "failed" : success ? "allowed" : "unclear",
+      why: error ? `Инструментът върна грешка${code}. Подробностите са в Archestra.` : undefined,
     }];
   });
   return { rows: [], acts };

@@ -1,61 +1,99 @@
-/** Standalone Node 24 service for ops-scripts. Board creation and lookup only. No shell, no tools, no approval writer. */
+/** Private Node 24 service. No shell, model, general tool access or approval writer. */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isPrivateHost } from "../collector/config.mts";
-import { isAllowedSourceUrl } from "../src/server/source-url.ts";
+import { PROBLEM_KINDS, REPAIR_LABEL, type Receipt } from "../src/lib/repair.ts";
+import { type Board, type Order, type Service, checkService, exchange, KaneoBoard, NotConnected } from "./repair-board.mts";
 
-type Job = { incident: string; kind: "node" | "task"; id: string; owner: string; description: string; title: string; approval: boolean };
+type Job = Omit<Order, "mode" | "recipe" | "reportRequired"> & { approval: boolean };
 interface Rule { node: string; reason: string; owner: string; recipe: string; safe: boolean; reversible: boolean; confidence: number }
 export function dispatch(job: Job, rules: Rule[]) {
-  // Confidence may only come from the operator's own rule for the exact incident class, never from chat.
-  const allowed = !job.approval && ["DevOps", "Ops Watcher"].includes(job.owner) && job.kind === "node" && rules.find((r) => r &&
-    r.node === job.id && r.reason === job.description && job.owner === r.owner && r.safe === true && r.reversible === true &&
-    typeof r.confidence === "number" && r.confidence > 0.70 && r.confidence <= 1 && typeof r.recipe === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(r.recipe));
-  return allowed ? { mode: "run_and_report", recipe: allowed.recipe, reportRequired: true }
-    : { mode: "approval_required", reportRequired: true };
+  const allowed = !job.approval && ["DevOps", "Ops Watcher"].includes(job.owner) && job.kind === "node" && job.status === "blocked" &&
+    rules.find((r) => r && r.node === job.id && r.reason === job.description && job.owner === r.owner && r.safe === true &&
+      r.reversible === true && typeof r.confidence === "number" && r.confidence > 0.70 && r.confidence <= 1 &&
+      typeof r.recipe === "string" && /^[a-z][a-z0-9_-]{0,63}$/.test(r.recipe) && !/stop|delete|drop|remove|revoke|disable|destroy|grant|purge|pay/.test(r.recipe));
+  return allowed ? { mode: "run_and_report" as const, recipe: allowed.recipe, reportRequired: true as const }
+    : { mode: "approval_required" as const, reportRequired: true as const };
 }
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const valid = (v: unknown): v is string => typeof v === "string" && /^[a-f0-9]{64}$/.test(v);
+const ticket = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9._:#-]{1,80}$/i.test(v);
 
-export function serveRepairs(url: string, receive: string, send: string, rules: Rule[]) {
-  if (!isAllowedSourceUrl(url) || new URL(url).search || new URL(url).hash || receive.length < 32 || send.length < 32 || send === receive) throw Error("Invalid relay configuration");
-  return createServer(async (req, res) => {
+/** Existing scoped board adapter. It must support PUT separately; never fall back to POST for a deferral. */
+function external(service: Service): Board {
+  checkService(service);
+  const call = async (id: string, order?: Order) => {
+    const url = new URL(service.url);
+    if (!order) url.searchParams.set("incident", id);
+    const result = await exchange({ ...service, url: url.href }, !order ? "GET" : order.mode === "defer" ? "PUT" : "POST", id, order);
+    if (!result) return null;
+    if (result.incident !== id || !ticket(result.id) || typeof result.url !== "string" || typeof result.status !== "string" ||
+      !Object.hasOwn(REPAIR_LABEL, result.status)) throw Error("No confirmed task");
+    return { incident: id, id: result.id, url: result.url, status: result.status as Receipt["status"] };
+  };
+  return { find: (id) => call(id), put: async (order) => (await call(order.incident, order))! };
+}
+
+export function repairServer(board: Board, receive: string, rules: Rule[]) {
+  if (receive.length < 32 || /\s/.test(receive) || !Array.isArray(rules)) throw Error("Invalid relay configuration");
+  const expected = digest(`Bearer ${receive}`);
+  return createServer({ requestTimeout: 10_000, maxHeaderSize: 8192 }, async (req, res) => {
     const reply = (code: number, data: object = {}) => res.writeHead(code, { "Cache-Control": "no-store", "Content-Type": "application/json" }).end(JSON.stringify(data));
-    if (!timingSafeEqual(digest(`Bearer ${receive}`), digest(req.headers.authorization ?? ""))) return reply(401);
+    if (!timingSafeEqual(expected, digest(req.headers.authorization ?? ""))) return reply(401);
     try {
       const here = new URL(req.url ?? "/", "http://localhost");
-      if (here.pathname !== "/repairs" || !["GET", "POST"].includes(req.method ?? "")) return reply(404);
-      const upstream = new URL(url);
-      let body: string | undefined;
-      const headers: Record<string, string> = { Authorization: `Bearer ${send}`, "Content-Type": "application/json" };
-      const id = req.method === "POST" ? req.headers["idempotency-key"] : here.searchParams.get("incident");
+      if (here.pathname !== "/repairs" || !["GET", "POST", "PUT"].includes(req.method ?? "")) return reply(404);
+      const id = req.method === "GET" ? here.searchParams.get("incident") : req.headers["idempotency-key"];
       if (!valid(id)) return reply(400);
-      if (req.method === "POST") {
-        if (!(Number(req.headers["content-length"]) <= 8192)) return reply(413);
-        const parts: Buffer[] = []; for await (const chunk of req) parts.push(chunk);
-        const job = JSON.parse(Buffer.concat(parts).toString("utf8")) as Job;
-        if (job.incident !== id || !["node", "task"].includes(job.kind) || typeof job.approval !== "boolean" ||
-          ![job.id, job.owner, job.description, job.title].every((s) => typeof s === "string" && s.length && s.length <= 600)) return reply(400);
-        headers["Idempotency-Key"] = id;
-        body = JSON.stringify({ incident: id, kind: job.kind, id: job.id, title: job.title, description: job.description,
-          owner: job.approval ? "Kostadin" : job.owner, ...dispatch(job, rules) });
-      } else upstream.searchParams.set("incident", id);
-      const result = await fetch(upstream, { method: req.method, headers, body, redirect: "error", signal: AbortSignal.timeout(5000) });
-      if (result.status === 404 && req.method === "GET") return reply(404);
-      if (!result.ok) return reply(502);
-      const ticket = await result.json() as Record<string, unknown>;
-      if (ticket.incident !== id) return reply(502);
-      return reply(200, { incident: id, id: ticket.id, status: ticket.status, url: ticket.url });
-    } catch { return reply(502); }
+      if (req.method === "GET") {
+        const result = await board.find(id);
+        return result ? reply(200, result) : reply(404);
+      }
+      if (!(Number(req.headers["content-length"]) <= 32768)) return reply(413);
+      const parts: Buffer[] = [];
+      for await (const chunk of req) parts.push(chunk);
+      const job = JSON.parse(Buffer.concat(parts).toString("utf8")) as Job & { action?: string };
+      const defer = req.method === "PUT";
+      if (job.incident !== id || (job.action ?? "fix") !== (defer ? "later" : "fix") || !PROBLEM_KINDS.includes(job.kind) ||
+        typeof job.approval !== "boolean" || !["DevOps", "Ops Watcher", "Jarvis", "Kostadin"].includes(job.owner) ||
+        ![job.title, job.source, job.description].every((s) => typeof s === "string" && s.length && s.length <= 4000) ||
+        typeof job.id !== "string" || !/^#?[a-z0-9][a-z0-9._:/-]{0,119}$/i.test(job.id) || !Number.isFinite(Date.parse(job.since)) ||
+        !["error", "suspicious", "blocked"].includes(job.status) || !["blocked", "attention"].includes(job.severity) ||
+        (job.ticket !== undefined && !ticket(job.ticket))) return reply(400);
+      const plan = defer ? { mode: "defer" as const, reportRequired: true as const } : dispatch(job, rules);
+      const result = await board.put({ incident: id, kind: job.kind, id: job.id, title: job.title, description: job.description,
+        source: job.source, since: job.since, severity: job.severity, status: job.status, ticket: job.ticket,
+        owner: job.approval ? "Kostadin" : job.owner, ...plan });
+      if (result.incident !== id || (job.ticket && job.ticket !== result.id) || (defer && result.status !== "deferred")) return reply(502);
+      return reply(200, result);
+    } catch (e) { return e instanceof NotConnected ? reply(503, { error: "not_connected" }) : reply(502); }
   });
 }
 
+export function serveRepairs(url: string, receive: string, send: string, rules: Rule[]) {
+  if (receive === send) throw Error("Separate credentials required");
+  return repairServer(external({ url, key: send }), receive, rules);
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { REPAIR_HOST: host = "127.0.0.1", REPAIR_PORT: port = "8789", REPAIR_BOARD_URL: url = "",
-    REPAIR_READ_FILE: incoming, REPAIR_BOARD_FILE: outgoing, REPAIR_RULES_FILE: list } = process.env;
-  if (!incoming || !outgoing || !isPrivateHost(host)) throw Error("Private listener and two separate credentials required");
+  const { REPAIR_HOST: host = "127.0.0.1", REPAIR_PORT: port = "8789", REPAIR_BOARD_URL: url,
+    REPAIR_READ_FILE: incoming, REPAIR_BOARD_FILE: outgoing, REPAIR_RULES_FILE: list, REPAIR_KANEO_API: api,
+    REPAIR_PROJECT: project, REPAIR_TASK_LINK: taskLink, REPAIR_STORE: path,
+    REPAIR_DISPATCH_URL: route, REPAIR_DISPATCH_FILE: agent } = process.env;
+  if (!incoming || !outgoing || !isPrivateHost(host) || !!api === !!url) throw Error("Private listener and one board route required");
   const read = (p: string) => readFileSync(p, "utf8").trim();
-  serveRepairs(url, read(incoming), read(outgoing), list ? JSON.parse(read(list)) as Rule[] : []).listen(Number(port), host);
+  const receive = read(incoming), send = read(outgoing), rules = list ? JSON.parse(read(list)) as Rule[] : [];
+  if (receive === send || !!route !== !!agent) throw Error("Separate, complete credentials required");
+  if (url) serveRepairs(url, receive, send, rules).listen(Number(port), host);
+  else {
+    if (!api || !project || !taskLink || !path?.startsWith("/")) throw Error("Incomplete Kaneo mapping");
+    const dispatch = route && agent ? { url: route, key: read(agent) } : undefined;
+    if (dispatch?.key === receive) throw Error("Separate dispatcher credential required");
+    process.umask(0o077);
+    const board = new KaneoBoard(new DatabaseSync(path), { api: { url: api, key: send }, project, taskLink, dispatch });
+    repairServer(board, receive, rules).listen(Number(port), host);
+  }
 }

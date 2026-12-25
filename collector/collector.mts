@@ -214,13 +214,14 @@ export class Collector {
 
   private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
     const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
-    const blocked = new Map(before.rows.filter((r) => r.state === "blocked").map((r) => [r.id, r.problemSince ?? r.observedAt]));
+    const hasProblem = (r: Row) => r.state === "blocked" || (r.state === "ok" && (r.issues ?? 0) > 0);
+    const problems = new Map(before.rows.filter(hasProblem).map((r) => [`${r.state}:${r.id}`, r.problemSince ?? r.observedAt]));
     const stopped = new Map(before.rows.filter((r) => r.state === "stopped").map((r) => [r.id, r.stoppedSince ?? r.observedAt]));
     const rows = reading.rows
       .filter((r) => !((r.state === "blocked" || r.state === "stopped") && this.config.quiet.has(r.id)))
       .map((r) => ({
         ...r, observedAt,
-        problemSince: r.state === "blocked" ? blocked.get(r.id) ?? observedAt : undefined,
+        problemSince: hasProblem(r) ? problems.get(`${r.state}:${r.id}`) ?? observedAt : undefined,
         stoppedSince: r.state === "stopped" ? stopped.get(r.id) ?? observedAt : undefined,
         // Real use since the last look. On the first look there is nothing to compare with.
         active: usedBefore.has(r.id) && r.lastUsedAt !== undefined && r.lastUsedAt > (usedBefore.get(r.id) ?? "") && !this.isOurs(r),
@@ -297,14 +298,14 @@ export class Collector {
   /** Our own messages: what we cannot read. Without them a missing alarm would look like a quiet day. */
   private notices(now: string): Item[] {
     const items: Item[] = [];
-    const add = (id: string, channel: Item["channel"], title: string, body: string, occurredAt: string) =>
-      items.push({ id: `collector/${id}`, channel, level: "attention", title, body, source: "Събирач", occurredAt });
+    const add = (id: string, channel: Item["channel"], title: string, body: string, occurredAt: string, nodeId?: string) =>
+      items.push({ id: `collector/${id}`, channel, level: "attention", title, body, source: "Събирач", occurredAt, nodeId });
 
     for (const s of this.sources) {
       const m = this.of(s);
       if (s.target === "notify" || s.sight || !m.trouble || m.fails < FAILS) continue;
       const what = { "archestra-agents": "Archestra: агенти", "archestra-mcp": "Archestra: MCP връзки" }[s.name] ?? s.label;
-      add(`${s.name}/${Date.parse(m.failingSince!)}`, "alerts", `Няма данни от ${what}`, WHY[m.trouble], m.failingSince!);
+      add(`${s.name}/${Date.parse(m.failingSince!)}`, "alerts", `Няма данни от ${what}`, WHY[m.trouble], m.failingSince!, s.name === "board" ? undefined : s.system);
     }
     const bell = this.sources.find((s) => s.target === "notify");
     const m = bell && this.of(bell);
