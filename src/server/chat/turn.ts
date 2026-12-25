@@ -6,7 +6,7 @@ import type { ProblemRef } from "@/lib/repair";
 import { refSchema } from "../problems";
 import { apiJson } from "../auth";
 import { scrub } from "../scrub";
-import { type Briefing, wrap } from "./briefing";
+import { type Briefing, narrow, wrap } from "./briefing";
 import { MAX_INPUT, NeedsApproval, readJson } from "./wire.mts";
 import { type WorkersSettings, askWorkers, NotSentError, RoutingError, workersSettings } from "./workers.mts";
 
@@ -67,7 +67,7 @@ export async function chatResponse(request: Request, sessionToken: string, setti
       let receiving = false;
       try {
         emit({ type: "RUN_STARTED", threadId, runId });
-        const answer = await askWorkers(settings, { id: runId, text: briefing ? wrap(briefing, explain ? null : text, known?.told) : text, contextId }, signal, () => {
+        const answer = await askWorkers(settings, { id: runId, text: briefing ? wrap(briefing, explain ? null : text, known?.told, !known) : text, contextId }, signal, () => {
           receiving = true;
           emit({ type: "STEP_STARTED", stepName });
         });
@@ -76,7 +76,7 @@ export async function chatResponse(request: Request, sessionToken: string, setti
         if (clean.includes(settings.key) || /<\/?(?:think|thinking|reasoning)\b/i.test(clean)) throw new Error("unsafe answer");
         if (receiving) emit({ type: "STEP_FINISHED", stepName });
         if (!contextId && contexts.size >= 32) contexts.delete(contexts.keys().next().value!);
-        contexts.set(local, { id: answer.contextId, expires: Date.now() + TTL, told: briefing?.digest });
+        contexts.set(local, { id: answer.contextId, expires: Date.now() + TTL, told: briefing && !narrow(briefing, explain ? null : text) ? briefing.digest : known?.told });
         emit({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
         emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: clean });
         emit({ type: "TEXT_MESSAGE_END", messageId });

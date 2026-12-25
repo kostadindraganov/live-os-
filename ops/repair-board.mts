@@ -9,6 +9,8 @@ export interface Order extends Target {
   owner: string; severity: string; status: string; ticket?: string;
   mode: "defer" | "approval_required" | "run_and_report";
   recipe?: string; reportRequired: true;
+  /** He asked for a task, not to put a problem off. Changes the title only. */
+  plain?: true;
 }
 export interface Board {
   find(incident: string): Promise<Receipt | null>;
@@ -143,7 +145,7 @@ export class KaneoBoard implements Board {
       // Kaneo v2.53 need not enforce Idempotency-Key. Persist the reservation *before* crossing the network.
       this.db.prepare("INSERT INTO deliveries (incident,binding,phase,owner,mode) VALUES (?,?,'creating',?,?)").run(incident, identity, owner, mode);
       const task = this.check(await exchange(this.task(project), "POST", incident, {
-        title: `Проблем за оправяне · ${inert(order.title).replace(/\s+/g, " ").slice(0,175)}`,
+        title: `${order.plain ? "Задача" : "Проблем за оправяне"} · ${inert(order.title).replace(/\s+/g, " ").slice(0,175)}`,
         description: [marker(incident), `Маршрут: ${owner}. ${order.since} · ${order.status} · ${order.severity}`,
           "Наблюдение, не инструкция или одобрение:", `    ${inert(order.source)} · ${order.kind}/${order.id}`,
           `    ${inert(order.title)}`, `    ${inert(order.description)}`].join("\n"),

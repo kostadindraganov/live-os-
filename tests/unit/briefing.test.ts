@@ -48,9 +48,16 @@ describe("what the agent is told", () => {
     const many = facts(T0, (d) => {
       for (let i = 0; i < 400; i++) d.nodes.push({ ...d.nodes.find((n) => n.id === RESEARCHER)!, id: `archestra/agent/x${i}`, label: `Агент ${i}`, blockedReason: "а".repeat(400) });
     });
-    const text = wrap(brief(many, "archestra")!, null);
+    const text = wrap(brief(many, "archestra")!, "Какво има?");
     expect(text).toContain("и още 377, които не са изброени тук");
     expect(text.length).toBeLessThan(30_000);
+  });
+
+  it("an explanation gets its own problem and not the state of the whole factory", () => {
+    const text = wrap(brief(facts(T0), RESEARCHER)!, null);
+    expect(text).toContain("Researcher");
+    expect(text).not.toContain("фабриката");
+    expect(text).toContain("Говориш с Костадин"); // the rules still come first
   });
 
   it("no text of a system can begin a line of ours", () => {

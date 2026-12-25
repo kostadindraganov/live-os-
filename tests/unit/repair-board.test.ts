@@ -47,6 +47,9 @@ it("one deferred board task, no agent until an explicit fix, one confirmed hando
     const relay = { url: `${await listen(server)}/repairs`, key: read, origin: "https://board.invalid" };
     const later = await requestRepair(app, relay, target, problem, true, "later");
     expect(later.receipt).toMatchObject({ status: "deferred", id: "#52", url: "https://board.invalid/tasks/task_1" });
+    expect(task.title).toMatch(/^Проблем за оправяне/);
+    // "Направи таск" on the same problem finds this very task.
+    expect((await requestRepair(app, relay, target, problem, true, "task")).receipt).toEqual(later.receipt);
     expect(task.status).toBe("backlog"); expect(task.description).toContain("Health check 503");
     expect([tasks, actions]).toEqual([1, 0]);
     const pin = { ...target, incident: later.receipt!.incident };
