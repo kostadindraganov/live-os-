@@ -16,13 +16,14 @@ import { usePref } from "./prefs";
 import { ScoreStrip } from "./score-strip";
 import { LiveMap } from "./live-map-3d";
 import { useLive, useTree } from "./live-store";
+import { BelowMap } from "./below-map";
+import { Loading } from "./loading";
 import { NodePanel } from "./node-panel";
 import { SuppliesPart } from "./supplies";
 import { StateMark } from "./state-mark";
 
 const loadBrief = () => import("./brief-panel").then((m) => m.BriefPanel);
 const loadScore = () => import("./score-panel").then((m) => m.ScorePanel);
-const loadBelow = () => import("./below-map").then((m) => m.BelowMap);
 
 const LEGEND: { state: NodeState; active?: boolean; label: string }[] = [
   { state: "ok", active: true, label: ACTIVE_LABEL },
@@ -61,7 +62,6 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   const score = !selectedId && !away && !parking && !stock ? scores.find((id) => id === params.get("score")) : undefined;
   const { part: ScorePanel, failed: scoreFailed, retry: retryScore } = useChunk(loadScore, !!score);
   const { part: BriefPanel, failed: briefFailed, retry: retryBrief } = useChunk(loadBrief, away);
-  const { part: BelowMap } = useChunk(loadBelow, true);
   const panelKey = score ? `@${score}` : stock ? "@supplies" : parking ? "@garage" : away ? "@brief" : openOnMapId;
   const wasOpen = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -151,18 +151,18 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
       </div>
       <aside className={`over-map ${open ? "" : "max-lg:mt-8"}`} aria-label="Подробности">
         {score ? ScorePanel ? <ScorePanel id={score} close={() => select(null)} />
-          : <div role="status">{scoreFailed ? <button type="button" onClick={retryScore} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
+          : <Loading failed={scoreFailed} retry={retryScore} close={() => select(null)} />
           : stock ? <SuppliesPart close={() => select(null)} />
           : parking ? Garage ? <Garage rows={stopped} select={select} close={() => select(null)} />
-          : <div role="status">{garageFailed ? <button type="button" onClick={retryGarage} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
+          : <Loading failed={garageFailed} retry={retryGarage} close={() => select(null)} />
           : away && report ? BriefPanel ? <BriefPanel report={report} offline={offline} select={select} close={() => select(null)} />
-          : <div role="status">{briefFailed ? <button type="button" onClick={retryBrief} className="min-h-12 underline">Зареди отново</button> : "Зареждам…"}<button type="button" onClick={() => select(null)} className="ml-4 min-h-12 underline">Затвори</button></div>
+          : <Loading failed={briefFailed} retry={retryBrief} close={() => select(null)} />
           : <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />}
         {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
-        <div hidden={open}>{BelowMap && <BelowMap latest={latest} report={report} offline={offline} onSupplies={() => {
+        <div hidden={open}><BelowMap latest={latest} report={report} offline={offline} onSupplies={() => {
           opener.current = "#supplies-open";
           window.history.pushState(null, "", "/?view=supplies");
-        }} />}</div>
+        }} /></div>
       </aside>
     </div>
   );

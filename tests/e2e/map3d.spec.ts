@@ -23,6 +23,7 @@ test("initial JS and opt-in 3D each fit 180 kB gzip; no WebGL download on the de
   await page.goto("/");
   await expect(page.locator('.map-node[data-node="archestra"]')).toBeVisible();
   await expect(page.locator("canvas")).toHaveCount(0);
+  await page.waitForLoadState("networkidle"); // also what is asked for right after the first paint
   const initial = await Promise.all(scripts.splice(0));
   expect(initial.length).toBeGreaterThan(0);
   expect(initial.some((file) => file.includes("THREE.WebGLRenderer"))).toBe(false);
@@ -137,9 +138,11 @@ test("a low-memory device stays on the usable flat map without fetching the 3D c
   await page.addInitScript(() => Object.defineProperty(navigator, "deviceMemory", { value: 3 }));
   await login(page);
   const requested: string[] = [];
-  page.on("request", (r) => { if (r.resourceType() === "script") requested.push(r.url()); });
+  // Only the 3D code counts. A list that came on the screen may ask for its buttons at the same time.
+  page.on("response", (r) => { if (r.request().resourceType() === "script") void r.text().then((code) => { if (code.includes("THREE.WebGLRenderer")) requested.push(r.url()); }); });
   await enter(page);
   await expect(page.getByRole("status").filter({ hasText: /остава в 2D/ })).toBeVisible();
+  await page.waitForLoadState("networkidle");
   expect(requested).toEqual([]);
   await page.locator('.map-node[data-node="brain"]').click();
   await expect(page.locator("#node-title")).toHaveText("Brain");

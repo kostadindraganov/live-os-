@@ -1,8 +1,9 @@
 "use client";
-import { Clock3, Wrench } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Wrench } from "lucide-react";
+import { useRef, useState } from "react";
 import { REPAIR_LABEL, type ProblemRef, type RepairAction, type RepairRequest, type Result } from "@/lib/repair";
 import { leaveToLogin, useLiveStore, usePolling } from "./live-store";
+import { useSeen } from "./use-seen";
 
 export async function submitRepair(target: RepairRequest, csrf: string): Promise<Result> {
   try {
@@ -18,18 +19,6 @@ export const repairMessage = (r: Result) => r.receipt ? `${REPAIR_LABEL[r.receip
   : r.state === "changed" ? "Проблемът вече не е потвърден. Обнови картата."
   : "Няма потвърждение от борда. Проверявам статуса.";
 
-/** A list may hold hundreds of rows. Only a row that was really on the screen asks the server. */
-function useSeen(at: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [seen, setSeen] = useState(at);
-  useEffect(() => {
-    if (seen || !ref.current) return;
-    const watch = new IntersectionObserver((all) => { if (all.some((e) => e.isIntersecting)) setSeen(true); });
-    watch.observe(ref.current);
-    return () => watch.disconnect();
-  }, [seen]);
-  return { ref, seen };
-}
 const MOVING = new Set(["created", "working", "awaiting_approval"]);
 
 /**
@@ -40,7 +29,8 @@ export function Repair({ kind, id, incident, active = true, row = false, later =
   active?: boolean; row?: boolean; later?: boolean; name?: string;
 }) {
   const store = useLiveStore();
-  const { ref, seen } = useSeen(!row);
+  // A list may hold hundreds of rows. Only a row that was really on the screen asks the server.
+  const { ref, seen } = useSeen<HTMLDivElement>(!row);
   const [result, set] = useState<Result>();
   const [pressed, setPressed] = useState<RepairAction | null>(null);
   const [asked, setAsked] = useState(false);
@@ -73,7 +63,7 @@ export function Repair({ kind, id, incident, active = true, row = false, later =
         <Wrench aria-hidden="true" className="size-5 shrink-0" /> {pressed === "fix" ? "Проверявам…" : "Оправи"}
       </button>}
       {buttons && later && result?.problem && !receipt && <button type="button" disabled={!!pressed} className={`btn btn-plain ${small}`} onClick={() => void send("later")}>
-        <Clock3 aria-hidden="true" className="size-5 shrink-0" /> {pressed === "later" ? "Записвам…" : "Остави за по-късно"}
+        {pressed === "later" ? "Записвам…" : "Остави за по-късно"}
       </button>}
     </div>
   );
