@@ -116,10 +116,11 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
 
       <div className="px-6 pt-4 pb-6">
       <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "unknown" : state} active={isActive(node, now)}>{isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Статусът не се чете" : STATE_LABEL[state]}</StatePill>
-      {state === "blocked" && node.reminder && <p className="mt-4 text-lg font-bold">Напомняне: алармата беше заглушена. {node.reminder === "changed" ? "Причината вече е друга." : "Проблемът още стои."}</p>}
-      {(state === "blocked" || state === "snoozed") && (
-        <p className={`mt-4 rounded-xl border-l-4 px-4 py-4 text-lg ${state === "snoozed" ? "border-edge bg-hollow" : "border-blocked bg-blocked-wash"}`}>{node.blockedReason ?? "Системата не е посочила причина."}</p>
+      {state === "blocked" && (
+        <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
+      {state === "blocked" && node.reminder && <p className="mt-4 text-lg font-bold">Напомняне: алармата беше заглушена. {node.reminder === "changed" ? "Причината вече е друга." : "Проблемът още стои."}</p>}
+      {state === "snoozed" && <p className="mt-4 rounded-xl border-l-4 border-edge bg-hollow px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>}
       {(state === "blocked" || state === "affected" || state === "snoozed") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
