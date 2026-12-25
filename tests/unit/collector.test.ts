@@ -697,6 +697,40 @@ describe("collector: Notify events", () => {
     expect(items.map((i) => i.id)).toEqual(["notify/t2"]);
   });
 
+  it("#205-206: the real shape, without a channel field, reaches Доклади and Учене on the site, and TEST does not", async () => {
+    const e = (id: string, type: string, title: string, body: string) => ({ id, ts: T0 / 1000, type, source: "Agent", title, body });
+    events = { events: [
+      e("seq1", "info", "TEST", "Проба"), e("seq2", "info", "TEST", "Проба"), e("l0", "learning", "TEST урок", "Проба"),
+      e("r1", "info", "Дневен преглед", "Готово"), e("l1", "learning", "Днес научихме", "Един урок"), e("a1", "approval_request", "Трябва инструмент", ""),
+    ] };
+    const { c } = start();
+    await c.cycle();
+    expect(c.problems).toEqual([]);
+    const server = serve(c, READ_KEY);
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    vi.stubEnv("LIVEOS_DATA_MODE", "live");
+    vi.stubEnv("LIVEOS_ORIGIN", "http://localhost:3000");
+    vi.stubEnv("LIVEOS_PASSWORD", "p".repeat(20));
+    vi.stubEnv("NOTIFY_FEED_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}/feed`);
+    vi.stubEnv("NOTIFY_READ_KEY", READ_KEY);
+    try {
+      const { getChannel, getLatest } = await import("@/server/data");
+      const shown = async (channel: "alerts" | "reports" | "learning") => {
+        const view = await getChannel(channel);
+        expect(view).toMatchObject({ mode: "live", source: { state: "ok", rejected: 0 } });
+        return view.items.map((i) => [i.id, i.level, i.title, i.body]);
+      };
+      expect(await shown("learning")).toEqual([["notify/l1", "info", "Днес научихме", "Един урок"]]);
+      expect(await shown("reports")).toEqual([["notify/r1", "info", "Дневен преглед", "Готово"]]);
+      expect((await shown("alerts")).map(([id]) => id)).toEqual(["notify/a1"]);
+      expect((await getLatest()).latest).toMatchObject({ learning: { id: "notify/l1" }, reports: { id: "notify/r1" } });
+    } finally {
+      vi.unstubAllEnvs();
+      server.closeAllConnections();
+      server.close();
+    }
+  });
+
   it("never drops an event in silence", () => {
     for (const broken of [{}, event(1, { created_at: "yesterday" }), event(1, { channel: "new-channel", level: "info" }), event(1, { id: "" }), null]) {
       expect(() => readEvents([event(2), broken]), JSON.stringify(broken)).toThrow("another shape");
