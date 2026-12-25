@@ -42,7 +42,8 @@ export async function getStatus(): Promise<StatusView> {
   const now = Date.now();
   const view = snapshot.view();
   return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit,
-    nodes: statusPoller.health.state === "ok" ? groupFailures(view.nodes, now) : view.nodes };
+    // Poll health describes this read. The last accepted observations have their own deadlines.
+    nodes: groupFailures(view.nodes, now) };
 }
 
 /** What was done in Archestra, and which parts of it the collector is allowed to see. */
