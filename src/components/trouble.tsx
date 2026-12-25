@@ -1,12 +1,14 @@
 "use client";
 
-import { ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
+import { BellOff, ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
 import { type Tree, ageText, isActive, stateOf, summarize } from "@/lib/state";
 import { blockedNote, where } from "@/lib/incident-note";
 import { useLive, useTree } from "./live-store";
 import { StateMark } from "./state-mark";
+
+const day = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
   const fresh = node.observedAt && stateOf({ ...node, kind: "other" }, now) !== "unknown";
@@ -18,7 +20,7 @@ export function TroubleGroups() {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, unknown, withIssues } = summarize(nodes, now);
+  const { blocked, snoozed, unknown, withIssues } = summarize(nodes, now);
   const rows = (list: NodeView[], note: (node: NodeView) => string) => (
     <ul className="divide-y divide-edge">
       {list.map((node) => (
@@ -36,6 +38,7 @@ export function TroubleGroups() {
     </ul>
   );
   const folded = [
+    { id: "snoozed", title: "Заглушени", Icon: BellOff, list: snoozed, note: (n: NodeView) => `Напомняне на ${day.format(n.snoozedUntil)}. ${blockedNote(tree, n, now)}` },
     { id: "unknown", title: "Без свежи данни", Icon: CircleHelp, list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
   ];

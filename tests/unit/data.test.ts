@@ -541,6 +541,7 @@ it("one recent root keeps its ten effects when a poll fails or is unreadable, bu
   }));
   const load = vi.fn().mockResolvedValueOnce(snap(0, [node("archestra", { state: "blocked", kind: "system" }), ...children]))
     .mockRejectedValueOnce(new Error("offline")).mockResolvedValue({});
+  vi.stubGlobal("__liveosDb", (await import("@/server/db")).openDb(":memory:"));
   vi.stubGlobal("__liveosStore", { mode: "live", snapshot, statusPoller: new Poller("status", load, snapshot) });
   for (const [age, source] of [[0, "ok"], [30_000, "failing"], [60_000, "invalid"]] as const) {
     vi.setSystemTime(T0 + age);

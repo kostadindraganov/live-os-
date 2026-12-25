@@ -47,6 +47,9 @@ export default defineConfig({
   reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : [["list"]],
   use: { baseURL: "http://localhost:3101", locale: "bg-BG", timezoneId: "Europe/Sofia", trace: "retain-on-failure" },
   webServer: [
+    // Quiet alarms are kept on the server, so their test has a source and a server of its own.
+    { command: "node tests/e2e/fake-source.mjs 3198", url: "http://localhost:3198/ready", reuseExistingServer: false },
+    app(3128, { LIVEOS_DATA_MODE: "live", ARCHESTRA_STATUS_URL: "http://localhost:3198/status", ARCHESTRA_READ_KEY: "e2e-read-key" }),
     { command: "node tests/e2e/fake-source.mjs", url: "http://localhost:3190/ready", reuseExistingServer: false },
     app(3101, { LIVEOS_DATA_MODE: "mock" }),
     app(3102, {

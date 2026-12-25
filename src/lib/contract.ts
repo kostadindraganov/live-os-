@@ -143,6 +143,10 @@ export interface SourceHealth {
 
 export interface NodeView extends Omit<SourceNode, "observedAt"> {
   cause?: { root: string; via: string; until: number };
+  /** He knows about this problem and asked for quiet until then. */
+  snoozedUntil?: number;
+  /** It was quiet and is back: the time came, or the reason is another one. */
+  reminder?: "due" | "changed";
   /** null: nothing has ever reported this system. */
   observedAt: string | null;
 }

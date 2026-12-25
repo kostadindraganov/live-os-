@@ -26,13 +26,13 @@ export function Diagnosis({ feed, feedOnline }: { feed: SourceHealth; feedOnline
   const source = useLive((s) => s.status.source);
   const online = useLive((s) => s.online);
   const now = useLive((s) => s.now);
-  const { blocked, unknown, withIssues, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, unknown, withIssues, notConnected } = summarize(nodes, now);
   const doubt = doubtAbout(source, now, online);
   return (
     <>
       <section aria-labelledby="now-title" className="mt-8">
         <h2 id="now-title" className="text-2xl font-bold">Грешки сега</h2>
-        {blocked.length + unknown.length + withIssues.length > 0 ? (
+        {blocked.length + snoozed.length + unknown.length + withIssues.length > 0 ? (
           <TroubleGroups />
         ) : (
           <p className="mt-4 text-lg text-soft">

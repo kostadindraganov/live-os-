@@ -23,6 +23,10 @@ export function openDb(path: string): DatabaseSync {
       confirmed INTEGER NOT NULL DEFAULT 0
     ) STRICT;
     CREATE INDEX IF NOT EXISTS repair_targets ON repair_orders(kind, target, started);
+    -- One quiet alarm per part. It always has an end.
+    CREATE TABLE IF NOT EXISTS snoozes (
+      node TEXT PRIMARY KEY, since TEXT NOT NULL, reason TEXT NOT NULL, until INTEGER NOT NULL
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS visits (
       mode TEXT PRIMARY KEY,
       previous_at INTEGER,

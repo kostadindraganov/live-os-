@@ -13,6 +13,7 @@ import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
 import { KIND, Tile } from "./tile";
+import { Remind } from "./remind";
 import { BeforeProblem } from "./before-problem";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
@@ -73,7 +74,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const KindMark = agent ? roleIcon(node.role ?? "") : DefaultMark;
   const tint = onMap ? glazeOf(node.id) : kindColor;
   const skills = groups.get("skill")?.length;
-  const troubledNow = state === "blocked" || state === "unknown" || (state === "ok" && node.issues > 0) || blockedInside > 0;
+  const troubledNow = state === "blocked" || state === "snoozed" || state === "unknown" || (state === "ok" && node.issues > 0) || blockedInside > 0;
 
   const facts: [string, string | undefined, LucideIcon?][] = [
     ["Скилове", skills?.toString(), WandSparkles],
@@ -117,7 +118,9 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
-      {(state === "blocked" || state === "affected") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
+      {state === "blocked" && node.reminder && <p className="mt-4 text-lg font-bold">Напомняне: алармата беше заглушена. {node.reminder === "changed" ? "Причината вече е друга." : "Проблемът още стои."}</p>}
+      {state === "snoozed" && <p className="mt-4 rounded-xl border-l-4 border-edge bg-hollow px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>}
+      {(state === "blocked" || state === "affected" || state === "snoozed") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
@@ -127,6 +130,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         {troubledNow && <ExplainButton id={node.id} label={node.label} />}
         {!cause && <Repair key={node.id} kind="node" id={node.id} active={state === "blocked"} />}
       </div>
+      <Remind key={`remind ${node.id}`} node={node} />
       {(node.about || agent) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
       {hub && <AgentRoster agents={agents} now={now} onSelect={onSelect} />}
       {cause && <button type="button" data-cause={cause.id} onClick={() => onSelect(cause.id)}
@@ -140,7 +144,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}</ul>
       </section>}
 
-      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] wrap-anywhere gap-x-4 gap-y-3 text-lg">
+      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(55%)] gap-x-4 [&_dd]:wrap-anywhere gap-y-3 text-lg">
         {facts.map(([name, value, Icon]) => value && (
           <div key={name} className="contents">
             <dt className="flex items-center gap-3 text-soft">{Icon && <Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />}{name}</dt>

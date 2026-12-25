@@ -2,7 +2,9 @@ import "server-only";
 import type { ActivityView, ChannelId, ChannelView, FeedItem, LatestView, StatusView } from "@/lib/contract";
 import { dedupe } from "@/lib/dedupe";
 import { groupFailures } from "./causes";
+import { db } from "./db";
 import { env } from "./env";
+import { withSnoozes } from "./snoozes";
 import { FeedKeeper, SnapshotKeeper } from "./keepers";
 import { Poller } from "./poller";
 import { fetchJson } from "./sources/http";
@@ -43,7 +45,7 @@ export async function getStatus(): Promise<StatusView> {
   const view = snapshot.view();
   return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit, supplies: snapshot.supplies,
     // Poll health describes this read. The last accepted observations have their own deadlines.
-    nodes: groupFailures(view.nodes, now) };
+    nodes: withSnoozes(db(), groupFailures(view.nodes, now), now) };
 }
 
 /** What changed lately. Asked only under a problem, so it does not travel with every look at the map. */

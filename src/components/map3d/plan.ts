@@ -23,7 +23,7 @@ export interface Site {
 
 export interface Road { from: Site; to: Site; active: boolean; stale: boolean }
 export type Plan3D = ReturnType<typeof plan3D>;
-const RANK = { blocked: 0, affected: 1, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
+const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
 
 /** A unit stands on its own. Neither its faults nor those of its children also belong on the hub. */
 function contents(tree: Tree, now: number, fresh: boolean, after: number) {

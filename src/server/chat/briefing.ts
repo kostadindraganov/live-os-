@@ -35,7 +35,7 @@ function nodeFacts(node: NodeView, tree: Tree, { status, messages, activity }: F
     име: node.label, вид: KIND_LABEL[node.kind][0], част_от: topAncestor(tree, node.id)?.label,
     състояние: STATE_LABEL[state],
     ...(state === "unknown" ? { последно_известно_състояние: STATE_LABEL[node.state] } : {}),
-    причина_според_системата: state === "blocked" ? node.blockedReason ?? "не е посочена" : undefined,
+    причина_според_системата: state === "blocked" || state === "snoozed" ? node.blockedReason ?? "не е посочена" : undefined,
     описание: node.about, последни_данни: node.observedAt ?? "никога", последно_ползвано: node.lastUsedAt,
     дребни_грешки: node.issues || undefined, код_от_последното_пускане: node.exitCode, следващо_пускане: node.nextRunAt,
     инструменти: node.toolsCount, обхват: node.scope,
@@ -58,7 +58,7 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
   const node = nodeId ? tree.byId.get(nodeId) : undefined;
   if (nodeId && !node) return null;
 
-  const { blocked, stopped, unknown, notConnected, withIssues } = summarize(status.nodes, now);
+  const { blocked, snoozed, stopped, unknown, notConnected, withIssues } = summarize(status.nodes, now);
   const place = (n: NodeView) => {
     const top = topAncestor(tree, n.id);
     return top && top !== n ? `${n.label} (${top.label})` : n.label;
@@ -66,6 +66,7 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
   const stable = {
     системи: tree.top.map((n) => `${n.label}: ${STATE_LABEL[stateOf(n, now)]}`),
     с_проблем: some(blocked.map((n) => ({ име: place(n), причина: cut(n.blockedReason, 200) ?? "не е посочена" })), MANY),
+    заглушени_от_костадин_но_още_стоят: some(snoozed.map((n) => ({ име: place(n), причина: cut(n.blockedReason, 200) ?? "не е посочена" })), MANY),
     без_свежи_данни: some(unknown.map(place), MANY),
     още_не_са_свързани: notConnected.map((n) => n.label),
     с_дребни_грешки: some(withIssues.map(place), MANY),

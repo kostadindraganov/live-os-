@@ -20,7 +20,7 @@ export function untilText(iso: string, now: number): string {
 
 /** What needs attention first, then by name. */
 export function scriptsOf(nodes: NodeView[], now: number): { trouble: NodeView[]; fine: NodeView[] } {
-  const rank = (n: NodeView) => ({ blocked: 0, affected: 1, stopped: 1, unknown: 2, not_connected: 3, ok: n.issues > 0 ? 1 : 4 })[stateOf(n, now)];
+  const rank = (n: NodeView) => ({ blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, not_connected: 3, ok: n.issues > 0 ? 1 : 4 })[stateOf(n, now)];
   const scripts = nodes.filter((n) => n.kind === "script")
     .toSorted((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg"));
   return { trouble: scripts.filter((n) => rank(n) < 4), fine: scripts.filter((n) => rank(n) === 4) };
