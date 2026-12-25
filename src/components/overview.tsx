@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { MAX_EXTRA, WIDE } from "@/lib/layout";
-import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, summarize, topAncestor, verdict } from "@/lib/state";
+import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, mapAncestor, summarize, verdict } from "@/lib/state";
 import { LiveMap } from "./live-map";
 import { useLive, useTree } from "./live-store";
 import { NodePanel } from "./node-panel";
@@ -35,13 +35,16 @@ export function Overview() {
     opener.current = `[data-${kind}="${CSS.escape(id)}"]`;
     select(id);
   };
-  const openTopId = selectedId ? topAncestor(tree, selectedId)?.id : undefined;
+  const openOnMapId = selectedId ? mapAncestor(tree, selectedId)?.id : undefined;
   const wasOpen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const closed = wasOpen.current;
-    wasOpen.current = openTopId;
-    if (closed === undefined || openTopId !== undefined) return;
-    const find = (selector: string | null) => (selector ? document.querySelector<HTMLElement>(selector) : null);
+    wasOpen.current = openOnMapId;
+    if (closed === undefined || openOnMapId !== undefined) return;
+    const find = (selector: string | null) => {
+      const element = selector ? document.querySelector<HTMLElement>(selector) : null;
+      return element?.checkVisibility() ? element : null; // an MCP may have been folded away meanwhile
+    };
     const heading = find("#attention-title");
     if (selectedId === null) {
       // Closed by button or by Back: go back to where it was opened, else to its building, else to the list.
@@ -51,7 +54,7 @@ export function Overview() {
       // The open part was removed by a refresh and took the focus with it.
       heading?.focus();
     }
-  }, [openTopId, selectedId]);
+  }, [openOnMapId, selectedId]);
 
   const { unknown, notConnected, blocked } = summarize(nodes, now);
   const rest = [
@@ -67,7 +70,7 @@ export function Overview() {
         <h1 className="relative z-10 text-[2.1rem] leading-[1.1] font-extrabold tracking-tight sm:text-5xl" data-testid="verdict">{verdict(nodes, now, doubt)}</h1>
         {rest.length > 0 && <p className="relative z-10 mt-2 text-lg text-soft">{rest.join(" ")}</p>}
         <div className="mt-6 sm:mt-2">
-          <LiveMap selectedTopId={openTopId} onSelect={openFrom("node")} />
+          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} />
         </div>
         {hidden > 0 && (
           <p className="mt-3">

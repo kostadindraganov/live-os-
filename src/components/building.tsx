@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { NodeState } from "@/lib/state";
 
 /**
@@ -17,6 +17,7 @@ function Box({ x, y, z = 0, w, d, h, plate }: { x: number; y: number; z?: number
     <>
       <polygon className="l" points={poly(P(x, y + d, z), P(x + w, y + d, z), P(x + w, y + d, t), P(x, y + d, t))} />
       <polygon className="r" points={poly(P(x + w, y, z), P(x + w, y + d, z), P(x + w, y + d, t), P(x + w, y, t))} />
+      {!plate && <polygon className="shade" points={poly(P(x, y + d, z), P(x + w, y + d, z), P(x + w, y, z), P(x + w, y, t), P(x + w, y + d, t), P(x, y + d, t))} />}
       <polygon className={plate ? "t plate" : "t"} points={poly(P(x, y, t), P(x + w, y, t), P(x + w, y + d, t), P(x, y + d, t))} />
     </>
   );
@@ -25,9 +26,11 @@ function Box({ x, y, z = 0, w, d, h, plate }: { x: number; y: number; z?: number
 function Drum({ x, y, z = 0, r, h, cap = "t" }: { x: number; y: number; z?: number; r: number; h: number; cap?: "t" | "a" }) {
   const [cx, cy] = [R((x - y) * COS), R((x + y) * 0.5 - z)];
   const [rx, ry] = [R(r * 1.2247), R(r * 0.7071)];
+  const wall = `M${cx - rx},${cy - h} L${cx - rx},${cy} A${rx},${ry} 0 0 0 ${cx + rx},${cy} L${cx + rx},${cy - h} Z`;
   return (
     <>
-      <path className="c" d={`M${cx - rx},${cy - h} L${cx - rx},${cy} A${rx},${ry} 0 0 0 ${cx + rx},${cy} L${cx + rx},${cy - h} Z`} />
+      <path className="c" d={wall} />
+      <path className="shade-round" d={wall} />
       <ellipse className={cap} cx={cx} cy={cy - h} rx={rx} ry={ry} />
     </>
   );
@@ -36,7 +39,13 @@ function Drum({ x, y, z = 0, r, h, cap = "t" }: { x: number; y: number; z?: numb
 function Dome({ x, y, z = 0, r }: { x: number; y: number; z?: number; r: number }) {
   const [cx, cy] = [R((x - y) * COS), R((x + y) * 0.5 - z)];
   const [rx, ry] = [R(r * 1.2247), R(r * 0.7071)];
-  return <path className="d" d={`M${cx - rx},${cy} A${rx},${rx} 0 0 1 ${cx + rx},${cy} A${rx},${ry} 0 0 1 ${cx - rx},${cy} Z`} />;
+  const shell = `M${cx - rx},${cy} A${rx},${rx} 0 0 1 ${cx + rx},${cy} A${rx},${ry} 0 0 1 ${cx - rx},${cy} Z`;
+  return (
+    <>
+      <path className="d" d={shell} />
+      <path className="shade-dome" d={shell} />
+    </>
+  );
 }
 
 /** Slope that falls along x: the classic saw-tooth factory roof. */
@@ -222,6 +231,16 @@ const SHAPES: Record<string, ReactNode> = {
       </g>
     </>
   ),
+  // A plug: something connected to Archestra.
+  mcp: (
+    <>
+      <Box x={-30} y={-28} w={54} d={50} h={20} />
+      <OnLeft x={-22} w={38} y={22} z={7} h={6} />
+      <Box x={-20} y={-18} z={20} w={34} d={30} h={12} />
+      <Drum x={-12} y={-3} z={32} r={5} h={26} cap="a" />
+      <Drum x={6} y={-3} z={32} r={5} h={26} cap="a" />
+    </>
+  ),
   // Anything newly discovered.
   other: (
     <>
@@ -249,11 +268,29 @@ function Pegs({ pegs }: { pegs: Peg[] }) {
   });
 }
 
-export function Building({ id, state, active, pegs = [] }: { id: string; state: NodeState; active: boolean; pegs?: Peg[] }) {
+/** A glaze of its own for every connected system. No reds: red means stopped. No cobalt: that means working now. */
+const GLAZE: Record<string, string> = {
+  archestra: "#e5a31c", brain: "#8b66d8", register: "#43a35f", corpus: "#17a2b8", omnigraph: "#8fae2b",
+  ninerouter: "#4ba3dd", baalda: "#b565b9", trueforge: "#c77f35", nod: "#4f94a3", openmausbot: "#7b83cf",
+  "ops-scripts": "#279c80", coolify: "#9a78d4", proxmox: "#a68253", vault: "#77839a",
+};
+const SPARE = ["#2fa9a0", "#7f6fd6", "#5aa845", "#d6a02f", "#a95fc4", "#3b93b5", "#b98a3a", "#6d9a7f"];
+/** The same name always gets the same colour. */
+export const glazeOf = (id: string) =>
+  GLAZE[id] ?? SPARE[[...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % SPARE.length]!;
+
+export function Building({ id, shape = id, state, active, pegs = [] }: {
+  id: string;
+  shape?: string;
+  state: NodeState;
+  active: boolean;
+  pegs?: Peg[];
+}) {
   return (
-    <svg className="bld" data-state={state} data-active={active} viewBox="-90 -110 180 170" aria-hidden="true" focusable="false">
-      <Box x={-50} y={-50} z={-6} w={100} d={100} h={6} plate />
-      {SHAPES[id] ?? SHAPES.other}
+    <svg className="bld" style={{ "--glaze": glazeOf(id) } as CSSProperties} data-state={state} data-active={active} viewBox="-90 -110 180 170" aria-hidden="true" focusable="false">
+      <polygon className="ground-shadow" points={poly(P(-46, -40, -14), P(60, -40, -14), P(60, 62, -14), P(-46, 62, -14))} />
+      <g className="base"><Box x={-50} y={-50} z={-9} w={100} d={100} h={9} plate /></g>
+      {SHAPES[shape] ?? SHAPES.other}
       <Pegs pegs={pegs} />
     </svg>
   );
@@ -264,15 +301,22 @@ export function BuildingDefs() {
   return (
     <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
       <defs>
+        {/* Light and shadow only, laid over the glaze. */}
+        <linearGradient id="bld-face" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.3" />
+          <stop offset="0.5" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="1" stopColor="#1b2740" stopOpacity="0.16" />
+        </linearGradient>
         <linearGradient id="bld-round">
-          <stop offset="0" stopColor="#f4f6fa" />
-          <stop offset="0.45" stopColor="#e4e9f1" />
-          <stop offset="1" stopColor="#bcc7d8" />
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.1" />
+          <stop offset="0.28" stopColor="#ffffff" stopOpacity="0.6" />
+          <stop offset="0.6" stopColor="#1b2740" stopOpacity="0.02" />
+          <stop offset="1" stopColor="#1b2740" stopOpacity="0.32" />
         </linearGradient>
         <radialGradient id="bld-dome" cx="0.34" cy="0.24" r="0.85">
-          <stop offset="0" stopColor="#ffffff" />
-          <stop offset="0.5" stopColor="#ebeff5" />
-          <stop offset="1" stopColor="#b9c4d6" />
+          <stop offset="0" stopColor="#ffffff" stopOpacity="0.85" />
+          <stop offset="0.45" stopColor="#ffffff" stopOpacity="0.1" />
+          <stop offset="1" stopColor="#1b2740" stopOpacity="0.34" />
         </radialGradient>
       </defs>
     </svg>

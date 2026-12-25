@@ -1,10 +1,13 @@
 "use client";
 
+import { Building2, User, Users, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { NodeView } from "@/lib/contract";
-import { NARROW, type Plan, WIDE, place } from "@/lib/layout";
-import { ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, isActive, stateOf } from "@/lib/state";
-import { Building, type Peg } from "./building";
+import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
+import {
+  ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, isActive, isUnit, scopeText, stateOf,
+} from "@/lib/state";
+import { Building, type Peg, glazeOf } from "./building";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
 const RANK = { blocked: 0, unknown: 1, ok: 2, not_connected: 3 } as const;
@@ -50,9 +53,18 @@ function usePulse(): [playing: string | null, finish: () => void] {
   return [playing, () => store.setState({ pulse: { generation, map: null } })];
 }
 
-function Ground({ plan, ids, className, pulse, onPulseEnd }: {
+/** The road from Archestra: down between the columns, then along the row to the unit. */
+function road(plan: Plan, from: { x: number; y: number }, to: { x: number; y: number }): string {
+  const x = plan.dock.trunk;
+  const turn = plan === NARROW ? 4 : 1.6;
+  const side = to.x < x ? -turn : turn;
+  return `M${from.x},${from.y} Q${x},${from.y + turn * 2} ${x},${from.y + turn * 5} L${x},${to.y - turn} Q${x},${to.y} ${x + side},${to.y} L${to.x},${to.y}`;
+}
+
+function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
   plan: Plan;
-  ids: string[];
+  placed: Placed;
+  units: NodeView[];
   className: string;
   pulse: string | null;
   onPulseEnd: () => void;
@@ -60,13 +72,34 @@ function Ground({ plan, ids, className, pulse, onPulseEnd }: {
   const links = useLive((s) => s.status.links);
   const now = useLive((s) => s.now);
   const { byId } = useTree();
-  const { rows, spots } = place(plan, ids);
+  const { rows, spots } = placed;
   const height = rows * plan.rowRatio * 100;
   const scale = plan === NARROW ? 2.1 : 1;
+
+  const core = spots.get("archestra");
+  const roads = !core ? [] : units.flatMap((unit) => {
+    const at = spots.get(unit.id);
+    if (!at) return [];
+    const d = road(plan, { x: core.x, y: (core.y / 100) * height }, { x: at.x, y: (at.y / 100) * height });
+    return [{ id: unit.id, d, state: stateOf(unit, now), live: isActive(unit, now) }];
+  });
+  const all = roads.map((r) => r.d).join(" ");
 
   return (
     <svg className={`absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} aria-hidden="true">
       <Terrain height={height} />
+      {roads.length > 0 && (
+        <g data-roads={roads.length}>
+          <path className="path-bed" d={all} strokeWidth={0.95 * scale} transform="translate(0 0.18)" />
+          <path className="path-top" d={all} strokeWidth={0.7 * scale} />
+          {roads.filter((r) => r.live).map((r) => (
+            <g key={r.id} data-road={r.id}>
+              <path className="path-live" d={r.d} strokeWidth={0.32 * scale} />
+              {pulse && <path key={pulse} className="path-pulse" d={r.d} pathLength={100} strokeWidth={0.34 * scale} onAnimationEnd={onPulseEnd} />}
+            </g>
+          ))}
+        </g>
+      )}
       {links.map((link) => {
         const [a, b] = [spots.get(link.from), spots.get(link.to)];
         const [from, to] = [byId.get(link.from), byId.get(link.to)];
@@ -104,17 +137,53 @@ function Ground({ plan, ids, className, pulse, onPulseEnd }: {
   );
 }
 
-function MapNode({ node, narrow, wide, pressed, onSelect }: {
+const SCOPE_ICON: Record<string, typeof Users> = { org: Building2, team: Users, personal: User };
+
+/** What a healthy MCP shows under its name: how many tools it gives, and to whom. */
+function UnitFacts({ node }: { node: NodeView }) {
+  const Icon = node.scope ? SCOPE_ICON[node.scope] : undefined;
+  if (node.toolsCount === undefined && !node.scope) return STATE_LABEL.ok;
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="sr-only">{STATE_LABEL.ok}. </span>
+      {node.toolsCount !== undefined && (
+        <span className="inline-flex items-center gap-0.5" data-tools={node.toolsCount}>
+          <Wrench aria-hidden="true" className="size-3.5" />
+          <span className="num">{node.toolsCount}</span>
+          <span className="sr-only"> инструмента. </span>
+        </span>
+      )}
+      {node.scope && (Icon
+        ? <span title={`Обхват: ${scopeText(node.scope)}`} data-scope={node.scope}><Icon aria-hidden="true" className="size-3.5" /><span className="sr-only">Обхват: {scopeText(node.scope)}</span></span>
+        : <span className="sr-only">Обхват: {scopeText(node.scope)}</span>)}
+    </span>
+  );
+}
+
+const WAVE = { blocked: "var(--color-blocked)", unknown: "#78869d", not_connected: "#78869d" } as const;
+
+function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
   node: NodeView;
-  narrow: { x: number; y: number };
-  wide: { x: number; y: number };
+  narrow: { x: number; y: number } | undefined;
+  wide: { x: number; y: number } | undefined;
   pressed: boolean;
+  /** The snapshot whose traffic is being shown right now, if any. */
+  pulse: string | null;
+  /** It was not there when the map was opened. */
+  isNew: boolean;
   onSelect: (id: string) => void;
 }) {
   const now = useLive((s) => s.now);
   const tree = useTree();
   const state = stateOf(node, now);
-  const below = descendants(tree, node.id);
+  const unit = isUnit(node);
+  const active = isActive(node, now);
+  // A change of state is an event too. It is noticed here once and shown once.
+  const [shown, setShown] = useState({ state, changes: 0 });
+  if (shown.state !== state) setShown({ state, changes: shown.changes + 1 });
+  const [arriving, setArriving] = useState(isNew);
+  // MCP servers stand on the map themselves, so Archestra does not count them a second time.
+  const below = descendants(tree, node.id).filter((n) => !isUnit(n));
   const pegs: Peg[] = below
     .map((n) => ({ id: n.id, state: stateOf(n, now), active: isActive(n, now) }))
     .sort((a, b) => RANK[a.state] - RANK[b.state]);
@@ -124,23 +193,30 @@ function MapNode({ node, narrow, wide, pressed, onSelect }: {
   const line =
     state === "unknown" && node.observedAt ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
-    : isActive(node, now) ? ACTIVE_LABEL
+    : unit && state === "ok" ? <UnitFacts node={node} />
+    : active ? ACTIVE_LABEL
     : STATE_LABEL[state];
 
   return (
     <button
       type="button"
-      className="map-node flex flex-col items-center text-center"
-      style={{ "--nx": `${narrow.x}%`, "--ny": `${narrow.y}%`, "--wx": `${wide.x}%`, "--wy": `${wide.y}%` } as CSSProperties}
+      className={`map-node flex flex-col items-center text-center ${unit ? "map-unit" : ""} ${narrow ? "" : "only-wide"} ${wide ? "" : "only-narrow"}`}
+      style={{ "--nx": `${narrow?.x}%`, "--ny": `${narrow?.y}%`, "--wx": `${wide?.x}%`, "--wy": `${wide?.y}%` } as CSSProperties}
       data-core={node.id === "archestra"}
       data-node={node.id}
       data-state={state}
       aria-pressed={pressed}
       onClick={() => onSelect(node.id)}
     >
-      <span className="relative block">
-        <Building id={node.id} state={state} active={isActive(node, now)} pegs={pegs} />
-        {blocked > 0 ? (
+      <span className={`relative block ${arriving ? "arrive" : ""}`} onAnimationEnd={(e) => e.animationName === "arrive" && setArriving(false)}>
+        {shown.changes > 0 && (
+          <span key={shown.changes} className="wave" data-event="state" style={{ "--wave": state === "ok" ? glazeOf(node.id) : WAVE[state] } as CSSProperties} />
+        )}
+        {active && pulse && <span key={pulse} className="wave" data-event="traffic" style={{ "--wave": "var(--color-cobalt)" } as CSSProperties} />}
+        <span key={active && pulse ? pulse : "still"} className={`block ${active && pulse ? "hop" : ""}`}>
+          <Building id={node.id} shape={unit ? "mcp" : node.id} state={state} active={active} pegs={pegs} />
+        </span>
+        {unit ? null : blocked > 0 ? (
           <span className="num map-badge grid size-7 place-items-center rounded-full bg-blocked text-base font-bold text-white ring-3 ring-white">
             {blocked}
             <span className="sr-only"> спрени</span>
@@ -152,32 +228,66 @@ function MapNode({ node, narrow, wide, pressed, onSelect }: {
           </span>
         ) : null}
       </span>
-      <span className="map-label halo mt-0.5 text-[0.95rem] leading-tight font-bold sm:text-[1.05rem]">{node.label}</span>
-      <span className={`map-label halo text-[0.82rem] leading-tight sm:text-[0.95rem] ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
+      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-[0.85rem] lg:text-[0.95rem]" : "text-[0.95rem] sm:text-[1.05rem]"}`}>{node.label}</span>
+      <span className={`map-label halo leading-tight ${unit ? "text-[0.8rem] lg:text-[0.88rem]" : "text-[0.82rem] sm:text-[0.95rem]"} ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>
     </button>
   );
 }
 
-export function LiveMap({ selectedTopId, onSelect }: { selectedTopId: string | undefined; onSelect: (id: string) => void }) {
-  const { top } = useTree();
-  const ids = top.map((n) => n.id);
+export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefined; onSelect: (id: string) => void }) {
+  const tree = useTree();
+  const now = useLive((s) => s.now);
+  const ids = tree.top.map((n) => n.id);
+  const units = dockOrder(tree, now);
+  const unitIds = units.map((n) => n.id);
+  const [showAll, setShowAll] = useState(false);
+  const [known] = useState(() => new Set([...ids, ...unitIds]));
   const [pulse, endPulse] = usePulse();
-  const narrow = place(NARROW, ids);
-  const wide = place(WIDE, ids);
+  const narrow = place(NARROW, ids, unitIds, showAll);
+  const wide = place(WIDE, ids, unitIds, showAll);
+  const stopped = units.filter((n) => stateOf(n, now) === "blocked").length;
+  const foldable = [
+    units.length > NARROW.dock.shown || "only-wide",
+    units.length > WIDE.dock.shown || "only-narrow",
+  ].filter((c) => c !== true);
+
   return (
-    <div
-      className="map"
-      style={{ "--ratio-narrow": narrow.rows * NARROW.rowRatio, "--ratio-wide": wide.rows * WIDE.rowRatio } as CSSProperties}
-    >
-      <Ground plan={NARROW} ids={ids} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
-      <Ground plan={WIDE} ids={ids} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
-      {top.map((node) => {
-        const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
-        if (!n || !w) return null;
-        return <MapNode key={node.id} node={node} narrow={n} wide={w} pressed={node.id === selectedTopId} onSelect={onSelect} />;
-      })}
-    </div>
+    <>
+      <div
+        className="map"
+        style={{ "--ratio-narrow": narrow.rows * NARROW.rowRatio, "--ratio-wide": wide.rows * WIDE.rowRatio } as CSSProperties}
+      >
+        <Ground plan={NARROW} placed={narrow} units={units} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
+        <Ground plan={WIDE} placed={wide} units={units} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
+        {[...tree.top, ...units].map((node) => {
+          const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
+          if (!n && !w) return null;
+          return (
+            <MapNode
+              key={node.id} node={node} narrow={n} wide={w} pressed={node.id === selectedId}
+              pulse={pulse} isNew={!known.has(node.id)} onSelect={onSelect}
+            />
+          );
+        })}
+        {units.length > 0 && (
+          <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
+            MCP сървъри към Archestra <span className="num font-medium text-soft">{units.length}</span>
+            {stopped > 0 && <span className="text-blocked">, {stopped === 1 ? "1 спрян" : `${stopped} спрени`}</span>}
+          </h2>
+        )}
+      </div>
+      {foldable.length < 2 && (
+        <button
+          type="button"
+          aria-expanded={showAll}
+          onClick={() => setShowAll(!showAll)}
+          className={`mt-2 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4 ${foldable.join(" ")}`}
+        >
+          {showAll ? "Покажи по-малко MCP сървъри" : `Покажи всички ${units.length} MCP сървъра`}
+        </button>
+      )}
+    </>
   );
 }

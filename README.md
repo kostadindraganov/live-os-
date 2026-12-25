@@ -26,6 +26,7 @@ ops-scripts ──JSON, read-only key──> Live OS server ──checked fields
 |---|---|
 | `src/lib/contract.ts` | The data contract. Everything that crosses a boundary is defined here. |
 | `src/lib/state.ts` | Working / stopped / unknown / not connected, and the wording. |
+| `collector/` | The program for ops-scripts that reads the systems and serves the data. |
 | `src/lib/pillars.ts`, `layout.ts` | The 14 known systems and where they stand on the map. |
 | `src/server/` | Login, sessions, sources, and the keepers that hold the last good state. Never reaches the browser. |
 | `src/components/building.tsx` | The isometric buildings, one silhouette per system. |

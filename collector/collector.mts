@@ -1,0 +1,190 @@
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import type { Config, TargetName } from "./config.mts";
+import { ReadError, type Trouble } from "./http.mts";
+import { type Item, type Link, type Reading, type Row, archestraAgents, archestraMcp, coolify, ninerouter, notify, trueforge } from "./readers.mts";
+
+export const POLL_MS = 60_000;
+/** One missed answer is not an alarm. Three in a row, about 3 minutes, are. */
+export const FAILS = 3;
+
+type Seen = Row & { observedAt: string };
+interface Memory {
+  rows: Seen[];
+  links: Link[];
+  items: Item[];
+  /** The last time it was read. null: never. */
+  readAt: string | null;
+  fails: number;
+  trouble: Trouble | null;
+  failingSince: string | null;
+}
+interface Source { name: string; target: TargetName; system: string; label: string; read: () => Promise<Reading> }
+
+const EMPTY: Memory = { rows: [], links: [], items: [], readAt: null, fails: 0, trouble: null, failingSince: null };
+const LABEL: Record<TargetName, string> = { archestra: "Archestra", ninerouter: "9Router", coolify: "Coolify", trueforge: "TrueForge", notify: "Notify" };
+const WHY: Record<Trouble, string> = {
+  unreachable: "Не отговаря на събирача.",
+  denied: "Отговаря, но отказва ключа на събирача. Системата може да работи, но не я виждаме.",
+  unreadable: "Отговаря, но във вид, който събирачът не разбира. Системата може да работи, но не я виждаме.",
+};
+
+function sources(config: Config): Source[] {
+  const { archestra, ninerouter: router, coolify: cool, trueforge: forge, notify: bell } = config.targets;
+  const make = (name: string, target: TargetName, system: string, read: () => Promise<Reading>): Source => ({ name, target, system, label: LABEL[target], read });
+  return [
+    archestra && make("archestra-agents", "archestra", "archestra", () => archestraAgents(archestra)),
+    archestra && make("archestra-mcp", "archestra", "archestra", () => archestraMcp(archestra)),
+    router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router)),
+    cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
+    forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
+    bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
+  ].filter((s) => s !== undefined);
+}
+
+export class Collector {
+  readonly sources: Source[];
+  private readonly memory = new Map<string, Memory>();
+  private lastMade = 0;
+  documents: { status: string; feed: string } | null = null;
+  madeAt = 0;
+
+  private readonly config: Config;
+  private readonly log: (line: string) => void;
+
+  constructor(config: Config, log: (line: string) => void = console.error) {
+    this.config = config;
+    this.log = log;
+    this.sources = sources(config);
+    this.restore();
+  }
+
+  get problems() {
+    return this.sources.flatMap((s) => {
+      const m = this.of(s);
+      return m.trouble ? [{ name: s.name, trouble: m.trouble }] : [];
+    });
+  }
+
+  private of = (s: Source): Memory => this.memory.get(s.name) ?? EMPTY;
+
+  async cycle(now = Date.now()): Promise<void> {
+    const startedAt = new Date(now).toISOString();
+    await Promise.all(this.sources.map(async (source) => {
+      const before = this.of(source);
+      try {
+        const reading = await source.read();
+        this.memory.set(source.name, { ...this.digest(before, reading, startedAt), readAt: startedAt, fails: 0, trouble: null, failingSince: null });
+        if (before.trouble) this.log(`[collector] ${source.name}: works again`);
+      } catch (error) {
+        // Old rows stay with their old time, so the map shows their real age and nothing vanishes.
+        const trouble = error instanceof ReadError ? error.trouble : "unreadable";
+        this.memory.set(source.name, { ...before, fails: before.fails + 1, trouble, failingSince: before.failingSince ?? startedAt });
+        if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
+      }
+    }));
+    this.publish(startedAt);
+    this.save();
+  }
+
+  private digest(before: Memory, reading: Reading, observedAt: string): Pick<Memory, "rows" | "links" | "items"> {
+    const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
+    const rows = reading.rows
+      .filter((r) => !(r.state === "blocked" && this.config.quiet.has(r.id)))
+      .map((r) => ({
+        ...r, observedAt,
+        // Real use since the last look. On the first look there is nothing to compare with.
+        active: usedBefore.has(r.id) && r.lastUsedAt !== undefined && r.lastUsedAt > (usedBefore.get(r.id) ?? ""),
+      }));
+    const busy = new Set(rows.filter((r) => r.active).map((r) => r.id));
+    const links = (reading.links ?? []).map((l) => ({ ...l, active: busy.has(l.from) }));
+    return { rows, links, items: reading.items ?? [] };
+  }
+
+  /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */
+  private systems(now: string): Seen[] {
+    const someoneAnswers = this.sources.some((s) => this.of(s).fails === 0);
+    const names = new Set(this.sources.filter((s) => s.target !== "notify").map((s) => s.system));
+    const rows = [...names].flatMap((id): Seen[] => {
+      const own = this.sources.filter((s) => s.system === id && s.target !== "notify").map((s) => this.of(s));
+      if (own.some((m) => m.fails === 0)) return [{ id, state: "ok", observedAt: now, active: own.some((m) => m.rows.some((r) => r.active)) }];
+      if (someoneAnswers && own.every((m) => m.trouble === "unreachable" && m.fails >= FAILS)) {
+        return [{ id, state: "blocked", observedAt: now, blockedReason: WHY.unreachable }];
+      }
+      const readAt = own.map((m) => m.readAt).filter((v) => v !== null).sort().at(-1);
+      return readAt ? [{ id, state: "ok", observedAt: readAt }] : [];
+    });
+    // The collector runs on ops-scripts, so its own work is the check.
+    rows.push(
+      { id: "ops-scripts", state: "ok", observedAt: now },
+      { id: "ops-scripts/script/live-os-collector", parentId: "ops-scripts", label: "Събирач за Live OS", kind: "script", state: "ok", observedAt: now, issues: this.problems.length, about: "Чете системите на всяка минута и дава данните на Live OS. Нищо не променя." },
+    );
+    return rows;
+  }
+
+  private links(): Link[] {
+    const ends = new Map<string, Link>();
+    for (const s of this.sources) {
+      for (const l of this.of(s).links) ends.set(l.to, { from: "archestra", to: l.to, active: l.active && this.of(s).fails === 0 });
+    }
+    return [...ends.values()];
+  }
+
+  /** Our own messages: what we cannot read. Without them a missing alarm would look like a quiet day. */
+  private notices(now: string): Item[] {
+    const items: Item[] = [];
+    const add = (id: string, channel: Item["channel"], title: string, body: string, occurredAt: string) =>
+      items.push({ id: `collector/${id}`, channel, level: "attention", title, body, source: "Събирач", occurredAt });
+
+    for (const s of this.sources) {
+      const m = this.of(s);
+      if (s.target === "notify" || !m.trouble || m.fails < FAILS) continue;
+      const what = { "archestra-agents": "Archestra: агенти", "archestra-mcp": "Archestra: MCP връзки" }[s.name] ?? s.label;
+      add(`${s.name}/${Date.parse(m.failingSince!)}`, "alerts", `Няма данни от ${what}`, WHY[m.trouble], m.failingSince!);
+    }
+    const bell = this.sources.find((s) => s.target === "notify");
+    const m = bell && this.of(bell);
+    if (!m || m.trouble) {
+      const since = m?.failingSince ?? now;
+      const body = m?.trouble ? `${WHY[m.trouble]} Може да има съобщения, които не се виждат тук.` : "Съобщенията от Notify още не идват тук.";
+      for (const channel of ["alerts", "reports", "learning"] as const) {
+        add(`notify-${channel}/${m ? Date.parse(since) : "off"}`, channel, m ? "Notify не се чете" : "Notify още не е свързан", body, since);
+      }
+    }
+    return items;
+  }
+
+  private publish(startedAt: string): void {
+    this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
+    this.lastMade = this.madeAt;
+    const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
+    const rows = this.sources.flatMap((s) => this.of(s).rows);
+    this.documents = {
+      status: JSON.stringify({ ...envelope, nodes: [...this.systems(startedAt), ...rows].slice(0, 3000), links: this.links() }),
+      feed: JSON.stringify({ ...envelope, items: [...this.notices(startedAt), ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
+    };
+  }
+
+  /** Kept over a restart, so a system that is down at that moment does not vanish from the map. */
+  private save(): void {
+    if (!this.config.stateFile) return;
+    try {
+      const next = `${this.config.stateFile}.new`;
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory] }), { mode: 0o600 });
+      renameSync(next, this.config.stateFile);
+    } catch {
+      this.log("[collector] cannot save its state");
+    }
+  }
+
+  private restore(): void {
+    if (!this.config.stateFile) return;
+    try {
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][] };
+      for (const [name, memory] of saved.memory) this.memory.set(name, { ...EMPTY, ...memory });
+      // A clock that was far ahead must not push our times into the future for good.
+      if (saved.lastMade < Date.now() + 60_000) this.lastMade = saved.lastMade;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") this.log("[collector] saved state is unreadable, starting empty");
+    }
+  }
+}

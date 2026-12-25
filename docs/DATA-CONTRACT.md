@@ -3,8 +3,8 @@
 Live OS reads two JSON documents. Both are plain `GET` requests with `Authorization: Bearer <read-only key>`.
 Live OS never writes to them.
 
-This format belongs to Live OS. It is **not** the native format of Archestra or Notify. The plan is that a
-script on ops-scripts collects the data and serves it in this shape, so the site needs only read-only keys.
+This format belongs to Live OS. It is **not** the native format of Archestra or Notify. The program in
+[`collector/`](../collector/README.md) runs on ops-scripts and serves it, so the site needs only one read-only key.
 
 | Setting | Document |
 |---|---|
@@ -41,12 +41,13 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
 | `issues` | no | Number of small errors that did not stop it. Grey count. |
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
-| `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details. |
+| `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
 `ops-scripts` `coolify` `proxmox` `vault`. They are always on the map, and show "Не е свързано" until first reported.
 `corpus` is the factory's database and is shown as "База DuckDB / Corpus". `baalda` holds the shared notes and dashboards.
 
+- **MCP servers** (`kind: "mcp"`, `parentId: "archestra"`) stand on the map, on a road from Archestra. Stopped ones come first.
 - **New items appear by themselves.** Send them once and they are on the map. The map has 2 free places for new top-level systems. Any others are in the list, with a link under the map.
 - **`generatedAt` must grow** with every snapshot. An equal or older one is ignored, and does not count as fresh data.
 - **Times ahead of the server clock** by more than 2 minutes are refused: the whole document for `generatedAt`,
