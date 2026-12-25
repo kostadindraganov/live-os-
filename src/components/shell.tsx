@@ -1,6 +1,6 @@
 "use client";
 
-import { BellRing, Ellipsis, FileText, GraduationCap, LayoutList, LogOut, Map as MapIcon, Stethoscope, Terminal, WifiOff } from "lucide-react";
+import { BellRing, Ellipsis, FileText, GraduationCap, LayoutList, LogOut, Map as MapIcon, MessagesSquare, Stethoscope, Terminal, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -15,6 +15,7 @@ const NAV = [
   { href: "/channels/reports", label: "Доклади", Icon: FileText },
   { href: "/channels/learning", label: "Учене", Icon: GraduationCap },
   // A phone has room for four and a button. These wait behind it.
+  { href: "/chat", label: "Чат", Icon: MessagesSquare, second: true },
   { href: "/channels/scripts", label: "Скриптове", Icon: Terminal, second: true },
   { href: "/channels/diagnostics", label: "Диагностика", Icon: Stethoscope, second: true },
   { href: "/systems", label: "Списък", Icon: LayoutList, second: true },
@@ -136,7 +137,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   aria-current={path === href ? "page" : undefined}
                   className={TAB}
                 >
-                  <Icon aria-hidden="true" className="size-5.5 lg:size-5" /> {label}
+                  <Icon aria-hidden="true" className="size-5.5 lg:hidden" /> {label}
                 </Link>
               </li>
             ))}
