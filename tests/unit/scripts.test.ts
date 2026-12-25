@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -94,6 +94,15 @@ describe("scripts: reading systemd", () => {
     await read();
     expect(new Set(calls.map((c) => c[0]))).toEqual(new Set(["show"]));
     expect(calls.map((c) => c.find((a) => a.startsWith("--property="))).join()).not.toMatch(/Environment|ExecStart(?!Timestamp)|=.*StatusText|Credential/);
+  });
+
+  it("the service has a fixed user: with DynamicUser systemctl does not answer in a container", () => {
+    const [unit, users] = ["service", "sysusers.conf"].map((end) => readFileSync(`collector/live-os-collector.${end}`, "utf8"));
+    expect(unit).not.toMatch(/^DynamicUser=/m);
+    const name = /^User=(.+)$/m.exec(unit!)![1];
+    expect(users).toMatch(new RegExp(`^u ${name} 63192 `, "m"));
+    // What DynamicUser switched on by itself must be written out.
+    for (const line of ["ProtectSystem=strict", "PrivateTmp=yes", "NoNewPrivileges=yes", "RemoveIPC=yes", "RestrictSUIDSGID=yes"]) expect(unit).toContain(`\n${line}\n`);
   });
 
   it("another shape is an error, not an empty list", async () => {
