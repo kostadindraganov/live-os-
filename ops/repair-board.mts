@@ -49,7 +49,9 @@ type Delivery = { incident: string; binding: string; task: string | null; number
 const marker = (id: string) => `Live OS: ${id}`;
 // Labels are data. Do not create mentions or render incoming Markdown as board controls.
 const inert = (s: string) => s.replace(/@/g, "＠").replace(/[\u2028\u2029\r\n]+/g, "\n    ");
-const binding = (o: Order) => hash(JSON.stringify([o.kind, o.id, o.owner, o.source, o.title, o.description, o.status, o.severity]));
+// A deadline is the same case tomorrow even though the visible countdown and severity have changed.
+const binding = (o: Order) => hash(JSON.stringify(o.kind === "supply" ? [o.kind, o.id, o.owner, o.source, o.incident]
+  : [o.kind, o.id, o.owner, o.source, o.title, o.description, o.status, o.severity]));
 
 /** One durable writer per board. The board alone reports work/done. Only the trusted assignment service can claim tasks. */
 export class KaneoBoard implements Board {
@@ -126,6 +128,7 @@ export class KaneoBoard implements Board {
     let d = this.lookup(incident);
     if (!d) return null;
     const task = await this.current(d);
+    d = this.lookup(incident)!; // A promotion may have claimed the task during the board read.
     if (d.phase === "sending" && ["backlog", "ready"].includes(task.status)) d = await this.acknowledge(d);
     return this.receipt(d, task.status);
   }

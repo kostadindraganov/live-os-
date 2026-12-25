@@ -37,7 +37,7 @@ const security = (text: string) => !!forbiddenIn(text) || /security|сигурн
 /** A display name is never an executable destination. Only these server-owned routes exist. */
 function route(node?: NodeView, group?: string): Owner {
   if (node?.kind === "agent" || node?.kind === "bot") return "Jarvis";
-  if (node?.kind === "script" || group === "proxmox" || group === "scripts") return "DevOps";
+  if (node?.kind === "script" || group === "proxmox" || group === "scripts" || group === "ops-scripts") return "DevOps";
   return group === "coolify" ? "Ops Watcher" : "Jarvis";
 }
 function issue(target: Target, title: string, description: string, since: string, status: ProblemStatus,
@@ -64,6 +64,7 @@ export function taskIncident(t: StalledTask): Incident {
 /** Retain existing incident keys for a panel/task across upgrades. No polling timestamp in a sight key. */
 export function fingerprint(r: Incident) {
   const key = r.kind === "node" || r.kind === "task" ? [r.kind, r.id, r.since, r.description]
+    : r.kind === "supply" && r.anchor ? [r.kind, r.id, r.source, r.anchor]
     : [r.kind, r.id, r.anchor ?? r.since, r.status, r.source, r.nodeId, r.title, r.description];
   return createHash("sha256").update(JSON.stringify(key)).digest("hex");
 }
@@ -117,8 +118,12 @@ export function resolveProblem(ref: ProblemRef, facts: ProblemFacts, now = Date.
       if (!m || m.approvalNotice) return null; // Never turn a request for permission into a repair.
       const n = m.nodeId ? tree.byId.get(m.nodeId) : undefined;
       const available = healthy(feed.source, now) && !feed.items.some((i) => i.id.startsWith("collector/notify-") && m.id.startsWith("notify/"));
-      // A collector transition and the active map incident are one case, not a new command per surface.
-      if (m.transition === "problem" && n && m.level !== "info" && n.problemSince && Date.parse(n.problemSince) === Date.parse(m.occurredAt)) {
+      // An outage is announced on the third miss. Its map key starts at the first miss.
+      // Code 10 is an attention change, not a blocked transition. History must not start a new repair.
+      const scriptAlert = m.channel === "scripts" && m.id.startsWith("change/") && !m.transition && m.level === "attention";
+      const outage = m.id.startsWith("collector/") && m.channel === "alerts" && m.body && m.body === n?.blockedReason;
+      const linked = scriptAlert ? n?.exitCode === 10 : (m.transition === "problem" || outage) && n?.state === "blocked";
+      if (linked && n?.problemSince && m.level !== "info" && Date.parse(n.problemSince) <= Date.parse(m.occurredAt)) {
         const root = primary(n);
         const current = root && nodeIssue(root);
         if (current) return observed(current, available && valid);
@@ -126,7 +131,7 @@ export function resolveProblem(ref: ProblemRef, facts: ProblemFacts, now = Date.
       const result = m.transition === "recovered" || m.level === "info" ? "success" : m.level === "blocked" ? "blocked" : "suspicious";
       const group = n ? topAncestor(tree, n.id)?.id : m.channel === "scripts" ? "scripts" : m.source.toLowerCase();
       return observed(issue(ref, m.title, m.body || m.title, m.occurredAt, result, m.source, route(n, group), n?.id),
-        available && !m.transition && (!m.nodeId || (!!n && valid && stateOf(n, now) !== "stopped")));
+        available && !m.transition && !scriptAlert && !outage && (!m.nodeId || (!!n && valid && stateOf(n, now) !== "stopped")));
     }
     case "supply": {
       const row = status.supplies?.rows.find((s) => s.id === ref.id);
@@ -134,7 +139,8 @@ export function resolveProblem(ref: ProblemRef, facts: ProblemFacts, now = Date.
       const { tone, old, text } = judge(row, now);
       if (tone === "fine") return null;
       const result = tone === "unread" ? "unknown" : tone === "soon" ? "suspicious" : "error";
-      return observed(issue(ref, row.label, text, row.checkedAt ?? status.source.generatedAt!, result, row.source, "Kostadin"),
+      const error = row.expiresAt ? `${text}. Срок: ${row.expiresAt}` : text;
+      return observed(issue(ref, row.label, error, row.checkedAt ?? status.source.generatedAt!, result, row.source, "Kostadin"),
         valid && !old && !status.supplies?.rejected, row.expiresAt);
     }
     case "sight": {

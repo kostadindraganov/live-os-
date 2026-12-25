@@ -396,7 +396,7 @@ describe("collector: when something cannot be read", () => {
     await run(c, 3, 4);
     expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: "Не отговаря на събирача.", observedAt: ago(-4) });
     expect(find(c, "coolify/app/a1b2c3d4")).toMatchObject({ observedAt: ago(0) }); // kept, with its real age
-    expect(feed(c).items.filter((i) => String(i.id).startsWith("collector/"))).toMatchObject([{ channel: "alerts", title: "Няма данни от Coolify", occurredAt: ago(-1) }]);
+    expect(feed(c).items.filter((i) => String(i.id).startsWith("collector/"))).toMatchObject([{ channel: "alerts", nodeId: "coolify", title: "Няма данни от Coolify", occurredAt: ago(-1) }]);
     delete routes["/cool/api/v1/resources"];
     routes["/cool/api/v1/resources"] = () => ({ body: [] });
     await run(c, 5, 5);

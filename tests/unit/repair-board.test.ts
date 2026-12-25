@@ -51,6 +51,12 @@ it("one deferred board task, no agent until an explicit fix, one confirmed hando
     expect([tasks, actions]).toEqual([1, 0]);
     const pin = { ...target, incident: later.receipt!.incident };
     expect((await requestRepair(app, relay, pin, { ...problem, description: "different" }, true)).state).toBe("changed");
+    // Lost before the relay: no implicit retries; a later authenticated read can verify it is still deferred.
+    expect((await requestRepair(app, { ...relay, url: `${relay.url}/missing` }, pin, problem, true)).state).toBe("unconfirmed");
+    expect((await requestRepair(app, relay, pin, problem, false)).state).toBe("unconfirmed");
+    app.prepare("UPDATE repair_orders SET started=? WHERE incident=?").run(now - 61_000, pin.incident);
+    expect((await requestRepair(app, relay, pin, problem, false)).receipt?.status).toBe("deferred");
+    expect([tasks, actions]).toEqual([1, 0]);
     const receipts = await Promise.all(Array.from({ length: 8 }, () => requestRepair(app, relay, pin, problem, true)));
     expect(receipts.some(r => r.receipt?.status === "created")).toBe(true);
     for (const [from, to] of [["in-progress", "working"], ["blocked", "blocked"], ["done", "done"]]) {

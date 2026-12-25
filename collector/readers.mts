@@ -46,6 +46,7 @@ export interface Act {
 export interface Link { from: string; to: string; active: boolean }
 export interface Item {
   id: string;
+  nodeId?: string;
   channel: "alerts" | "reports" | "learning";
   level: "info" | "attention" | "blocked";
   title: string;

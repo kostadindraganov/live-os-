@@ -64,3 +64,29 @@ it("Обясни resolves the event on the server, rejects injected facts, and a
   expect(stream).not.toContain("Неуспешен тест 23");
   expect(prompts).toBe(1);
 });
+
+it("shares collector alarms and script issues with the map, retires recovered script actions and keeps a fixed deadline", () => {
+  const facts = sample(), now = Date.now(), at = facts.status.serverNow;
+  const node = facts.status.nodes.find((n) => n.id === "coolify")!;
+  facts.feed.items.push({ id: "collector/coolify/1", channel: "alerts", level: "attention", source: "Събирач", nodeId: node.id,
+    title: "Няма данни от Coolify", body: node.blockedReason, occurredAt: at });
+  const alarm = resolveProblem({ kind: "feed", id: "collector/coolify/1" }, facts)!;
+  expect(alarm.problem).toMatchObject({ owner: "Ops Watcher", incident: resolveProblem({ kind: "node", id: node.id }, facts)!.problem.incident });
+  const script = { ...node, id: "ops-scripts/script/timer", parentId: "ops-scripts", kind: "script" as const, state: "ok" as const,
+    blockedReason: undefined, lastUsedAt: at, issues: 1, exitCode: 10 };
+  facts.status.nodes.push(script);
+  const ref = { kind: "feed" as const, id: "change/timer/1" };
+  facts.feed.items.push({ id: ref.id, nodeId: script.id, channel: "scripts", source: "Събирач", level: "attention", title: "Таймер", occurredAt: at });
+  expect(resolveProblem(ref, facts)?.problem).toMatchObject({ owner: "DevOps", repairable: true,
+    incident: resolveProblem({ kind: "node", id: script.id }, facts)!.problem.incident });
+  script.issues = script.exitCode = 0;
+  expect(resolveProblem(ref, facts)?.issue).toBeNull();
+  const cert = { id: "tls1", kind: "certificate" as const, label: "TLS", checkedAt: at, source: "TLS", expiresAt: new Date(now + 3.5 * 86_400_000).toISOString() };
+  facts.status.supplies = { rows: [cert], file: "ok", rejected: 0 };
+  const target = { kind: "supply" as const, id: cert.id };
+  const today = resolveProblem(target, facts, now)!.problem;
+  const tomorrow = now + 86_400_000;
+  facts.status.source.generatedAt = cert.checkedAt = new Date(tomorrow).toISOString();
+  const next = resolveProblem(target, facts, tomorrow)!.problem;
+  expect(next.incident).toBe(today.incident); expect(next.error).not.toBe(today.error);
+});
