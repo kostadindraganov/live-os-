@@ -59,6 +59,66 @@ for (const [name, width, height, first] of [["phone", 375, 812, 9], ["desktop", 
   });
 }
 
+/** Names, statuses, the sign and the fold button that cover each other, and anything lying over the button. */
+const covered = (page: Page) => page.evaluate(() => {
+  const visible = (e: Element) => e.checkVisibility();
+  const button = [...document.querySelectorAll("button[aria-expanded]")].find((b) => /MCP сървър/.test(b.textContent!))!;
+  const list = [
+    ...[...document.querySelectorAll(".map-node")].filter(visible).flatMap((n) =>
+      [...n.querySelectorAll(":scope > .map-label")].map((l) => ({ id: (n as HTMLElement).dataset.node!, r: l.getBoundingClientRect() }))),
+    { id: "the sign", r: document.querySelector(".map-sign")!.getBoundingClientRect() },
+    { id: "the button", r: button.getBoundingClientRect() },
+  ];
+  const pairs = list.flatMap((a, i) => list.slice(i + 1)
+    .filter((b) => a.id !== b.id && a.r.x < b.r.right && b.r.x < a.r.right && a.r.y < b.r.bottom && b.r.y < a.r.bottom)
+    .map((b) => `${a.id} / ${b.id}`));
+  button.scrollIntoView({ block: "center" });
+  const r = button.getBoundingClientRect();
+  const over = [0.02, 0.25, 0.5, 0.75, 0.98].flatMap((x) => [0.05, 0.5, 0.95].map((y) => document.elementFromPoint(r.x + r.width * x, r.y + r.height * y)))
+    .filter((e) => !button.contains(e)).map((e) => `over the button: ${(e?.closest(".map-node") as HTMLElement | null)?.dataset.node ?? e?.tagName}`);
+  return [...pairs, ...over];
+});
+
+// 640 to 668 px: the wide map at its smallest. 1048 and 1050 px: the same, beside the panel.
+for (const width of [320, 375, 639, 640, 656, 668, 768, 1024, 1048, 1050, 1280, 1440]) {
+  test(`${width}px: the fold button folds, and no name, status or sign covers another`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await login(page);
+    await page.waitForLoadState("networkidle");
+    const next = await scripted(page);
+    const few = width < 640 ? 9 : 16;
+    const more = page.getByRole("button", { name: /^Покажи всички/ });
+    const less = page.getByRole("button", { name: "Покажи по-малко MCP сървъри" });
+    const round = async (kind: string) => {
+      await expect(units(page)).toHaveCount(few);
+      expect(await covered(page), `${kind}, folded`).toEqual([]);
+      for (const place of [0.05, 0.5, 0.95]) {
+        for (const [button, count] of [[more, 20], [less, few]] as const) {
+          // A real press of the mouse at that place, whatever lies there.
+          await button.evaluate((e) => e.scrollIntoView({ block: "center" })); // clear of the bar at the bottom of a phone
+          const box = (await button.boundingBox())!;
+          await page.mouse.click(box.x + box.width * place, box.y + box.height * (place === 0.5 ? 0.5 : 0.15));
+          await expect(units(page), `${kind}, pressed at ${place}`).toHaveCount(count);
+          await expect(page.getByTestId("node-panel")).toHaveCount(0);
+          if (place === 0.5) expect(await covered(page), `${kind}, ${count} shown`).toEqual([]);
+        }
+      }
+      const small = await page.locator(".map-label:visible, .map-sign:visible").evaluateAll((all) => all.filter((e) => parseFloat(getComputedStyle(e).fontSize) < 16).length);
+      expect(small).toBe(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
+    };
+    await round("usual names");
+    if ([640, 1048].includes(width)) await page.screenshot({ path: `test-results/shots/mcp-overlap-${width}.png`, fullPage: true });
+    // The worst case: every MCP name and every status takes two lines.
+    await next((nodes) => nodes.map((n) => ({
+      ...n, ...(n.kind === "mcp" ? { label: `${n.label} за цялата фабрика и още` } : {}),
+      ...(n.observedAt ? { observedAt: new Date(Date.parse(n.observedAt) - 40 * 60_000).toISOString() } : {}),
+    })), 30);
+    await expect(page.locator('.map-unit[data-node="archestra/mcp/github"]')).toContainText("за цялата фабрика и още");
+    await round("long names, old data");
+  });
+}
+
 test("a stopped MCP comes first, is red and is counted once; a new one appears by itself", async ({ page }) => {
   await login(page);
   const next = await scripted(page);

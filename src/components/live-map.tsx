@@ -85,8 +85,9 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
   });
   const all = roads.map((r) => r.d).join(" ");
 
+  // On a small map the rows are taller than drawn. The ground stretches with them, so the roads still end at the buildings.
   return (
-    <svg className={`absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} aria-hidden="true">
+    <svg className={`absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
       <Terrain height={height} />
       {roads.length > 0 && (
         <g data-roads={roads.length}>
@@ -257,7 +258,8 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
     <>
       <div
         className="map"
-        style={{ "--ratio-narrow": narrow.rows * NARROW.rowRatio, "--ratio-wide": wide.rows * WIDE.rowRatio } as CSSProperties}
+        style={{ "--ratio-narrow": narrow.rows * NARROW.rowRatio, "--ratio-wide": wide.rows * WIDE.rowRatio,
+          "--least-narrow": `${narrow.rows * NARROW.minRow}rem`, "--least-wide": `${wide.rows * WIDE.minRow}rem` } as CSSProperties}
       >
         <Ground plan={NARROW} placed={narrow} units={units} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
         <Ground plan={WIDE} placed={wide} units={units} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />

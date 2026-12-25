@@ -6,6 +6,8 @@ export interface Plan {
   rows: number;
   /** Row height as a share of the map width, so the whole map scales as one drawing. */
   rowRatio: number;
+  /** The least height of a row, in rem. The text does not shrink with the map, so on a small map the rows need this much. */
+  minRow: number;
   spots: Positions;
   /** Free places for newly discovered systems. The extra row appears only when used. */
   extra: Spot[];
@@ -18,6 +20,8 @@ export interface Plan {
     /** Heights, in rows of the main map. */
     head: number;
     row: number;
+    /** Room under the last row, for its names. */
+    tail: number;
     /** Where the road runs down: a gap between columns both above and in the dock. */
     trunk: number;
   };
@@ -26,6 +30,7 @@ export interface Plan {
 export const WIDE: Plan = {
   rows: 4,
   rowRatio: 0.172,
+  minRow: 8.5,
   // Left: operators. Top: knowledge. Right: models. Bottom: machines. Archestra in the middle.
   spots: {
     nod: { x: 10, y: 0.5 }, brain: { x: 30, y: 0.5 }, register: { x: 50, y: 0.5 },
@@ -36,12 +41,13 @@ export const WIDE: Plan = {
   },
   extra: [{ x: 10, y: 3.5 }, { x: 50, y: 4.5 }],
   extraRows: 1,
-  dock: { cols: 8, shown: 16, head: 0.5, row: 0.72, trunk: 37.5 },
+  dock: { cols: 8, shown: 16, head: 0.75, row: 0.85, tail: 0.4, trunk: 37.5 },
 };
 
 export const NARROW: Plan = {
   rows: 5,
   rowRatio: 0.45,
+  minRow: 10,
   spots: {
     nod: { x: 17, y: 0.5 }, brain: { x: 50, y: 0.5 }, register: { x: 83, y: 0.5 },
     openmausbot: { x: 17, y: 1.5 }, archestra: { x: 50, y: 1.95 }, corpus: { x: 83, y: 1.5 },
@@ -51,10 +57,12 @@ export const NARROW: Plan = {
   },
   extra: [{ x: 17, y: 5.5 }, { x: 50, y: 5.5 }],
   extraRows: 1,
-  dock: { cols: 3, shown: 9, head: 0.48, row: 0.72, trunk: 33.3 },
+  dock: { cols: 3, shown: 9, head: 0.6, row: 0.72, tail: 0.35, trunk: 33.3 },
 };
 
 export const MAX_EXTRA = 2;
+/** Between the last row of systems and the sign of the dock, in rows. */
+const SIGN_GAP = 0.25;
 
 export interface Placed {
   rows: number;
@@ -72,16 +80,16 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
     if (spot) spots.set(id, spot);
   }
   const main = [...spots.values()].some((s) => s.y > plan.rows) ? plan.rows + plan.extraRows : plan.rows;
-  const { cols, shown, head, row } = plan.dock;
+  const { cols, shown, head, row, tail } = plan.dock;
   const docked = showAll ? units : units.slice(0, shown);
   docked.forEach((id, i) => spots.set(id, {
     x: ((i % cols) + 0.5) * (100 / cols),
     y: main + head + (Math.floor(i / cols) + 0.5) * row,
   }));
-  const rows = docked.length > 0 ? main + head + Math.ceil(docked.length / cols) * row : main;
+  const rows = docked.length > 0 ? main + head + Math.ceil(docked.length / cols) * row + tail : main;
   return {
     rows,
     spots: new Map([...spots].map(([id, s]) => [id, { x: s.x, y: (s.y / rows) * 100 }])),
-    sign: docked.length > 0 ? ((main + 0.12) / rows) * 100 : null,
+    sign: docked.length > 0 ? ((main + SIGN_GAP) / rows) * 100 : null,
   };
 }
