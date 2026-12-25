@@ -13,6 +13,7 @@ import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
 import { KIND, Tile } from "./tile";
+import { WayBack } from "./way-back";
 import { Remind } from "./remind";
 import { BeforeProblem } from "./before-problem";
 import { AgentRoster, roleIcon } from "./agent-roster";
@@ -152,6 +153,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}
       </dl>
 
+      {node.kind === "system" && <WayBack key={`back ${node.id}`} id={node.id} />}
       {agent && node.toolNames?.length ? <section className="mt-4">
         <h3 className="font-bold">Достъпни инструменти</h3>
         <ul className="mt-2 space-y-1 text-soft">{node.toolNames.map((name) => <li key={name} className="wrap-anywhere">{name}</li>)}</ul>

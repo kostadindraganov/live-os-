@@ -70,6 +70,7 @@ export const SnapshotEnvelope = z.object({
   audit: z.unknown().optional(),
   supplies: z.unknown().optional(),
   history: z.unknown().optional(),
+  backups: z.unknown().optional(),
   removed: z.array(Id).max(3000).optional(),
   links: z.array(z.unknown()).max(6000).default([]),
   // Both came later than the rest. A bad list here must not cost us the map, so it only counts as not sent.

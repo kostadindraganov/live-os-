@@ -55,6 +55,12 @@ export async function getHistory() {
   return snapshot.history;
 }
 
+export async function getBackups() {
+  const { snapshot, statusPoller } = store();
+  await statusPoller.refresh();
+  return snapshot.backups;
+}
+
 /** What was done in Archestra, and which parts of it the collector is allowed to see. */
 export async function getActivity(): Promise<ActivityView> {
   const { mode, snapshot, statusPoller } = store();

@@ -2,6 +2,7 @@ import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { History, type HistoryMemory } from "./history.mts";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import { readAudit } from "./audit.mts";
+import { machineBackups } from "./backups.mts";
 import { Certificates, readFacts } from "./facts.mts";
 import { readBoard, type WorkSource } from "./work.mts";
 import type { Config, TargetName } from "./config.mts";
@@ -83,6 +84,7 @@ export class Collector {
   private readonly history = new History();
   private lastMade = 0;
   private readonly certificates: Certificates;
+  private readonly machines: ReturnType<typeof machineBackups>;
   documents: { status: string; feed: string } | null = null;
   madeAt = 0;
 
@@ -94,6 +96,7 @@ export class Collector {
     this.log = log;
     this.sources = sources(config, show);
     this.certificates = new Certificates(config.certificateHosts);
+    this.machines = machineBackups(config.targets.proxmox, config.guests);
     this.restore();
   }
 
@@ -129,6 +132,7 @@ export class Collector {
     const target = this.config.audit;
     const audit = target ? readAudit(target, target.view, target.datesView).catch(() => null) : undefined;
     const supplies = this.supplies(now);
+    const backups = this.backups(now);
     await Promise.all(this.sources.map(async (source) => {
       const before = this.of(source);
       try {
@@ -142,7 +146,7 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
-    this.publish(startedAt, await audit, await supplies);
+    this.publish(startedAt, await audit, await supplies, await backups);
     this.save();
   }
 
@@ -150,6 +154,11 @@ export class Collector {
   private async supplies(now: number) {
     const [{ state, rows }, certificates] = await Promise.all([readFacts(this.config.factsDir, "supplies"), this.certificates.read(now)]);
     return { file: state, rows: [...certificates, ...rows] };
+  }
+
+  private async backups(now: number) {
+    const [file, machine] = await Promise.all([readFacts(this.config.factsDir, "backups"), this.machines(now)]);
+    return { file: file.state, machine: machine.state, rows: [...machine.rows, ...file.rows], covered: [...new Set([...this.config.guests.values()].flat())] };
   }
 
   private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
@@ -240,7 +249,7 @@ export class Collector {
     }).sort((a, b) => b.at.localeCompare(a.at)).slice(0, 300);
   }
 
-  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, supplies: object): void {
+  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, supplies: object, backups: object): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
@@ -276,7 +285,7 @@ export class Collector {
     };
     const work = available("board") ?? available("notify");
     this.documents = {
-      status: JSON.stringify({ ...envelope, audit, supplies, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined, marks: undefined })), history: this.history.document, links: this.links(), sights: this.sights, events: this.acts(nodes) }),
+      status: JSON.stringify({ ...envelope, audit, supplies, backups, removed: removed.length ? removed : undefined, nodes: nodes.map((n) => ({ ...n, unproven: undefined, key: undefined, marks: undefined })), history: this.history.document, links: this.links(), sights: this.sights, events: this.acts(nodes) }),
       feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }

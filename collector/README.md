@@ -18,6 +18,8 @@ Deployed on ops-scripts 2026-12-25.
 | This machine | `systemctl show` for its timers | None. On with `COLLECTOR_SCRIPTS=systemd` |
 | Certificates | A TLS handshake with each host in `COLLECTOR_CERT_HOSTS`, 4 times a day | None |
 | Checks of this machine | `supplies.json` in `COLLECTOR_FACTS_DIR`, see [`docs/SUPPLIES.md`](../docs/SUPPLIES.md) | None. The file must be readable for this user |
+| Backup machine | Proxmox `/nodes/<node>/storage/<storage>/content`, every 30 minutes, for the guests in `COLLECTOR_GUESTS` | The same token, with `Datastore.Audit` on the backup storages |
+| Backup file | `backups.json` in `COLLECTOR_FACTS_DIR`, see [`docs/BACKUPS.md`](../docs/BACKUPS.md) | None |
 | Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
 
 A new bot/client MCP gateway the collector can see stands on the map by itself, with a line to

@@ -126,6 +126,12 @@ export function mockSnapshot(now = Date.now()) {
     { id: "certificate/example.invalid", kind: "certificate", label: "example.invalid", renews: true, expiresAt: ahead(71), ...checked },
   ] };
   return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events, supplies,
+    backups: { machine: "ok", file: "ok", covered: ["brain", "register", "corpus", "baalda"], rows: [
+      { nodeId: "brain", kind: "machine", at: at(19 * 60 * MINUTE), where: "Примерно хранилище", sizeBytes: 8_400_000_000, checkedAt: at(12 * MINUTE), source: "Примерна проверка" },
+      { nodeId: "brain", kind: "file", at: at(20 * 60 * MINUTE), where: "Примерен NAS", sizeBytes: 640_000_000, checkedAt: at(12 * MINUTE), source: "Примерна проверка" },
+      { nodeId: "brain", kind: "restore", testedAt: at(3 * 24 * 60 * MINUTE), ok: true, note: "Върнато на отделна машина.", source: "Примерна проверка" },
+      { nodeId: "register", kind: "file", at: at(30 * 60 * MINUTE), where: "Примерен NAS", checkedAt: at(12 * MINUTE), source: "Примерна проверка" },
+    ] },
     history: { since: at(7 * 24 * 60 * MINUTE), watched: ["archestra/agent/researcher", "coolify/service/kaneo"], turns: [
       { nodeId: "archestra/agent/researcher", what: "config", from: at(53 * MINUTE), at: at(52 * MINUTE) },
       { nodeId: "proxmox/host/amd", what: "restart", from: at(90 * MINUTE), at: at(90 * MINUTE), exact: true },
