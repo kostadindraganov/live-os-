@@ -14,7 +14,7 @@ interface Chat {
   used: boolean;
   /** An answer came while the panel was closed. */
   unread: boolean;
-  /** He asked for an explanation. It waits here while another answer is on its way. */
+  /** He asked for an explanation. The panel takes it from here and begins a new talk. */
   asked: Topic | null;
 }
 

@@ -32,7 +32,7 @@ it("one deferred board task, no agent until an explicit fix, one confirmed hando
     }
     if (req.headers.authorization === `Bearer ${board}`) {
       if (req.url === "/api/task/project1" && req.method === "POST") {
-        tasks++; task = { ...JSON.parse(raw), id: "task_1", projectId: "project1", number: 52 }; return send(task);
+        tasks++; task = { ...JSON.parse(raw), id: "task_1", projectId: "project1", number: 52, userId: null }; return send(task);
       }
       if (req.url === "/api/task/task_1" && req.method === "GET") return send(task);
     }
@@ -47,6 +47,9 @@ it("one deferred board task, no agent until an explicit fix, one confirmed hando
     const relay = { url: `${await listen(server)}/repairs`, key: read, origin: "https://board.invalid" };
     const later = await requestRepair(app, relay, target, problem, true, "later");
     expect(later.receipt).toMatchObject({ status: "deferred", id: "#52", url: "https://board.invalid/tasks/task_1" });
+    expect(task.title).toMatch(/^Проблем за оправяне/);
+    // "Направи таск" on the same problem finds this very task.
+    expect((await requestRepair(app, relay, target, problem, true, "task")).receipt).toEqual(later.receipt);
     expect(task.status).toBe("backlog"); expect(task.description).toContain("Health check 503");
     expect([tasks, actions]).toEqual([1, 0]);
     const pin = { ...target, incident: later.receipt!.incident };

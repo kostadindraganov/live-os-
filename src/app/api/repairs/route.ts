@@ -4,7 +4,7 @@ import { readJson } from "@/server/chat/wire.mts";
 import { refSchema } from "@/server/problems";
 import { repair } from "@/server/repairs";
 
-const command = refSchema.extend({ action: z.enum(["fix", "later"]).optional() })
+const command = refSchema.extend({ action: z.enum(["fix", "later", "task"]).optional() })
   .refine((r) => r.action !== undefined || r.kind === "node" || r.kind === "task");
 export const GET = withSession(async (request) => {
   const query = new URL(request.url).searchParams;

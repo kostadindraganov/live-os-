@@ -20,14 +20,14 @@ const turn = z.strictObject({
 }).refine((t) => !(t.nodeId && t.problem) && (t.explain ? !!(t.problem || t.nodeId) && t.text === "" : t.text !== ""));
 
 // The single-user server holds no transcript. Never accept an upstream context id from a client.
-const contexts = new Map<string, { id: string; expires: number; told?: string }>();
+const contexts = new Map<string, { id: string; expires: number }>();
 const starts: number[] = [];
 let sending = false;
 const WINDOW = 60_000;
 const TTL = 30 * WINDOW;
 
 export async function chatResponse(request: Request, sessionToken: string, settings: WorkersSettings | null,
-  brief?: (nodeId?: string, problem?: ProblemRef) => Promise<Briefing | null>) {
+  brief: (nodeId?: string, problem?: ProblemRef) => Promise<Briefing | null>) {
   if (!settings) return apiJson({ error: "unconfigured" }, { status: 503 });
   if (request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase() !== "application/json") {
     return apiJson({ error: "json_required" }, { status: 415 });
@@ -39,15 +39,14 @@ export async function chatResponse(request: Request, sessionToken: string, setti
   const local = createHash("sha256").update(sessionToken).update(threadId).digest("hex");
   const now = Date.now();
   for (const [key, ref] of contexts) if (ref.expires <= now) contexts.delete(key);
-  const known = contexts.get(local);
-  const contextId = known?.id;
+  const contextId = contexts.get(local)?.id;
   if (continued !== !!contextId) return apiJson({ error: "new_thread" }, { status: 409 });
   while (starts.length && starts[0]! <= now - WINDOW) starts.shift();
   if (sending || starts.length >= 10) return apiJson({ error: "busy" }, { status: 429 });
   sending = true;
   // Until here nothing was sent, so a refusal does not count against the limit either.
-  const briefing = await (async () => brief?.(nodeId, problem))().catch(() => "failed" as const);
-  if (briefing === null || briefing === "failed" || (problem && !briefing?.problem)) {
+  const briefing = await (async () => brief(nodeId, problem))().catch(() => "failed" as const);
+  if (!briefing || briefing === "failed" || (problem && !briefing.problem)) {
     sending = false;
     if (briefing === "failed") return apiJson({ error: "no_briefing" }, { status: 424 });
     if (problem?.incident) return apiJson({ error: "changed" }, { status: 409 });
@@ -67,7 +66,7 @@ export async function chatResponse(request: Request, sessionToken: string, setti
       let receiving = false;
       try {
         emit({ type: "RUN_STARTED", threadId, runId });
-        const answer = await askWorkers(settings, { id: runId, text: briefing ? wrap(briefing, explain ? null : text, known?.told) : text, contextId }, signal, () => {
+        const answer = await askWorkers(settings, { id: runId, text: wrap(briefing, explain ? null : text), contextId }, signal, () => {
           receiving = true;
           emit({ type: "STEP_STARTED", stepName });
         });
@@ -76,12 +75,12 @@ export async function chatResponse(request: Request, sessionToken: string, setti
         if (clean.includes(settings.key) || /<\/?(?:think|thinking|reasoning)\b/i.test(clean)) throw new Error("unsafe answer");
         if (receiving) emit({ type: "STEP_FINISHED", stepName });
         if (!contextId && contexts.size >= 32) contexts.delete(contexts.keys().next().value!);
-        contexts.set(local, { id: answer.contextId, expires: Date.now() + TTL, told: briefing?.digest });
+        contexts.set(local, { id: answer.contextId, expires: Date.now() + TTL });
         emit({ type: "TEXT_MESSAGE_START", messageId, role: "assistant" });
         emit({ type: "TEXT_MESSAGE_CONTENT", messageId, delta: clean });
         emit({ type: "TEXT_MESSAGE_END", messageId });
         // A successful explanation can offer actions on the original incident only. Model text is never a command.
-        const ref = explain && briefing?.problem;
+        const ref = explain && briefing.problem;
         const result = ref ? { problem: { kind: ref.kind, id: ref.id, incident: ref.incident, repairable: ref.repairable } } : undefined;
         emit({ type: "RUN_FINISHED", threadId, runId, result });
       } catch (error) {

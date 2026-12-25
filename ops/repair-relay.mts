@@ -5,6 +5,7 @@ import { createServer } from "node:http";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { isPrivateHost } from "../collector/config.mts";
+import { FACTORY_OPS_PROJECT } from "../collector/work.mts";
 import { PROBLEM_KINDS, REPAIR_LABEL, type Receipt } from "../src/lib/repair.ts";
 import { type Board, type Order, type Service, checkService, exchange, KaneoBoard, NotConnected } from "./repair-board.mts";
 
@@ -55,7 +56,7 @@ export function repairServer(board: Board, receive: string, rules: Rule[]) {
       if (!(Number(req.headers["content-length"]) <= 32768)) return reply(413);
       const parts: Buffer[] = [];
       for await (const chunk of req) parts.push(chunk);
-      const job = JSON.parse(Buffer.concat(parts).toString("utf8")) as Job & { action?: string };
+      const job = JSON.parse(Buffer.concat(parts).toString("utf8")) as Job & { action?: string; plain?: unknown };
       const defer = req.method === "PUT";
       if (job.incident !== id || (job.action ?? "fix") !== (defer ? "later" : "fix") || !PROBLEM_KINDS.includes(job.kind) ||
         typeof job.approval !== "boolean" || !["DevOps", "Ops Watcher", "Jarvis", "Kostadin"].includes(job.owner) ||
@@ -66,7 +67,7 @@ export function repairServer(board: Board, receive: string, rules: Rule[]) {
       const plan = defer ? { mode: "defer" as const, reportRequired: true as const } : dispatch(job, rules);
       const result = await board.put({ incident: id, kind: job.kind, id: job.id, title: job.title, description: job.description,
         source: job.source, since: job.since, severity: job.severity, status: job.status, ticket: job.ticket,
-        owner: job.approval ? "Kostadin" : job.owner, ...plan });
+        owner: job.approval ? "Kostadin" : job.owner, ...(defer && job.plain === true && { plain: true as const }), ...plan });
       if (result.incident !== id || (job.ticket && job.ticket !== result.id) || (defer && result.status !== "deferred")) return reply(502);
       return reply(200, result);
     } catch (e) { return e instanceof NotConnected ? reply(503, { error: "not_connected" }) : reply(502); }
@@ -78,22 +79,34 @@ export function serveRepairs(url: string, receive: string, send: string, rules: 
   return repairServer(external({ url, key: send }), receive, rules);
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { REPAIR_HOST: host = "127.0.0.1", REPAIR_PORT: port = "8789", REPAIR_BOARD_URL: url,
-    REPAIR_READ_FILE: incoming, REPAIR_BOARD_FILE: outgoing, REPAIR_RULES_FILE: list, REPAIR_KANEO_API: api,
+/** The installed profile never falls back to a generic board, a second ledger or an executable recipe. */
+export function relaySettings(env: Record<string, string | undefined>, factory: boolean,
+  read = (p: string) => readFileSync(p, "utf8").trim()) {
+  const { REPAIR_HOST: host = "127.0.0.1", REPAIR_BOARD_URL: url, REPAIR_KANEO_API: api,
+    REPAIR_READ_FILE: incoming, REPAIR_BOARD_FILE: outgoing, REPAIR_RULES_FILE: list,
     REPAIR_PROJECT: project, REPAIR_TASK_LINK: taskLink, REPAIR_STORE: path,
-    REPAIR_DISPATCH_URL: route, REPAIR_DISPATCH_FILE: agent } = process.env;
-  if (!incoming || !outgoing || !isPrivateHost(host) || !!api === !!url) throw Error("Private listener and one board route required");
-  const read = (p: string) => readFileSync(p, "utf8").trim();
+    REPAIR_DISPATCH_URL: route, REPAIR_DISPATCH_FILE: agent } = env;
+  const port = Number(env.REPAIR_PORT ?? 8789);
+  if (!incoming || !outgoing || !isPrivateHost(host) || !Number.isInteger(port) || port < 1 || port > 65535 || !!api === !!url)
+    throw Error("Private listener and one board route required");
+  if (factory && (!api || project !== FACTORY_OPS_PROJECT || !taskLink?.endsWith(`/project/${project}/task/{id}`) ||
+      !route?.endsWith("/repair-dispatch") || list || !env.STATE_DIRECTORY || path !== `${env.STATE_DIRECTORY}/deliveries.db`))
+    throw Error("Factory Ops requires a pinned project, state directory and review-only Jarvis dispatch");
+  if (!!route !== !!agent || (url && route)) throw Error("Incomplete or unused dispatcher route");
   const receive = read(incoming), send = read(outgoing), rules = list ? JSON.parse(read(list)) as Rule[] : [];
-  if (receive === send || !!route !== !!agent) throw Error("Separate, complete credentials required");
-  if (url) serveRepairs(url, receive, send, rules).listen(Number(port), host);
-  else {
-    if (!api || !project || !taskLink || !path?.startsWith("/")) throw Error("Incomplete Kaneo mapping");
-    const dispatch = route && agent ? { url: route, key: read(agent) } : undefined;
-    if (dispatch?.key === receive) throw Error("Separate dispatcher credential required");
-    process.umask(0o077);
-    const board = new KaneoBoard(new DatabaseSync(path), { api: { url: api, key: send }, project, taskLink, dispatch });
-    repairServer(board, receive, rules).listen(Number(port), host);
-  }
+  if (receive === send || receive.length < 32 || /\s/.test(receive)) throw Error("Separate relay credential required");
+  const config = { host, port, receive, rules };
+  if (url) return { ...config, external: { url, key: send } };
+  if (!api || !project || !taskLink || !path?.startsWith("/")) throw Error("Incomplete Kaneo mapping");
+  const dispatch = route && agent ? { url: route, key: read(agent) } : undefined;
+  if (dispatch && (dispatch.key === receive || dispatch.key === send)) throw Error("Separate dispatcher credential required");
+  return { ...config, path, kaneo: { api: { url: api, key: send }, project, taskLink, dispatch } };
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  if (process.argv.slice(2).some((arg) => arg !== "--factory")) throw Error("Unknown repair profile");
+  const cfg = relaySettings(process.env, process.argv.includes("--factory"));
+  process.umask(0o077);
+  const board = "external" in cfg ? external(cfg.external) : new KaneoBoard(new DatabaseSync(cfg.path), cfg.kaneo);
+  repairServer(board, cfg.receive, cfg.rules).listen(cfg.port, cfg.host);
 }

@@ -51,6 +51,15 @@ export function forbiddenIn(...texts: string[]): boolean {
   return FORBIDDEN.some(([stems, alone]) => stems.some((s) => joined.includes(s)) || alone.some((w) => words.has(w)));
 }
 
+/**
+ * A refusal that no later run can change: the answer is authentic, and Live OS keeps one
+ * answer per id forever. Anything else (network, lookup, an answer we cannot authenticate) is tried again.
+ */
+export class FinalRefusal extends Error {}
+
+/** The one check that depends on our own settings, not on the signed answer. Its yes goes stale in minutes anyway. */
+const NOT_ALLOWED = "not on the bridge allowlist";
+
 /** Verifies the compact JWS. Throws with a plain reason; never returns unverified claims. */
 export function verifyDecision(token: string, publicKeyBase64: string, issuer: string, now = Date.now()): DecisionClaims {
   const parts = token.split(".");
@@ -66,7 +75,7 @@ export function verifyDecision(token: string, publicKeyBase64: string, issuer: s
   }
   const claims = JSON.parse(Buffer.from(body, "base64url").toString("utf8")) as DecisionClaims;
   if (claims.iss !== issuer) throw new Error("issuer");
-  if (typeof claims.exp !== "number" || claims.exp * 1000 <= now) throw new Error("expired");
+  if (typeof claims.exp !== "number" || claims.exp * 1000 <= now) throw new FinalRefusal("expired");
   if (typeof claims.iat !== "number" || claims.iat * 1000 > now + 5 * 60_000) throw new Error("issued in the future");
   return claims;
 }
@@ -94,7 +103,7 @@ export function checkDecision(
   if ((claims.actionHash ?? undefined) !== (request.actionHash ?? undefined)) return "action mismatch";
   if (forbiddenIn(request.tool, request.access, request.reason, request.task.id, request.task.title)) return "forbidden words";
   if (!claims.digest || claims.digest !== digestOf(request)) return "digest mismatch";
-  if (!allowlist.has(`${request.tool}=${request.access}`)) return "not on the bridge allowlist";
+  if (!allowlist.has(`${request.tool}=${request.access}`)) return NOT_ALLOWED;
   return null;
 }
 
@@ -107,13 +116,27 @@ export class BridgeBook {
       jti TEXT PRIMARY KEY, agent TEXT NOT NULL, tool TEXT NOT NULL, access TEXT NOT NULL,
       task TEXT NOT NULL, state TEXT NOT NULL, claimed_at INTEGER NOT NULL,
       revoke_at INTEGER, agent_id TEXT, tool_id TEXT, note TEXT)`);
+    // Apart from the grants on purpose: nothing here is ever given, reconciled or taken away.
+    this.db.exec(`CREATE TABLE IF NOT EXISTS bridge_refusals (
+      jti TEXT PRIMARY KEY, reason TEXT NOT NULL, refused_at INTEGER NOT NULL)`);
   }
-  /** True only for the first claim of this jti, ever. The primary key decides. */
+  /** Records a final refusal. True only the first time, so it is counted and logged once. */
+  refuse(jti: string, reason: string, now: number): boolean {
+    return this.db.prepare(
+      "INSERT INTO bridge_refusals (jti, reason, refused_at) VALUES (?, ?, ?) ON CONFLICT (jti) DO NOTHING",
+    ).run(jti, reason, now).changes === 1;
+  }
+  refusal(jti: string): string | null {
+    const row = this.db.prepare("SELECT reason FROM bridge_refusals WHERE jti = ?").get(jti) as { reason: string } | undefined;
+    return row?.reason ?? null;
+  }
+  /** True only for the first claim of this jti, ever, and never after a final refusal. The database decides. */
   claim(request: BridgeRequest, now: number, agentId: string, toolId: string, revokeAt: number): boolean {
     const { changes } = this.db.prepare(
       `INSERT INTO bridge_grants (jti, agent, tool, access, task, state, claimed_at, revoke_at, agent_id, tool_id)
-       VALUES (?, ?, ?, ?, ?, 'claimed', ?, ?, ?, ?) ON CONFLICT (jti) DO NOTHING`,
-    ).run(request.id, request.agent, request.tool, request.access, request.task.id, now, revokeAt, agentId, toolId);
+       SELECT ?, ?, ?, ?, ?, 'claimed', ?, ?, ?, ?
+       WHERE NOT EXISTS (SELECT 1 FROM bridge_refusals WHERE jti = ?) ON CONFLICT (jti) DO NOTHING`,
+    ).run(request.id, request.agent, request.tool, request.access, request.task.id, now, revokeAt, agentId, toolId, request.id);
     return changes === 1;
   }
   /** Claimed but never marked granted: a crash or a timeout left the truth unknown. */
@@ -209,6 +232,18 @@ export async function runBridge(
   }
   if (config.grantsEnabled === false) return counts;
 
+  // Final: written down, counted and logged once. Later runs skip it in silence.
+  const refuseForGood = (id: string, reason: string): void => {
+    if (!book.refuse(id, reason, now)) return;
+    counts.refused++;
+    ports.log(`refused ${id}: ${reason}, final`);
+  };
+  // Not final: counted and logged every time, and tried again next run.
+  const refuseForNow = (id: string, reason: string): void => {
+    counts.refused++;
+    ports.log(`refused ${id}: ${reason}`);
+  };
+
   // One id, one content. The same id with different content can only be refused.
   const byId = new Map<string, BridgeRequest>();
   const changed = new Set<string>();
@@ -219,9 +254,9 @@ export async function runBridge(
   }
   for (const request of byId.values()) {
     if (book.state(request.id) !== null) continue; // already claimed once, never again
+    if (book.refusal(request.id) !== null) continue; // refused for good, already logged
     if (changed.has(request.id)) {
-      counts.refused++;
-      ports.log(`refused ${request.id}: two versions`);
+      refuseForGood(request.id, "two versions");
       continue;
     }
     const answer = await ports.decision(request.id).catch(() => null);
@@ -233,19 +268,18 @@ export async function runBridge(
     try {
       claims = verifyDecision(answer.token, config.publicKey, config.issuer, now);
     } catch (error) {
-      counts.refused++;
-      ports.log(`refused ${request.id}: ${(error as Error).message}`);
+      if (error instanceof FinalRefusal) refuseForGood(request.id, error.message);
+      else refuseForNow(request.id, (error as Error).message);
       continue;
     }
     if (now - claims.iat * 1000 > (config.maxDecisionAgeMs ?? 5 * 60_000)) {
-      counts.refused++;
-      ports.log(`refused ${request.id}: decision is stale`);
+      refuseForGood(request.id, "decision is stale");
       continue;
     }
     const problem = checkDecision(claims, request, config.allowlist);
     if (problem) {
-      counts.refused++;
-      ports.log(`refused ${request.id}: ${problem}`);
+      if (problem === NOT_ALLOWED) refuseForNow(request.id, problem);
+      else refuseForGood(request.id, problem);
       continue;
     }
     let agentId: string;
@@ -254,14 +288,12 @@ export async function runBridge(
       agentId = await ports.resolveAgent(request.agent);
       toolId = await ports.resolveTool(request.tool);
     } catch (error) {
-      counts.refused++;
-      ports.log(`refused ${request.id}: ${(error as Error).message.slice(0, 200)}`);
+      refuseForNow(request.id, (error as Error).message.slice(0, 200));
       continue;
     }
     const revokeAt = Math.min(claims.exp * 1000, now + config.grantMs);
     if (!book.claim(request, now, agentId, toolId, revokeAt)) {
-      counts.refused++;
-      ports.log(`refused ${request.id}: already used`);
+      refuseForNow(request.id, "already used");
       continue;
     }
     try {

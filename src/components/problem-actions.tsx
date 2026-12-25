@@ -6,7 +6,7 @@ import { OPENED, type Topic, useChat, useChatStore } from "./chat/chat-store";
 
 /**
  * What he can do about a problem, the same everywhere: "Обясни" and "Оправи".
- * "Обясни" is only there when there is somebody to ask. Only the kind and the id leave the browser, the server reads the rest.
+ * "Обясни" always begins a new talk, and is only there when there is somebody to ask. Only the kind and the id leave the browser, the server reads the rest.
  */
 export function ProblemActions({ kind, id, label, row = false, explain = true, fix = true, active = true }: Topic & {
   row?: boolean; explain?: boolean; fix?: boolean; active?: boolean;

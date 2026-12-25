@@ -5,9 +5,9 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { leaveToLogin, useLiveStore } from "../live-store";
 import type { ProblemRef } from "@/lib/repair";
 import { Tile } from "../tile";
-import { Repair, repairMessage, submitRepair } from "../repair";
+import { ProblemChoices, repairMessage, submitRepair } from "../repair";
 import { Answer } from "./answer";
-import { type Topic, useChat, useChatStore } from "./chat-store";
+import { type Topic, useChatStore } from "./chat-store";
 import type { WorkersAgent } from "./workers-agent";
 
 const COPY: Record<string, string> = {
@@ -29,15 +29,16 @@ const COPY: Record<string, string> = {
 };
 const UNSENT = new Set(["400", "403", "404", "409", "424", "415", "429", "503", "client", "looks_like_key", "routing", "not_sent"]);
 const QUESTIONS = ["Какво не работи в момента?", "Кое е най-важно да се оправи първо?"];
-/** `about`: the problem that this answer explained. The buttons under it are for that one, whatever is open now. */
-type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string; about?: ProblemRef };
+/** `again`: this explanation did not come, and can be asked for once more. */
+type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string; again?: Topic };
+/** The problem that this talk explained. The buttons are for that one, whatever is open on the page now. */
+type Explained = { key: string; target: ProblemRef; repairable: boolean };
 /** `text` is what was submitted. The box may change while the answer is on its way. */
-type Pending = { text: string; explain?: true; agent?: WorkersAgent };
+type Pending = { text: string; explain?: true; agent?: WorkersAgent; replaces?: boolean };
 
 export function Conversation({ ready, onClose }: { ready: boolean; onClose: () => void }) {
   const store = useLiveStore();
   const chat = useChatStore();
-  const waiting = useChat((s) => s.asked);
   const thread = useRef<string | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
   const view = useRef<HTMLDivElement>(null);
@@ -47,6 +48,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
   const [topic, setTopic] = useState<Topic | null>(null);
+  const [explained, setExplained] = useState<Explained | null>(null);
   const [phase, setPhase] = useState<"idle" | "sending" | "receiving">("idle");
   const busy = phase !== "idle";
   useEffect(() => () => {
@@ -62,11 +64,11 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
     area.scrollTop = Math.min(top, area.scrollHeight);
   }, [lines]);
 
-  const append = (who: Line["who"], text: string, about?: ProblemRef) => {
+  const append = (who: Line["who"], text: string, again?: Topic) => {
     const area = view.current;
     follow.current = who === "Ти" || !area || area.scrollHeight - area.scrollTop - area.clientHeight < 96;
     const id = crypto.randomUUID();
-    setLines((list) => [...list.slice(-79), { id, who, text, about }]);
+    setLines((list) => [...list.slice(-79), { id, who, text, again }]);
   };
   // Keep the original draft in the field until the turn may have reached Archestra.
   // A refusal must never be recorded as a sent message, even for a new conversation.
@@ -81,8 +83,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
     commit(job);
     pending.current = null;
     setPhase("idle");
-    append("Състояние", COPY.stopped!);
-    next();
+    append("Състояние", COPY.stopped!, job.explain && topic ? topic : undefined);
   };
   const run = async (job: Pending, about: Topic | null) => {
     const { text, explain } = job;
@@ -93,61 +94,90 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       const { WorkersAgent } = await import("./workers-agent");
       if (pending.current !== job) return;
       const id = thread.current ?? crypto.randomUUID();
-      job.agent = new WorkersAgent(id, store.getState().csrfToken, thread.current !== null,
+      const connect = () => new WorkersAgent(id, store.getState().csrfToken, thread.current !== null,
         (csrfToken) => store.setState({ csrfToken }), !about ? undefined
           : about.kind === "node" ? { nodeId: about.id, explain } : { problem: { kind: about.kind, id: about.id }, explain });
-      const { answer, problem } = await job.agent.ask(text, () => { if (pending.current === job) setPhase("receiving"); });
+      const receiving = () => { if (pending.current === job) setPhase("receiving"); };
+      const ask = async (tries: number): ReturnType<WorkersAgent["ask"]> => {
+        job.agent = connect();
+        try { return await job.agent.ask(text, receiving); } catch (error) {
+          // The server takes one question at a time and may still be letting go of the talk this one replaced.
+          // 429 comes before anything is sent, so asking again is safe.
+          if (!job.replaces || job.agent.failure !== "429" || !tries || pending.current !== job) throw error;
+          await new Promise((r) => setTimeout(r, 500));
+          if (pending.current !== job) throw error;
+          return ask(tries - 1);
+        }
+      };
+      const { answer, problem } = await ask(6);
       if (pending.current !== job) return;
       thread.current = id;
       commit(job);
-      const fixable = explain && about && problem?.repairable !== false;
-      append("Archestra", answer, fixable ? { kind: problem?.kind ?? about.kind, id: problem?.id ?? about.id, incident: problem?.incident } : undefined);
+      append("Archestra", answer);
+      if (explain && about) setExplained({ key: crypto.randomUUID(), repairable: problem?.repairable !== false,
+        target: { kind: problem?.kind ?? about.kind, id: problem?.id ?? about.id, incident: problem?.incident } });
       if (!chat.getState().open) chat.setState({ unread: true });
     } catch {
       if (pending.current !== job) return;
       const reason = job.agent?.failure ?? "client";
       if (reason === "401") return leaveToLogin();
       if (!UNSENT.has(reason)) commit(job);
-      else if (explain) setDraft((d) => d || text); // so that he can send it again
-      append("Състояние", COPY[reason] ?? COPY.interrupted!);
+      append("Състояние", reason === "404" && about && about.kind !== "node" ? "Проблемът вече го няма в данните. Нищо не е изпратено." : COPY[reason] ?? COPY.interrupted!,
+        explain && about ? about : undefined);
     } finally {
       if (pending.current === job) {
         pending.current = null;
         setPhase("idle");
-        next();
       }
     }
   };
-  const [ordered, setOrdered] = useState<ProblemRef | null>(null);
-  const [creating, setCreating] = useState(false);
+  /** Counts the talks, so that a late reply of the board cannot land in the next one. */
+  const talk = useRef(0);
+  const ordering = useRef(false);
+  /** "Оправи го", typed: the same as the button. */
   const order = async (text: string) => {
     const open = new URL(window.location.href).searchParams.get("node");
-    const target: ProblemRef | null = topic ? { kind: topic.kind, id: topic.id } : open ? { kind: "node", id: open } : null;
+    const target: ProblemRef | null = explained?.target ?? (topic ? { kind: topic.kind, id: topic.id } : open ? { kind: "node", id: open } : null);
     setDraft(""); append("Ти", text);
     if (!target) return append("Състояние", "Отвори червения възел, за да знам кой проблем имаш предвид.");
-    setCreating(true);
-    const r = await submitRepair(target, store.getState().csrfToken);
-    setCreating(false); setOrdered(r.receipt ? target : null); append("Състояние", repairMessage(r));
+        const mine = talk.current;
+    ordering.current = true;
+    const r = await submitRepair({ ...target, ...(target.incident && { action: "fix" as const }) }, store.getState().csrfToken);
+    ordering.current = false;
+    if (talk.current !== mine) return;
+    append("Състояние", repairMessage(r));
+    if (r.receipt) setExplained({ key: crypto.randomUUID(), target, repairable: true });
   };
   const send = () => {
     const text = draft.trim();
-    if (creating || pending.current) return;
-    if (/^оправи го[.!]?$/iu.test(text)) { void order(text); return; }
-    if (text && !pending.current) void run({ text }, topic);
-  };
-  /** "Обясни" was pressed. It begins a new talk with the agent, and what was said before stays on the screen. */
-  const next = () => {
-    const { asked } = chat.getState();
-    if (!ready || !asked || pending.current) return;
-    chat.setState({ asked: null });
-    setTopic(asked);
+    if (!text || pending.current || ordering.current) return;
+    if (/^оправи го[.!]?$/iu.test(text)) void order(text);
+    else void run({ text }, topic);
+    };
+  /** Nothing of the talk before stays: not on the screen and not for the agent. Its late answer is dropped. */
+  const clear = () => {
+    talk.current++;
+    pending.current?.agent?.abortRun();
+    pending.current = null;
     thread.current = null;
-    void run({ text: `Обясни ми проблема: ${asked.label}`, explain: true }, asked);
+    follow.current = true;
+    setPhase("idle"); setLines([]); setTopic(null); setExplained(null);
   };
-  const onAsked = useEffectEvent(next);
+  /** "Обясни" was pressed. Every press is a new talk about that problem alone, even for the same one. */
+  const begin = () => {
+    const { asked } = chat.getState();
+    if (!ready || !asked) return;
+    chat.setState({ asked: null });
+    const replaces = pending.current !== null;
+    clear();
+    setDraft("");
+    setTopic(asked);
+    void run({ text: `Обясни ми проблема: ${asked.label}`, explain: true, replaces }, asked);
+  };
+  const onAsked = useEffectEvent(begin);
   useEffect(() => {
     // The code of this panel comes with the first opening, so the first question may already be waiting.
-    onAsked();
+    queueMicrotask(onAsked);
     if (chat.getState().open && !window.matchMedia("(max-width: 39.99rem)").matches) box.current?.focus();
     return chat.subscribe(() => onAsked());
   }, [chat]);
@@ -163,7 +193,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
         </div>
         {lines.length > 0 && (
           <button type="button" disabled={busy} className={HEAD} title="Нов разговор"
-            onClick={() => { thread.current = null; setLines([]); setTopic(null); box.current?.focus(); }}>
+            onClick={() => { clear(); box.current?.focus(); }}>
             <Plus aria-hidden="true" className="size-6" /><span className="sr-only">Нов разговор</span>
           </button>
         )}
@@ -191,20 +221,19 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
           </>
         )}
         <div ref={log} role="log" aria-label="Съобщения" className="space-y-4">
-          {lines.map(({ id, who, text, about }) => (
+          {lines.map(({ id, who, text, again }) => (
             <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ask px-4 py-2 text-white"
               : who === "Archestra" ? "rounded-2xl rounded-bl-md bg-white px-4 py-4 shadow-sheet" : "border-l-2 border-soft pl-4"}>
               <h3 className={who === "Ти" ? "sr-only" : "font-bold text-soft"}>{who}</h3>
               <div className="text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
                 {who === "Archestra" ? <Answer text={text} /> : text}
               </div>
-              {about && <div className="mt-4 empty:hidden"><Repair {...about} later /></div>}
+              {again && id === lines.at(-1)?.id && !busy && <button type="button" onClick={() => chat.setState({ asked: again })} className="btn btn-plain mt-2">Опитай пак</button>}
             </article>
           ))}
         </div>
         <p role="status" className="mt-4 font-semibold text-soft empty:hidden">
           {busy && (phase === "receiving" ? "Получавам отговора…" : "Чакам отговор…")}
-          {busy && waiting && ` После ще обясня: ${waiting.label}.`}
         </p>
       </div>
       {ready && (
@@ -213,13 +242,14 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
             <div data-topic={topic.id}>
               <p className="flex items-center gap-2 font-semibold">
                 <MapPin aria-hidden="true" className="size-5 shrink-0" /><span className="min-w-0 flex-1 truncate">За {topic.label}</span>
-                <button type="button" disabled={busy} onClick={() => setTopic(null)} className={`-mr-3 ${HEAD}`} title="Питай за друго">
+                <button type="button" disabled={busy} onClick={() => { setTopic(null); setExplained(null); }} className={`-mr-3 ${HEAD}`} title="Питай за друго">
                   <X aria-hidden="true" className="size-5" /><span className="sr-only">Махни темата {topic.label}</span>
                 </button>
               </p>
             </div>
           )}
-          {ordered && <Repair key={`${ordered.kind}:${ordered.id}`} {...ordered} />}
+          {/* Here and not under the answer: a long explanation would push them below the screen. */}
+          {explained && <ProblemChoices key={explained.key} target={explained.target} repairable={explained.repairable} again={() => chat.setState({ asked: topic })} />}
           <label className="sr-only" htmlFor="chat-input">Съобщение</label>
           <div className="flex items-end gap-2">
             <textarea ref={box} id="chat-input" rows={1} maxLength={4000} readOnly={busy} value={draft}

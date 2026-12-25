@@ -10,7 +10,7 @@ Each run, in this order:
 1. Takes away every grant whose hard end has passed (`BRIDGE_GRANT_HOURS`, default 1,
    never past the signed expiry). A failed take-away is retried next run.
 2. Reads the requests from the collector `/approvals` and asks Live OS
-   `GET /api/decisions/<id>` for each one it has never claimed.
+   `GET /api/decisions/<id>` for each one it has never claimed or refused for good.
 3. Verifies the EdDSA signature with its own copy of the public key, the issuer,
    the expiry, and that agent/tool/access/task are exactly the request it holds.
    The `tool=access` pair must be on the bridge's own allowlist
@@ -30,6 +30,16 @@ Each run, in this order:
    instead. A crash between claim and confirmation is reconciled next run from
    Archestra's own list, never by giving again. A take-away that cannot be
    confirmed retries every minute and exits 10, so it alarms instead of hiding.
+
+**Final refusals** go in `bridge_refusals` in the same `bridge.db`: counted and
+logged once (the line ends in `, final`), then skipped in silence. A refused id can
+never be claimed. Final are: denied, expired, stale, any field, action or digest
+mismatch, two versions of one id, a task that is not a board task, forbidden words.
+**Not final**, tried again each run: Live OS or Archestra not answering, agent or
+tool not found, a pair not on the allowlist (its yes goes stale in 5 minutes and
+is then final), and an answer that cannot be authenticated (signature, key id,
+header, issuer, issued in the future). The last group stays loud on purpose: it
+means a wrong key, a wrong clock or a forgery, not an answer from Kostadin.
 
 Known limits, honestly:
 

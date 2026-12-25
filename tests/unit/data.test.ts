@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { NodeView } from "@/lib/contract";
+import { logProblems, visibility } from "@/components/archestra-log";
+import type { ActionEvent, NodeView, Sight } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
 import { PILLAR_IDS } from "@/lib/pillars";
 import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, verdict } from "@/lib/state";
@@ -111,6 +112,63 @@ describe("state", () => {
     expect(verdict([view({}), view({ observedAt: null })], T0, null)).toBe("Всичко свързано работи");
     expect(verdict([view({})], T0 + STALE_AFTER_MS + 1, null)).toBe("За 1 нещо няма свежи данни");
     expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 проблема");
+  });
+
+  it("splits Observability problems at exactly 24 hours, keeping the order in each group", () => {
+    const day = 86_400_000;
+    const event = (result: ActionEvent["result"], age = 0): ActionEvent => ({ id: result, result, from: "guardrails", what: "Проверка", at: iso(T0 - age) });
+    const fresh = event("blocked"), older = event("failed", day), last = event("suspicious", day - 1);
+    const events = [fresh, older, event("allowed"), last, event("unclear", day)];
+    expect(logProblems(events, T0)).toEqual({ recent: [fresh, last], old: [older] });
+    expect(logProblems(events, T0 + day)).toEqual({ recent: [], old: [fresh, older, last] });
+  });
+
+  it("does not count a future or unreadable time as either a current or an old problem", () => {
+    const event: ActionEvent = { id: "call/1", from: "actions", what: "Проверка", result: "failed", at: iso(T0 + 1) };
+    expect(logProblems([event, { ...event, id: "call/2", at: "invalid" }], T0)).toEqual({ recent: [], old: [] });
+  });
+
+  it("counts one attempt per wrapper/inner pair and groups retries only within the same 24-hour bucket", () => {
+    const call = (id: string, age: number, tool: string): ActionEvent => ({
+      id, at: iso(T0 - age), from: "actions", who: "Admin", result: "failed", what: `Ползва ${tool}`, why: "Не е намерено",
+    });
+    const wrapper = call("call/1", 10, "run_tool от archestra");
+    const inner = call("call/2", 300, "get_task_by_ticket_id от Kaneo");
+    const earlier = call("call/3", 60_100, "get_task_by_ticket_id от Kaneo");
+    const old = call("call/4", 86_400_000, "get_task_by_ticket_id от Kaneo");
+    const events = [wrapper, inner, earlier, old];
+    expect(logProblems(events, T0)).toEqual({ recent: [{ ...inner, occurrences: 2 }], old: [old] });
+    expect(logProblems([inner, wrapper], T0).recent).toEqual([inner]);
+    expect(events).toHaveLength(4);
+    expect(inner).not.toHaveProperty("occurrences");
+  });
+
+  it("keeps unrelated or ambiguous failures and guardrails reports separate", () => {
+    const base: ActionEvent = { id: "a", from: "actions", result: "failed", at: iso(T0), who: "Admin", what: "Ползва run_tool от Archestra", why: "Грешни параметри" };
+    const inner = { ...base, id: "b", what: "Ползва get_task от Kaneo" };
+    const separate = [
+      { ...inner, who: "Other" }, { ...inner, why: "Не е намерено" }, { ...inner, at: iso(T0 - 1000) },
+      { ...inner, from: "guardrails" as const }, { ...inner, result: "blocked" as const },
+    ];
+    for (const other of separate) expect(logProblems([base, other], T0).recent).toHaveLength(2);
+    expect(logProblems([base, inner, { ...inner, id: "c", what: "Ползва search от Web" }], T0).recent).toHaveLength(3);
+    for (const uncertain of [{ who: undefined }, { why: undefined }, { why: "Инструментът върна грешка. Подробностите са в Archestra." }]) {
+      expect(logProblems([{ ...base, ...uncertain }, { ...inner, ...uncertain }], T0).recent).toHaveLength(2);
+    }
+  });
+
+  it("never promotes observed agents to full access and expires stale coverage", () => {
+    const log: Sight = { id: "guardrails", state: "ok", readAt: iso(T0), scope: "unknown" };
+    const seen: Sight = { ...log, facts: [{ label: "Различни агенти", value: "3" }] };
+    expect(visibility(log, T0)).toBe("unknown");
+    expect(visibility(seen, T0)).toBe("others");
+    expect(visibility({ ...seen, scope: "own" }, T0)).toBe("own");
+    expect(visibility({ ...seen, state: "denied" }, T0)).toBe("denied");
+    const proven: Sight = { ...seen, scope: "admin" };
+    expect(visibility(proven, T0)).toBe("ok");
+    expect(visibility(proven, T0, false)).toBe("unknown");
+    expect(visibility({ ...proven, readAt: undefined }, T0)).toBe("unknown");
+    for (const sight of [seen, proven]) expect(visibility(sight, T0 + STALE_AFTER_MS + 1)).toBe("unknown");
   });
 
   it("writes ages in Bulgarian", () => {

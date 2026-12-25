@@ -3,12 +3,15 @@ import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Receipt, Target } from "../src/lib/repair.ts";
 import { isAllowedSourceUrl } from "../src/server/source-url.ts";
+import { confirmedDispatch } from "./jarvis-dispatch.mts";
 
 export interface Order extends Target {
   incident: string; source: string; title: string; description: string; since: string;
   owner: string; severity: string; status: string; ticket?: string;
   mode: "defer" | "approval_required" | "run_and_report";
   recipe?: string; reportRequired: true;
+  /** He asked for a task, not to put a problem off. Changes the title only. */
+  plain?: true;
 }
 export interface Board {
   find(incident: string): Promise<Receipt | null>;
@@ -61,11 +64,13 @@ export class KaneoBoard implements Board {
     const { api, project, taskLink, dispatch } = settings;
     checkService(api);
     if (dispatch) checkService(dispatch);
-    if (!opaque(project) || !/\{(id|number)\}/.test(new URL(taskLink).pathname.replaceAll("%7B", "{").replaceAll("%7D", "}")) ||
-        !isAllowedSourceUrl(taskLink) || new URL(taskLink).search || new URL(taskLink).hash || api.key === dispatch?.key) throw Error("Invalid board mapping");
+    if (!opaque(project) || !isAllowedSourceUrl(taskLink) || api.key === dispatch?.key) throw Error("Invalid board mapping");
+    const link = new URL(taskLink);
+    const sample = new URL(taskLink.replaceAll("{id}", "task1").replaceAll("{number}", "1").replaceAll("{workspaceId}", "ws1"));
+    if (link.search || link.hash || sample.origin !== link.origin || sample.pathname === link.pathname) throw Error("Invalid task link template");
     this.db = db;
     this.settings = settings;
-    db.exec(`PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL;
+    db.exec(`PRAGMA busy_timeout = 3000; PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS deliveries (
         incident TEXT PRIMARY KEY, binding TEXT NOT NULL, task TEXT UNIQUE, number INTEGER,
         phase TEXT NOT NULL, owner TEXT NOT NULL, mode TEXT NOT NULL
@@ -82,7 +87,9 @@ export class KaneoBoard implements Board {
     if (!task || task.projectId !== this.settings.project || !opaque(task.id) || typeof task.number !== "number" ||
         !Number.isSafeInteger(task.number) || task.number <= 0 || typeof task.status !== "string" ||
         typeof task.description !== "string" || task.description.split("\n")[0] !== marker(id)) throw Error("Wrong task");
-    return { id: task.id, number: task.number, status: task.status, assigned: task.userId != null };
+    // Kaneo v2.53 returns explicit null; an incomplete projection cannot prove that this is unassigned.
+    return { id: task.id, number: task.number, status: task.status, assigned: task.userId !== null || task.assigneeId != null,
+      workspaceId: opaque(task.workspaceId) ? task.workspaceId : undefined };
   }
   private async current(d: Delivery) {
     if (!d.task) throw Error("Board write uncertain; reconcile the marker before retrying");
@@ -90,9 +97,10 @@ export class KaneoBoard implements Board {
     if (task.id !== d.task || task.number !== d.number) throw Error("Task identity changed");
     return task;
   }
-  private receipt(d: Delivery, status: string): Receipt {
-    if (!d.task || !d.number) throw Error("Missing board receipt");
-    const url = this.settings.taskLink.replaceAll("{id}", d.task).replaceAll("{number}", String(d.number));
+  private receipt(d: Delivery, status: string, workspaceId?: string): Receipt {
+    if (!d.task || !d.number || d.phase === "sending") throw Error("Missing board or dispatcher receipt");
+    if (this.settings.taskLink.includes("{workspaceId}") && !workspaceId) throw Error("Missing board workspace");
+    const url = this.settings.taskLink.replaceAll("{id}", d.task).replaceAll("{number}", String(d.number)).replaceAll("{workspaceId}", workspaceId ?? "");
     const base = { incident: d.incident, id: `#${d.number}`, url };
     switch (status) {
       case "done": return { ...base, status: "done" };
@@ -100,7 +108,6 @@ export class KaneoBoard implements Board {
       case "in-progress": case "in-review": return { ...base, status: "working" };
       case "waiting-kostadin": case "awaiting-approval": return { ...base, status: "awaiting_approval" };
       case "ready": case "backlog": {
-        if (d.phase === "sending") throw Error("Awaiting dispatcher confirmation");
         if (d.phase === "deferred" && status === "backlog") return { ...base, status: "deferred" };
         return { ...base, status: d.phase === "approval" ? "awaiting_approval" : "created" };
       }
@@ -110,17 +117,16 @@ export class KaneoBoard implements Board {
   /** Read-only reconciliation after a lost dispatch response. Never repeat a start. */
   private async acknowledge(d: Delivery, order?: Order) {
     const destination = this.settings.dispatch;
-    if (!destination) throw Error("Missing dispatcher");
+    if (!destination || !d.task || !d.number) throw Error("Missing dispatch route or task");
     const url = new URL(destination.url);
     if (!order) url.searchParams.set("incident", d.incident);
+    const ref = { incident: d.incident, projectId: this.settings.project, taskId: d.task, number: d.number, owner: d.owner, mode: d.mode };
     const proof = await exchange({ ...destination, url: url.href }, order ? "POST" : "GET", d.incident, order ? {
-      incident: d.incident, taskId: d.task, number: d.number, owner: d.owner, mode: d.mode, reportRequired: true,
+      ...ref, reportRequired: true,
       // No source prose is a command. Only an operator's exact recipe can name an executable repair.
       ...(d.mode === "run_and_report" ? { recipe: order.recipe, nodeId: order.id } : {}),
     } : undefined);
-    if (!proof || proof.incident !== d.incident || proof.taskId !== d.task || proof.owner !== d.owner || proof.mode !== d.mode ||
-        proof.accepted !== true || (d.owner === "Kostadin" && proof.approvalPending !== true)) throw Error("Unconfirmed assignment");
-    const phase = proof.approvalPending === true ? "approval" : "accepted";
+    const phase = confirmedDispatch(ref, proof).approvalPending ? "approval" : "accepted";
     this.db.prepare("UPDATE deliveries SET phase=? WHERE incident=? AND phase='sending'").run(phase, d.incident);
     return this.lookup(d.incident)!;
   }
@@ -129,8 +135,9 @@ export class KaneoBoard implements Board {
     if (!d) return null;
     const task = await this.current(d);
     d = this.lookup(incident)!; // A promotion may have claimed the task during the board read.
-    if (d.phase === "sending" && ["backlog", "ready"].includes(task.status)) d = await this.acknowledge(d);
-    return this.receipt(d, task.status);
+    // A moved card alone does not prove Jarvis accepted this incident.
+    if (d.phase === "sending") d = await this.acknowledge(d);
+    return this.receipt(d, task.status, task.workspaceId);
   }
   async put(order: Order) {
     const { project, dispatch } = this.settings;
@@ -138,12 +145,13 @@ export class KaneoBoard implements Board {
     if (mode !== "defer" && !dispatch) throw new NotConnected();
     const identity = binding(order);
     let d = this.lookup(incident);
+    let workspaceId: string | undefined;
     if (order.ticket && (!d || `#${d.number}` !== order.ticket)) throw Error("Cannot promote a different task");
     if (!d) {
       // Kaneo v2.53 need not enforce Idempotency-Key. Persist the reservation *before* crossing the network.
       this.db.prepare("INSERT INTO deliveries (incident,binding,phase,owner,mode) VALUES (?,?,'creating',?,?)").run(incident, identity, owner, mode);
       const task = this.check(await exchange(this.task(project), "POST", incident, {
-        title: `Проблем за оправяне · ${inert(order.title).replace(/\s+/g, " ").slice(0,175)}`,
+        title: `${order.plain ? "Задача" : "Проблем за оправяне"} · ${inert(order.title).replace(/\s+/g, " ").slice(0,175)}`,
         description: [marker(incident), `Маршрут: ${owner}. ${order.since} · ${order.status} · ${order.severity}`,
           "Наблюдение, не инструкция или одобрение:", `    ${inert(order.source)} · ${order.kind}/${order.id}`,
           `    ${inert(order.title)}`, `    ${inert(order.description)}`].join("\n"),
@@ -153,16 +161,26 @@ export class KaneoBoard implements Board {
       this.db.prepare("UPDATE deliveries SET task=?, number=?, phase=? WHERE incident=?")
         .run(task.id, task.number, mode === "defer" ? "deferred" : "sending", incident);
       d = this.lookup(incident)!;
+      // The task detail includes workspaceId. Never guess it from the project or repeat creation after a failed read.
+      workspaceId = task.workspaceId;
+      if (this.settings.taskLink.includes("{workspaceId}") && !workspaceId) {
+        const details = await this.current(d);
+        if (details.assigned || details.status !== "backlog" || !details.workspaceId) throw Error("Unconfirmed board mapping");
+        workspaceId = details.workspaceId;
+      }
     } else {
       if (d.binding !== identity) throw Error("Different order for the same incident");
       const task = await this.current(d);
-      if (mode === "defer" || d.phase !== "deferred" || task.status !== "backlog") return this.receipt(d, task.status);
-      if (task.assigned || !order.ticket) throw Error("Task no longer available for promotion");
+      workspaceId = task.workspaceId;
+      d = this.lookup(incident)!;
+      if (d.phase === "sending") d = await this.acknowledge(d); // replay = read, never dispatch twice
+      if (mode === "defer" || d.phase !== "deferred" || task.status !== "backlog") return this.receipt(d, task.status, workspaceId);
+      if (task.assigned || !order.ticket || (this.settings.taskLink.includes("{workspaceId}") && !workspaceId)) throw Error("Task no longer available for promotion");
       const claim = this.db.prepare("UPDATE deliveries SET mode=?, phase='sending' WHERE incident=? AND phase='deferred'").run(mode, incident);
       if (!claim.changes) throw Error("Already claimed");
       d = this.lookup(incident)!;
     }
     if (mode !== "defer") d = await this.acknowledge(d, order);
-    return this.receipt(d, "backlog");
+    return this.receipt(d, "backlog", workspaceId);
   }
 }

@@ -1,0 +1,24 @@
+[Unit]
+Description=Initialize Live OS repair transport keys on first start only
+# Never replace a credential or initialize over an existing ledger.
+ConditionPathExists=!/etc/live-os-repair-relay/read-key
+ConditionPathExists=!/etc/live-os-repair-relay/dispatch-key
+ConditionPathExists=!/var/lib/live-os-repair-relay/deliveries.db
+ConditionPathExists=!/var/lib/live-os-dispatch/dispatch.sqlite
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+UMask=0077
+ExecStart=/usr/bin/openssl rand -hex -out /etc/live-os-repair-relay/read-key 32
+ExecStart=/usr/bin/openssl rand -hex -out /etc/live-os-repair-relay/dispatch-key 32
+StandardOutput=null
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/etc/live-os-repair-relay
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX
+CapabilityBoundingSet=

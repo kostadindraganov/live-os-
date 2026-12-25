@@ -1,0 +1,40 @@
+[Unit]
+Description=Live OS local repair dispatcher and report checks
+Requires=live-os-repair-keys.service
+Wants=network-online.target
+After=network-online.target live-os-repair-keys.service
+
+[Service]
+User=live-os-dispatch
+Group=live-os-dispatch
+ExecStart=/usr/bin/node /opt/live-os/ops/repair-dispatcher.mts
+EnvironmentFile=/etc/live-os-dispatch/settings.env
+LoadCredential=dispatch:/etc/live-os-repair-relay/dispatch-key
+LoadCredential=verify:/etc/live-os-dispatch/verify-key
+LoadCredential=devops:/etc/live-os-dispatch/devops-key
+LoadCredential=watcher:/etc/live-os-dispatch/watcher-key
+LoadCredential=jarvis:/etc/live-os-dispatch/jarvis-key
+LoadCredential=notify:/etc/live-os-dispatch/notify-key
+Environment=REPAIR_DISPATCH_FILE=%d/dispatch REPAIR_VERIFY_FILE=%d/verify REPAIR_DISPATCH_PORT=8790
+Environment=REPAIR_DEVOPS_FILE=%d/devops REPAIR_WATCHER_FILE=%d/watcher REPAIR_JARVIS_FILE=%d/jarvis REPAIR_NOTIFY_FILE=%d/notify
+StateDirectory=live-os-dispatch
+StateDirectoryMode=0700
+Environment=REPAIR_DISPATCH_STORE=/var/lib/live-os-dispatch/dispatch.sqlite
+UMask=0077
+Restart=on-failure
+RestartSec=10
+MemoryMax=192M
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
