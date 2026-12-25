@@ -22,6 +22,18 @@ const FROM: Record<ActionEvent["result"], ProblemStatus> = { allowed: "success",
 const statusOf = (e: ActionEvent) => e.status ?? FROM[e.result];
 const isProblem = (e: ActionEvent) => ["error", "suspicious", "blocked"].includes(statusOf(e));
 
+/** Only the badge has a 24-hour window. Older problems stay in the list with their age. */
+export function logProblems(events: ActionEvent[], now: number) {
+  const bad = events.filter(isProblem);
+  let recent = 0, old = 0;
+  for (const event of bad) {
+    const age = now - Date.parse(event.at);
+    if (age >= 86_400_000) old++;
+    else if (age >= 0) recent++;
+  }
+  return { bad, recent, old };
+}
+
 /** What each part is, and the exact permission in Archestra that opens it. */
 const PART: Record<SightId, { name: string; needs: string }> = {
   skills: { name: "Скилове", needs: "skill:read" },
@@ -158,11 +170,12 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
     hasSkills && !sights?.some((s) => s.id === "skills") ? [] : missing(["skills"])];
   const readableLog = sights?.some((s) => (s.id === "actions" || s.id === "guardrails") && (s.state === "ok" || s.state === "own"));
   const incomplete = logGaps.length > 0 || view.rejected > 0;
-  const bad = events.filter(isProblem);
+  const { bad, recent, old } = logProblems(events, now);
   const unclear = events.filter((e) => e.result === "unclear").length;
   const list = all ? events : bad;
   const facts = (sights ?? []).filter((s) => s.id === "limits" || s.id === "usage").flatMap((s) => s.facts ?? []);
   const doubt = failed ? "Няма връзка с Live OS. Записите може да са стари." : sourceProblem(view.source, now);
+  const noRecent = !readableLog && events.length === 0 ? "не се чете" : incomplete || doubt ? "непълно" : "0";
 
   return (
     <>
@@ -170,8 +183,8 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
         <Fold key={g.id} part="skills-gap" title="Скилове" badge={hasSkills ? "стари данни" : "не се чете"}><Gap {...g} sights={sights} /></Fold>
       ))}
       <Fold part="log" title="Observability" badge={
-        bad.length > 0 ? <span className="inline-flex items-center gap-1 text-ink"><span className="num">{bad.length}</span>{<CircleX aria-hidden="true" className="size-5 text-blocked" />}</span>
-          : !readableLog && events.length === 0 ? "не се чете" : incomplete || doubt ? "непълно" : <span className="num">0</span>
+        recent > 0 ? <span title="Проблеми през последните 24 часа" className="inline-flex items-center gap-1 text-ink"><span className="num">{recent}</span><CircleX aria-hidden="true" className="size-5 text-blocked" /></span>
+          : <Num>{old ? `${noRecent} · ${old} ${old === 1 ? "стар" : "стари"}` : noRecent}</Num>
       }>
         {doubt && <p role="status" className="py-2 text-lg font-semibold"><Num>{doubt}</Num></p>}
         {logGaps.map((g) => <Gap key={g.id} {...g} sights={sights} />)}

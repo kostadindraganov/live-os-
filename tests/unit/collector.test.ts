@@ -310,6 +310,13 @@ describe("collector: skills, the log, limits and usage", () => {
     routes["/arch/api/openappa/guardrail-events"] = () => ({ body: { data: [
       consult(1, { answer: { verdict: "deny", note: CANARY } }), consult(2, { answer: { verdict: "ok" } }), consult(3, { answer: { other: 1 } }), consult(4, { outcome: "timeout", answer: null }),
       { type: "yell", yell: { id: uuid(4100), agentId: null, agent: { name: "Researcher" }, message: "Нямам достъп.", createdAt: ago(5), resolvedAt: null, caller: { email: CANARY } } },
+      consult(6, { answer: { delta: { trust: "trusted", audience: null }, emits: [], forwards: [CANARY], requires: [] } }),
+      consult(7, { answer: { delta: { trust: "suspicious", audience: "internal" } } }),
+      consult(8, { answer: { delta: { trust: null, audience: null } } }),
+      consult(9, { answer: { requires: [CANARY] } }),
+      consult(10, { answer: { delta: { audience: [CANARY] } } }),
+      consult(11, { answer: { decision: "deny", delta: { trust: "trusted" } } }),
+      { type: "yell", yell: { id: uuid(4101), createdAt: ago(12), resolvedAt: ago(1) } },
     ], pagination: { hasNext: false } } });
     const call = (n: number, extra: object = {}) => ({ id: uuid(5000 + n), agentId: uuid(2), mcpServerName: "GitHub", method: "tools/call", createdAt: ago(n), userName: "Kostadin",
       toolCall: { id: "t", name: "github__get_file", arguments: { token: CANARY } }, toolResult: { isError: false, content: CANARY }, ...extra });
@@ -376,7 +383,7 @@ describe("collector: skills, the log, limits and usage", () => {
     const site = new SnapshotKeeper();
     site.ingest(status(c), Date.now());
     expect(site.activity.rejected).toBe(0);
-    expect(site.activity.events).toHaveLength(8);
+    expect(site.activity.events).toHaveLength(15);
     expect(site.activity.sights?.find((s) => s.id === "guardrails")).toMatchObject({ scope: "unknown" });
     expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
 
@@ -398,28 +405,39 @@ describe("collector: skills, the log, limits and usage", () => {
     await c.cycle();
     for (const id of ["actions", "guardrails", "limits", "usage"]) expect(sight(c, id), id).toMatchObject({ state: "ok" });
     for (const id of ["actions", "guardrails"]) expect(sight(c, id)?.scope).toBe("admin");
-    expect(doc(c).events.map((e) => [e.who, e.what, e.result, e.nodeId])).toEqual([
-      ["Агент 2", "Ползва get_file от GitHub", "allowed", `archestra/agent/${uuid(2)}`],
-      ["Агент 1", "Проверка от delete-guard", "blocked", `archestra/agent/${uuid(1)}`],
-      ["Агент 2", "Ползва get_file от GitHub", "failed", `archestra/agent/${uuid(2)}`],
-      ["Агент 1", "Проверка от delete-guard", "allowed", `archestra/agent/${uuid(1)}`],
-      ["QM", "Ползва инструмент от GitHub", "allowed", "client/qm"],
-      ["Агент 1", "Проверка от delete-guard", "unclear", `archestra/agent/${uuid(1)}`],
-      ["Агент 1", "Проверка от delete-guard", "suspicious", `archestra/agent/${uuid(1)}`],
-      ["Researcher", "Каза, че правилата му пречат да си свърши работата", "suspicious", undefined],
+    const call = { who: "Агент 2", what: "Ползва get_file от GitHub", nodeId: `archestra/agent/${uuid(2)}` };
+    const check = { who: "Агент 1", what: "Проверка от delete-guard", nodeId: `archestra/agent/${uuid(1)}` };
+    const logged = doc(c).events;
+    expect(logged).toMatchObject([
+      { ...call, result: "allowed" },
+      { ...check, result: "blocked" },
+      { ...call, result: "failed" },
+      { ...check, result: "allowed" },
+      { who: "QM", what: "Ползва инструмент от GitHub", result: "allowed", nodeId: "client/qm" },
+      { ...check, result: "unclear" },
+      { ...check, result: "suspicious", why: expect.stringContaining("изтече") },
+      { who: "Researcher", what: "Каза, че правилата му пречат да си свърши работата", result: "suspicious" },
+      { ...check, result: "allowed", why: expect.stringContaining("повишено") },
+      { ...check, result: "allowed", why: expect.stringMatching(/понижено.*подозрителни.*вътрешно/) },
+      { ...check, result: "allowed", why: expect.stringContaining("Без промяна") },
+      { ...check, result: "allowed", why: expect.stringContaining("Без промяна") },
+      { ...check, result: "allowed", why: expect.stringContaining("получатели") },
+      { ...check, result: "blocked" },
+      { id: `yell/${uuid(4101)}`, result: "allowed" },
     ]);
+    expect(logged.find((e) => e.who === "Researcher")).not.toHaveProperty("nodeId");
     expect(sight(c, "limits")?.facts).toEqual([{ label: "Лимити", value: "2" }, { label: "Достигнати лимити", value: "1" }]);
     expect(sight(c, "usage")?.facts).toEqual([{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }, { label: "Заявки за 24 часа", value: "12" }, { label: "Токени за 24 часа", value: "3400" }, { label: "Разход за 24 часа", value: "$1.24" }]);
     expect(c.documents!.status).not.toContain(CANARY);
     const site = new SnapshotKeeper();
     site.ingest(status(c), Date.now());
-    expect([site.rejected, site.activity.rejected, site.activity.events.length, site.activity.sights?.length]).toEqual([0, 0, 8, 5]);
+    expect([site.rejected, site.activity.rejected, site.activity.events.length, site.activity.sights?.length]).toEqual([0, 0, 15, 5]);
 
     // Many ordinary lines later, what was stopped is still there. Ordinary old lines are not.
     routes["/arch/api/openappa/guardrail-events"] = () => ({ body: { data: [], pagination: { hasNext: false } } });
     later(2);
     await c.cycle();
-    expect(doc(c).events.filter((e) => e.from === "guardrails").map((e) => e.result)).toEqual(["blocked", "suspicious", "suspicious"]);
+    expect(doc(c).events.filter((e) => e.from === "guardrails").map((e) => e.result)).toEqual(["blocked", "suspicious", "suspicious", "blocked"]);
   });
 
   it("\"read\" without \"admin\" shows only the rows of the key itself, and says so", async () => {

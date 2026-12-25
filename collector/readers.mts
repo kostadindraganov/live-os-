@@ -289,10 +289,32 @@ export async function archestraActions(t: Target): Promise<Reading> {
 const NO = new Set(["deny", "denied", "block", "blocked", "reject", "rejected", "refuse", "refused"]);
 const YES = new Set(["ok", "allow", "allowed", "approve", "approved", "accept", "accepted"]);
 
-/**
- * What Guardrails recorded: its checks, and the reports of agents that a rule stopped.
- * An answer in words we do not know is "unclear". It is counted on the site, never called fine.
- */
+/** A completed check can label data as suspicious without blocking the action. Never copy recipients or raw answers. */
+function consultDecision(consult: Json): Pick<Act, "result" | "why"> {
+  if (consult.outcome !== "answered") {
+    const why = consult.outcome === "timeout" ? "Времето за проверката изтече." : `Проверката не завърши (${idPart(consult.outcome) ?? "без причина"}).`;
+    return { result: "suspicious", why };
+  }
+  const answer = isObject(consult.answer) ? consult.answer : {};
+  const said = text(answer.verdict ?? answer.decision, 20)?.toLowerCase() ?? "";
+  if (NO.has(said)) return { result: "blocked", why: "Правилата спряха действието." };
+  if (!("delta" in answer || "requires" in answer)) {
+    if (YES.has(said)) return { result: "allowed" };
+    return { result: "unclear", why: "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." };
+  }
+
+  const { trust, audience } = isObject(answer.delta) ? answer.delta : {};
+  const changes: string[] = [];
+  if (trust === "trusted") changes.push("Доверието е повишено: данните са надеждни.");
+  if (trust === "suspicious") changes.push("Доверието е понижено: данните са подозрителни.");
+  if (audience === "internal") changes.push("Само за вътрешно ползване.");
+  if (audience === "public") changes.push("Разрешено е публично споделяне.");
+  if (audience === "self") changes.push("Само за лично ползване.");
+  if (Array.isArray(audience)) changes.push("Само за посочените получатели.");
+  return { result: "allowed", why: changes.join(" ") || "Без промяна в доверието и видимостта." };
+}
+
+/** What Guardrails recorded: its checks, and the reports of agents that a rule stopped. */
 export async function archestraGuardrails(t: Target): Promise<Reading> {
   const page = await getJson(`${t.url}/api/openappa/guardrail-events?limit=100`, archestraHeaders(t));
   const acts = list(isObject(page) ? page.data : undefined, "guardrail events").flatMap((e): Act[] => {
@@ -311,16 +333,11 @@ export async function archestraGuardrails(t: Target): Promise<Reading> {
     const { consult } = e;
     const [id, at] = [idPart(consult.id), time(consult.createdAt)];
     if (!id || !at) return [];
-    const said = isObject(consult.answer) ? String(consult.answer.verdict ?? consult.answer.decision ?? "").toLowerCase() : "";
-    const answered = consult.outcome === "answered";
-    const result = !answered ? "suspicious" : NO.has(said) ? "blocked" : YES.has(said) ? "allowed" : "unclear";
     return [{
-      id: `consult/${id}`, from: "guardrails", at, result, agentKey: idPart(consult.agentId),
+      id: `consult/${id}`, from: "guardrails", at, agentKey: idPart(consult.agentId),
       who: text(isObject(e.agent) ? e.agent.name : undefined, 80),
       what: `Проверка от ${text(consult.externalName, 80) ?? "Guardrails"}`,
-      why: !answered ? `Проверката не завърши (${idPart(consult.outcome) ?? "без причина"}).`
-        : result === "blocked" ? "Правилата спряха действието."
-        : result === "unclear" ? "Записано е, но не разбираме дали е пуснато или спряно. Виж в Archestra." : undefined,
+      ...consultDecision(consult),
     }];
   });
   return { rows: [], acts };
