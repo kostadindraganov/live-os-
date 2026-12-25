@@ -536,14 +536,20 @@ const eventList = (answer: unknown) =>
  * An event without an id, a title, a time or a known channel or type is an error,
  * never dropped in silence. `--probe` prints the real field names, without any values.
  */
-export function readEvents(answer: unknown): Item[] {
+const PROBE = /^[\[(]?(?:TEST|ТЕСТ)[\])]?(?=[\s:.,!–—-]|$)/u;
+/** Capital letters only: "Тестовете минаха" and "Test run finished" are real reports. The body counts only for plain information, never for an alarm. */
+function isProbe(e: unknown): boolean {
+  if (!isObject(e)) return false;
+  const starts = (v: unknown) => typeof v === "string" && PROBE.test(v.trim());
+  return starts(e.title ?? e.subject) || (String(e.type).trim().toLowerCase() === "info" && starts(e.body ?? e.message ?? e.text));
+}
+
+/** `ignored`: ids of events that the operator named. Notify has no tool to delete one. */
+export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new Set()): Item[] {
   const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
   // Probe messages from wiring the channel up ("TEST", "TEST доклад: ...") are not reports.
-  const real = raw.filter((e) => {
-    const title = isObject(e) ? String(e.title ?? e.subject ?? "").trim() : "";
-    return !/^TEST(\s|:|$)/.test(title);
-  });
+  const real = raw.filter((e) => !isProbe(e) && !(isObject(e) && ignored.has(String(eventId(e) ?? ""))));
   const items = real.map((e): Item => {
     const event = isObject(e) ? e : {};
     const id = idPart(eventId(event));
@@ -560,9 +566,9 @@ export function readEvents(answer: unknown): Item[] {
   return items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 900);
 }
 
-export async function notify(t: Target, tools: Config["notifyTools"]): Promise<Reading> {
+export async function notify(t: Target, tools: Config["notifyTools"], ignored?: ReadonlySet<string>): Promise<Reading> {
   const [status, events] = await callTools(t, [tools.status, tools.events]);
-  const items = readEvents(events);
+  const items = readEvents(events, ignored);
   const bad = isObject(status) && (status.ok === false || status.healthy === false || ["error", "down", "failed", "unhealthy"].includes(String(status.status).toLowerCase()));
   return {
     rows: [{

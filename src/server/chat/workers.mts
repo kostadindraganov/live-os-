@@ -44,6 +44,14 @@ async function capabilities(settings: WorkersSettings, signal: AbortSignal) {
   return info.data.capabilities;
 }
 
+/** For the operator: which tools this agent can really use. Sends no message. */
+export async function agentTools({ origin, agentId, key }: WorkersSettings) {
+  const response = await fetch(`${origin}/api/agents/${agentId}`, { headers: { Accept: "application/json", Authorization: key }, redirect: "error", signal: AbortSignal.timeout(15_000) });
+  if (!response.ok) { await response.body?.cancel(); throw new NotSentError(); }
+  const agent = z.object({ accessAllTools: z.boolean(), accessAllSubagents: z.boolean(), tools: z.array(z.object({ name: z.string() })) }).parse(await readJson(response.body));
+  return { all: agent.accessAllTools, subagents: agent.accessAllSubagents, count: agent.tools.length, names: agent.tools.map((t) => t.name).sort() };
+}
+
 export async function askWorkers(
   settings: WorkersSettings,
   turn: { id: string; text: string; contextId?: string },

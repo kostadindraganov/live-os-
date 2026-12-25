@@ -66,7 +66,7 @@ function sources(config: Config, show?: Show): Source[] {
     router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router)),
     cool && make("coolify", "coolify", "coolify", () => coolify(cool)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
-    bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools)),
+    bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools, config.notifyIgnore)),
     archestra && make("pillars", "archestra", "archestra", () => pillars(archestra, config.gatewaySlug)),
     prox && make("proxmox", "proxmox", "proxmox", () => proxmox(prox)),
     board && make("board", "board", "ops-scripts", async () => ({ rows: [], work: await readBoard(board) })),

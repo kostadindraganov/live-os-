@@ -12,6 +12,14 @@ The browser sends only the id of the part (`nodeId`, `explain`). An unknown id i
 travels as JSON, so it cannot begin a line of its own, and the agent is told that it is data. That lowers the risk of planted instructions, it does
 not remove it: keep the tools of this agent read-only.
 
+## Check after a deploy (board #207)
+
+1. `node scripts/probe-workers.mts --tools` lists the tools of the agent and sends nothing. Run it from a checkout with the three `ARCHESTRA_WORKERS_*` settings:
+   the image does not contain `scripts/`. The same list is on the page of the agent in Archestra. Wanted: `all: false`, `subagents: false` and an empty or read-only list.
+   Everything it needs to answer about the factory is in the snapshot. Tools only add risk, because texts from the systems reach this agent.
+2. Ask in the chat: „Какво не работи в момента?“ The answer must name the same problems as Диагностика. Then ask about something that is not on the map:
+   it must say that it does not know.
+
 ## Tasks on the board: not connected
 
 The panel says so, and has no button. Live OS has no way to write to Kaneo. It needs, all of them:
