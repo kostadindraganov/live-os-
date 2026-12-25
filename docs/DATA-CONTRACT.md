@@ -36,12 +36,12 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `parentId` | no | The item it sits under. Missing or unknown puts it at the top level of the map. |
 | `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 14 known systems: they keep their own names. |
 | `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store`. Anything else shows as "Друго". |
-| `state` | yes | `ok` or `blocked`. Never send "unknown": Live OS works it out from `observedAt`. |
+| `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (stopped, neutral statistic, never red). Never send "unknown": Live OS works it out from `observedAt`. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
 | `issues` | no | Number of small errors that did not stop it. Grey count. |
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
-| `exitCode`, `nextRunAt` | no | Scripts only: exit code of the last finished run (0 to 255) and when the next one is due. `lastUsedAt` is the last start. |
+| `stats` | no | Up to 12 `{label, value}` plain numbers for the detail panel. Never secrets. |
 | `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
@@ -59,9 +59,6 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 - **One bad row** is refused, and the site says how many. The rest is used. If the row has a usable `id`, that item
   keeps its last good state and ages. A bad row never counts as a removal. Send no `null`: leave the field out.
 - **Nothing readable**, or a bad envelope, keeps the previous state and shows "Данните от източника не се четат".
-- **Scripts** (`kind: "script"`) are also listed in Скриптове. Exit code 10 means the script worked and found a problem:
-  send `state: "ok"` with `issues: 1`. Any other failure is `blocked`. Without `lastUsedAt` a script is "Неизвестно": send it only
-  after a finished run.
 - **Vault:** send health only. Everything else about it, and everything under it, is dropped. This row is complete:
 
   ```json
@@ -84,7 +81,7 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 
 | Field | Needed | Meaning |
 |---|---|---|
-| `channel` | yes | `alerts` (Аларми), `reports` (Доклади), `learning` (Учене), `scripts` (Скриптове), `diagnostics` (Диагностика) |
+| `channel` | yes | `alerts` (Аларми), `reports` (Доклади), `learning` (Учене) |
 | `level` | no | `info`, `attention`, or `blocked`. Only `blocked` is red. |
 | `title`, `source`, `occurredAt`, `id` | yes | Title up to 200 characters. |
 | `body` | no | Plain text, up to 4000 characters. Line breaks are kept. No HTML or Markdown. |
@@ -93,8 +90,6 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 The same rules hold for `generatedAt`: only a newer list replaces the shown one, so an empty list clears a channel only
 if it is newer. Rebuild the document at least every 3 minutes, even without new messages, or the channel says that no
 new data is coming.
-
-The same message sent again (same channel, source, level, title and body) is shown once, with its newest time and a count.
 
 Send the newest items. Each channel shows its latest 100, from at most 1000 in the document.
 

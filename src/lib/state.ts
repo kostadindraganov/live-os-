@@ -1,18 +1,16 @@
 import type { NodeKind, NodeView, SourceHealth } from "./contract";
 
-export type NodeState = "ok" | "blocked" | "unknown" | "not_connected";
+export type NodeState = "ok" | "blocked" | "stopped" | "unknown" | "not_connected";
 
 /** Discovery runs every 30-60 s. Three missed rounds and we no longer claim to know. */
 export const STALE_AFTER_MS = 3 * 60 * 1000;
 /** The server refuses anything further ahead than this, so waiting can never make a bad time look fresh. */
 export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
-export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt">>, now: number): NodeState {
+export function stateOf(node: Pick<NodeView, "observedAt" | "state">, now: number): NodeState {
   if (node.observedAt === null) return "not_connected";
   const age = now - Date.parse(node.observedAt);
   if (age > STALE_AFTER_MS || age < -MAX_CLOCK_SKEW_MS) return "unknown";
-  // A script that has never finished a run has proved nothing yet.
-  if (node.kind === "script" && node.state === "ok" && !node.lastUsedAt) return "unknown";
   return node.state;
 }
 
@@ -20,7 +18,8 @@ export const isActive = (node: NodeView, now: number) => node.active && stateOf(
 
 export const STATE_LABEL: Record<NodeState, string> = {
   ok: "Изправно",
-  blocked: "Спряно",
+  blocked: "Има проблем",
+  stopped: "Спряно",
   unknown: "Неизвестно",
   not_connected: "Не е свързано",
 };
@@ -44,7 +43,8 @@ export const KIND_LABEL: Record<NodeKind, [one: string, many: string]> = {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const blockedInsideText = (n: number) => `${n} ${n === 1 ? "спряно" : "спрени"} вътре`;
+export const blockedInsideText = (n: number) => `${n} ${n === 1 ? "проблем" : "проблема"} вътре`;
+export const stoppedInsideText = (n: number) => `${n} ${n === 1 ? "спряно" : "спрени"} вътре`;
 
 export function ageText(iso: string, now: number): string {
   const seconds = Math.round((now - Date.parse(iso)) / 1000);
@@ -101,7 +101,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Stopped first, then used in the last day, then by name. Not by activity, or they would jump at every refresh. */
 export function dockOrder(tree: Tree, now: number): NodeView[] {
   const rank = (n: NodeView) =>
-    stateOf(n, now) === "blocked" ? 0 : n.lastUsedAt && now - Date.parse(n.lastUsedAt) < DAY_MS ? 1 : 2;
+    stateOf(n, now) === "blocked" ? 0 : stateOf(n, now) === "stopped" ? 1 : n.lastUsedAt && now - Date.parse(n.lastUsedAt) < DAY_MS ? 1 : 2;
   return (tree.children.get("archestra") ?? []).filter(isUnit)
     .toSorted((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg") || a.id.localeCompare(b.id));
 }
@@ -111,6 +111,7 @@ export const scopeText = (scope: string | undefined) => scope && (Object.hasOwn(
 
 export interface Summary {
   blocked: NodeView[];
+  stopped: NodeView[];
   unknown: NodeView[];
   notConnected: NodeView[];
   withIssues: NodeView[];
@@ -120,6 +121,7 @@ export function summarize(nodes: NodeView[], now: number): Summary {
   const pick = (state: NodeState) => nodes.filter((n) => stateOf(n, now) === state);
   return {
     blocked: pick("blocked"),
+    stopped: pick("stopped"),
     unknown: pick("unknown"),
     notConnected: pick("not_connected"),
     withIssues: nodes.filter((n) => n.issues > 0 && stateOf(n, now) === "ok"),
@@ -154,7 +156,7 @@ export function doubtAbout(source: SourceHealth, now: number, online: boolean): 
 export function verdict(nodes: NodeView[], now: number, doubt: string | null): string {
   const { blocked, unknown, notConnected } = summarize(nodes, now);
   if (notConnected.length === nodes.length) return doubt ?? "Още няма свързани системи";
-  if (blocked.length > 0) return blocked.length === 1 ? "1 нещо е спряно" : `${blocked.length} неща са спрени`;
+  if (blocked.length > 0) return blocked.length === 1 ? "1 нещо има проблем" : `${blocked.length} неща имат проблем`;
   if (unknown.length > 0) {
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }

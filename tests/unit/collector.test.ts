@@ -38,6 +38,32 @@ const event = (n: number, extra: object = {}) => ({ id: `e${n}`, channel: "alert
 let events: unknown;
 let notifyStatus: unknown;
 
+const gatewayTools: Record<string, unknown> = {
+  "hindsight__list_documents": { items: [], total: 468 },
+  "hindsight__list_tags": { items: [], total: 12 },
+  "nocodb__listworkspaces": { list: [{ id: "ws1", title: CANARY }] },
+  "nocodb__listbases": [{ id: "base1", title: "jarvis-memory", description: CANARY }],
+  "nocodb__gettableslist": { list: [{ id: "t1" }, { id: "t2" }, { id: "t3" }] },
+  "duckdb_corpus_read__list_tables": { success: true, tables: [{ schema: "main", name: "chunks" }, { schema: "main", name: "docs" }] },
+  "omnigraph__graphs": { graphs: [{ graph_id: "agent-work", display_name: "Agent work" }, { graph_id: "engineering", display_name: "Engineering" }] },
+  "baalda__list_vaults": [{ vaultId: "vault-1", name: "kokikillara" }],
+  "baalda__list_notes": [{ docId: "n1", title: CANARY }, { docId: "n2", title: CANARY }],
+  "nod_control__health": { nod: "up", health: { ok: true }, bots: 1, tasks: 0 },
+  "nod_control__list_bots": [{ id: "bot1", name: "BOSS", status: "idle", instructions: CANARY }],
+  "archestra__list_runtime_credentials": { credentials: [{ id: "c1", name: CANARY }, { id: "c2", name: CANARY }] },
+};
+const gateway = (req: IncomingMessage, body: string): Answer => {
+  const call = JSON.parse(body) as { id?: number; method: string; params: { name?: string } };
+  if (call.id === undefined) return { status: 202, raw: "" };
+  const answer = gatewayTools[call.params.name ?? ""] ?? {};
+  const result = call.method === "initialize"
+    ? { protocolVersion: "2025-06-18", capabilities: {}, serverInfo: {} }
+    : call.params.name?.startsWith("baalda__")
+      ? { structuredContent: { results: answer }, content: [{ type: "text", text: JSON.stringify(answer) }] }
+      : { content: [{ type: "text", text: JSON.stringify(answer) }] };
+  return { body: { jsonrpc: "2.0", id: call.id, result } };
+};
+
 const mcp = (sse: boolean) => (req: IncomingMessage, body: string): Answer => {
   const call = JSON.parse(body) as { id?: number; method: string; params: { name?: string } };
   if (call.id === undefined) return { status: 202, raw: "" };
@@ -77,6 +103,20 @@ beforeEach(async () => {
       ? { body: { data: [{ id: "ag_2", name: "second", description: "Втори", manifest: CANARY }], pagination: { limit: 100 } } }
       : { body: { data: [{ id: "ag_1", name: "first", description: "Първи", manifest: CANARY }], pagination: { limit: 100, next_page_token: "p 2" } } },
     "/notify/mcp": mcp(true),
+    "/arch/v1/mcp/live-os-collector-2": gateway,
+    "/cool/api/v1/servers": () => ({ body: [{ uuid: "srv1", name: "localhost", is_reachable: true, is_usable: true, user: CANARY }] }),
+    "/cool/api/v1/vulnerabilities": () => ({ body: { resources: [
+      { uuid: "a1b2c3d4", name: "Live OS", security: { status: "ok", problem_count: 0, exploited_count: 0 } },
+      { uuid: "b1b2c3d4", name: "Kaneo", security: { status: "no_fix", problem_count: 9, exploited_count: 5 } },
+      { uuid: "c1b2c3d4", name: "Postgres", security: { status: "check_needed", problem_count: 0, exploited_count: 0 } },
+    ] } }),
+    "/prox/api2/json/cluster/resources": () => ({ body: { data: [
+      { type: "node", node: "amd", status: "online" },
+      { type: "node", node: "lenovoto", status: "online" },
+      { type: "lxc", node: "amd", vmid: 129, name: "ops-scripts", status: "running" },
+      { type: "lxc", node: "amd", vmid: 118, name: "factory", status: "stopped" },
+      { type: "lxc", node: "lenovoto", vmid: 123, name: "trueforge", status: "running" },
+    ] } }),
   };
   fake = createServer(async (req, res) => {
     let body = "";
@@ -102,6 +142,7 @@ const settings = (extra: Record<string, string> = {}) => ({
   COOLIFY_URL: `${base}/cool`, COOLIFY_KEY: "key-cool",
   TRUEFORGE_URL: `${base}/forge`,
   NOTIFY_URL: `${base}/notify/mcp`, NOTIFY_KEY: "key-notify",
+  PROXMOX_URL: `${base}/prox`, PROXMOX_KEY: "key-prox",
   ...extra,
 });
 const start = (extra?: Record<string, string>) => {
@@ -124,7 +165,7 @@ describe("collector: what it sends", () => {
     expect(snapshot.ingest(status(c), Date.now())).toBe(true);
     expect(messages.ingest(feed(c), Date.now())).toBe(true);
     expect([snapshot.rejected, messages.rejected]).toEqual([0, 0]);
-    expect(c.documents!.status + c.documents!.feed).not.toMatch(/LEAK-CANARY|key-(arch|router|cool|notify)/);
+    expect(c.documents!.status + c.documents!.feed).not.toMatch(/LEAK-CANARY|key-(arch|router|cool|notify|prox)/);
 
     const view = snapshot.view().nodes;
     const kinds = (parent: string, kind: string) => view.filter((n) => n.parentId === parent && n.kind === kind).length;
@@ -133,14 +174,28 @@ describe("collector: what it sends", () => {
     expect(kinds("archestra", "mcp")).toBe(5); // not the one never installed
     expect(view.filter((n) => n.parentId === "ninerouter").map((n) => n.label).sort()).toEqual(["Free", "Workers", "glm", "ocg"]);
     expect(kinds("trueforge", "agent")).toBe(2);
-    for (const id of ["archestra", "ninerouter", "coolify", "trueforge", "ops-scripts"]) expect(stateOf(view.find((n) => n.id === id)!, Date.now()), id).toBe("ok");
-    expect(view.find((n) => n.id === "brain")!.observedAt).toBeNull(); // not read, so not claimed
+    for (const id of ["archestra", "ninerouter", "trueforge", "ops-scripts", "brain", "register", "corpus", "omnigraph", "baalda", "nod", "openmausbot", "proxmox", "vault"]) {
+      expect(stateOf(view.find((n) => n.id === id)!, Date.now()), id).toBe("ok");
+    }
+    // Coolify is red only for the security alert, not for the stopped app.
+    expect(stateOf(view.find((n) => n.id === "coolify")!, Date.now())).toBe("blocked");
+    expect(find(c, "brain")).toMatchObject({ stats: [{ label: "Документи", value: "468" }, { label: "Тагове", value: "12" }] });
+    expect(find(c, "register")).toMatchObject({ stats: [{ label: "Бази", value: "1" }, { label: "Таблици", value: "3" }] });
+    expect(find(c, "proxmox")).toMatchObject({ stats: [
+      { label: "Машини", value: "2" }, { label: "Контейнери работят", value: "2" }, { label: "Контейнери спрени", value: "1" },
+    ] });
+    expect(find(c, "vault")).toMatchObject({ stats: [{ label: "Ключове в сейфа", value: "2" }] });
   });
 
-  it("only reads: GET everywhere, and two named tools at Notify", async () => {
+  it("only reads: GET everywhere, named read tools at Notify and the pillar gateway", async () => {
     const { c } = start();
     await c.cycle();
-    expect(new Set(seen.filter((r) => r.path !== "/notify/mcp").map((r) => r.method))).toEqual(new Set(["GET"]));
+    const posts = seen.filter((r) => r.method === "POST").map((r) => r.path);
+    expect(new Set(posts)).toEqual(new Set(["/notify/mcp", "/arch/v1/mcp/live-os-collector-2"]));
+    const gatewayCalls = seen.filter((r) => r.path === "/arch/v1/mcp/live-os-collector-2")
+      .map((r) => (JSON.parse(r.body) as { params: { name?: string } }).params.name).filter(Boolean);
+    expect(gatewayCalls).toEqual(expect.arrayContaining(["hindsight__list_documents", "nocodb__listworkspaces", "baalda__list_notes"]));
+    expect(gatewayCalls.every((name) => /list|graphs|health/.test(name!))).toBe(true);
     const calls = seen.filter((r) => r.path === "/notify/mcp").map((r) => JSON.parse(r.body) as { method: string; params: { name?: string } });
     expect(calls.map((r) => r.params.name ?? r.method)).toEqual(["initialize", "notifications/initialized", "get_status", "events"]);
     expect(seen.find((r) => r.path === "/arch/api/agents")!.auth).toBe("key-arch"); // no "Bearer" there
@@ -154,13 +209,34 @@ describe("collector: what it sends", () => {
     expect(mcpRow(1)).toMatchObject({ label: "GitHub", state: "ok", toolsCount: 41, scope: "org", lastUsedAt: ago(9) });
     expect(mcpRow(3)).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("изтекъл") });
     expect(mcpRow(6)).toMatchObject({ state: "ok", issues: 1 }); // one of two copies is broken
-    expect(status(c).links).toEqual([{ from: "archestra", to: "brain", active: false }]);
+    expect(status(c).links).toContainEqual({ from: "archestra", to: "brain", active: false });
   });
 
-  it("Coolify: a stopped app is blocked, an unknown status is not guessed, a planned stop is left out", async () => {
+  it("Coolify: a stopped app is a statistic, red is only for security alerts, a planned stop is left out", async () => {
     const { c } = start();
     await c.cycle();
-    expect(find(c, "coolify/app/b1b2c3d4")).toMatchObject({ state: "blocked" });
+    expect(find(c, "coolify/app/b1b2c3d4")).toMatchObject({ state: "stopped" });
+    expect(find(c, "coolify")).toMatchObject({
+      state: "blocked",
+      blockedReason: expect.stringContaining("security алерт"),
+      stats: [
+        { label: "Машини", value: "1" },
+        { label: "Работещи сайтове", value: "2" },
+        { label: "Спрени сайтове", value: "1" },
+        { label: "Security алерти", value: "1" },
+        { label: "Без поправка", value: "1" },
+        { label: "Вече експлоатирани", value: "5" },
+        { label: "За проверка", value: "1" },
+      ],
+    });
+    // Without security alerts the same stopped app does not make Coolify red.
+    routes["/cool/api/v1/vulnerabilities"] = () => ({ body: { resources: [
+      { uuid: "b1b2c3d4", name: "Kaneo", security: { status: "ok", problem_count: 0, exploited_count: 0 } },
+    ] } });
+    const calm = start().c;
+    await calm.cycle();
+    expect(find(calm, "coolify")).toMatchObject({ state: "ok" });
+    expect(find(calm, "coolify/app/b1b2c3d4")).toMatchObject({ state: "stopped" });
     expect(find(c, "coolify/app/c1b2c3d4")).toMatchObject({ state: "ok", issues: 1, kind: "store" });
     expect(find(c, "coolify/app/d1b2c3d4")).toBeUndefined();
     const quiet = start({ COLLECTOR_QUIET: "coolify/app/b1b2c3d4" }).c;
@@ -177,7 +253,7 @@ describe("collector: what it sends", () => {
     later(1);
     await c.cycle();
     expect(status(c).nodes.filter((n) => n.active).map((n) => n.id)).toEqual(["archestra", id]);
-    expect(status(c).links).toEqual([{ from: "archestra", to: "brain", active: true }]);
+    expect(status(c).links).toContainEqual({ from: "archestra", to: "brain", active: true });
     later(2);
     await c.cycle();
     expect(status(c).nodes.some((n) => n.active)).toBe(false);
@@ -194,7 +270,8 @@ describe("collector: when something cannot be read", () => {
     await c.cycle();
     routes["/cool/api/v1/resources"] = () => ({ status: 502, body: { error: CANARY } });
     await run(c, 1, 2);
-    expect(find(c, "coolify")).toMatchObject({ state: "ok", observedAt: ago(0) });
+    // Last known state stays, with its real age: red for the security alert.
+    expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("security"), observedAt: ago(0) });
     await run(c, 3, 4);
     expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: "Не отговаря на събирача.", observedAt: ago(-4) });
     expect(find(c, "coolify/app/a1b2c3d4")).toMatchObject({ observedAt: ago(0) }); // kept, with its real age
@@ -202,7 +279,8 @@ describe("collector: when something cannot be read", () => {
     delete routes["/cool/api/v1/resources"];
     routes["/cool/api/v1/resources"] = () => ({ body: [] });
     await run(c, 5, 5);
-    expect(find(c, "coolify")).toMatchObject({ state: "ok", observedAt: ago(-5) });
+    // It answers again: fresh data, still red for the security alert.
+    expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("security"), observedAt: ago(-5) });
     expect(log).toEqual(["[collector] coolify: unreachable, answered 502", "[collector] coolify: works again"]);
   });
 
@@ -210,12 +288,13 @@ describe("collector: when something cannot be read", () => {
     const { c } = start();
     await c.cycle();
     for (const path of ["agents", "internal_mcp_catalog", "mcp_server"]) routes[`/arch/api/${path}`] = () => ({ status: 403 });
+    routes["/arch/v1/mcp/live-os-collector-2"] = () => ({ status: 403 });
     await run(c, 1, 5);
     expect(find(c, "archestra")).toMatchObject({ state: "ok", observedAt: ago(0) });
     const view = new SnapshotKeeper();
     view.ingest(status(c), Date.now());
     expect(stateOf(view.view().nodes.find((n) => n.id === "archestra")!, Date.now())).toBe("unknown");
-    expect(feed(c).items.filter((i) => String(i.body).includes("отказва ключа"))).toHaveLength(2);
+    expect(feed(c).items.filter((i) => String(i.body).includes("отказва ключа"))).toHaveLength(3);
   });
 
   it("when nothing answers it is blind, and calls no system stopped", async () => {
@@ -225,8 +304,9 @@ describe("collector: when something cannot be read", () => {
     fake.closeAllConnections();
     await new Promise((resolve) => fake.close(resolve));
     await run(c, 1, 5);
-    expect(c.problems).toHaveLength(6);
-    expect(status(c).nodes.filter((n) => n.state === "blocked" && !String(n.id).includes("/"))).toEqual([]);
+    expect(c.problems).toHaveLength(8);
+    // Only the last known Coolify security alert stays red, with its old time.
+    expect(status(c).nodes.filter((n) => n.state === "blocked" && !String(n.id).includes("/")).map((n) => n.id)).toEqual(["coolify"]);
   });
 
   it("another shape is an error, not an empty list", async () => {

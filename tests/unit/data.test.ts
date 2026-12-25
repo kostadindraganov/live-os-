@@ -109,7 +109,7 @@ describe("state", () => {
     expect(verdict([view({})], T0, null)).toBe("Всичко работи");
     expect(verdict([view({}), view({ observedAt: null })], T0, null)).toBe("Всичко свързано работи");
     expect(verdict([view({})], T0 + STALE_AFTER_MS + 1, null)).toBe("За 1 нещо няма свежи данни");
-    expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 неща са спрени");
+    expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 неща имат проблем");
   });
 
   it("writes ages in Bulgarian", () => {
@@ -175,7 +175,7 @@ describe("review: an unreadable row is not a removal", () => {
     for (const m of [0.5, 1, 1.5]) put(k, snap(m, [node("archestra", { observedAt: iso(T0 + m * 60_000) }), { ...child, toolsCount: null }]));
     const now = T0 + 90_000;
     expect(get(k, "child")?.observedAt).toBe(iso(T0));
-    expect(verdict(k.view().nodes, now, doubtAbout({ state: "ok", generatedAt: k.generatedAt, rejected: k.rejected }, now, true))).toBe("1 нещо е спряно");
+    expect(verdict(k.view().nodes, now, doubtAbout({ state: "ok", generatedAt: k.generatedAt, rejected: k.rejected }, now, true))).toBe("1 нещо има проблем");
     expect(stateOf(get(k, "child")!, T0 + STALE_AFTER_MS + 1)).toBe("unknown");
   });
 
@@ -379,7 +379,7 @@ describe("second review: no all-clear on unreadable data", () => {
     expect(says("ok", T0)).toBe("Източникът не праща нови данни");
     expect(says("ok", now, false)).toBe("Няма връзка с Live OS");
     // A known stop still comes first.
-    expect(verdict([{ ...fresh, state: "blocked" }], now, "x")).toBe("1 нещо е спряно");
+    expect(verdict([{ ...fresh, state: "blocked" }], now, "x")).toBe("1 нещо има проблем");
   });
 });
 

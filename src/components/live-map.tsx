@@ -10,7 +10,7 @@ import {
 import { Building, type Peg, glazeOf } from "./building";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
-const RANK = { blocked: 0, unknown: 1, ok: 2, not_connected: 3 } as const;
+const RANK = { blocked: 0, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
 
 /** White contour steps, like a relief map cast in porcelain. Decoration only. */
 const contour = (cx: number, cy: number, rx: number, ry: number, seed: number) => {
@@ -160,7 +160,7 @@ function UnitFacts({ node }: { node: NodeView }) {
   );
 }
 
-const WAVE = { blocked: "var(--color-blocked)", unknown: "#78869d", not_connected: "#78869d" } as const;
+const WAVE = { blocked: "var(--color-blocked)", stopped: "#78869d", unknown: "#78869d", not_connected: "#78869d" } as const;
 
 function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
   node: NodeView;
@@ -219,17 +219,17 @@ function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
         {unit ? null : blocked > 0 ? (
           <span className="num map-badge grid size-7 place-items-center rounded-full bg-blocked text-base font-bold text-white ring-3 ring-white">
             {blocked}
-            <span className="sr-only"> спрени</span>
+            <span className="sr-only"> с проблем</span>
           </span>
         ) : issues > 0 ? (
-          <span className="num map-badge grid size-7 place-items-center rounded-full border-2 border-soft bg-white text-base font-bold text-ink">
+          <span className="num map-badge grid size-6 place-items-center rounded-full border-2 border-soft bg-white text-sm font-bold text-ink">
             {issues}
             <span className="sr-only"> дребни грешки</span>
           </span>
         ) : null}
       </span>
-      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-base sm:text-[0.85rem] lg:text-[0.95rem]" : "text-base sm:text-[1.05rem]"}`}>{node.label}</span>
-      <span className={`map-label halo leading-tight ${unit ? "text-base sm:text-[0.8rem] lg:text-[0.88rem]" : "text-base sm:text-[0.95rem]"} ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
+      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-[0.85rem] lg:text-[0.95rem]" : "text-[0.95rem] sm:text-[1.05rem]"}`}>{node.label}</span>
+      <span className={`map-label halo leading-tight ${unit ? "text-[0.8rem] lg:text-[0.88rem]" : "text-[0.82rem] sm:text-[0.95rem]"} ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>
     </button>
@@ -247,7 +247,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
   const [pulse, endPulse] = usePulse();
   const narrow = place(NARROW, ids, unitIds, showAll);
   const wide = place(WIDE, ids, unitIds, showAll);
-  const stopped = units.filter((n) => stateOf(n, now) === "blocked").length;
+  const stopped = units.filter((n) => stateOf(n, now) === "blocked" || stateOf(n, now) === "stopped").length;
   const foldable = [
     units.length > NARROW.dock.shown || "only-wide",
     units.length > WIDE.dock.shown || "only-narrow",
@@ -274,7 +274,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
         {units.length > 0 && (
           <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
             MCP сървъри към Archestra <span className="num font-medium text-soft">{units.length}</span>
-            {stopped > 0 && <span className="text-blocked">, {stopped === 1 ? "1 спрян" : `${stopped} спрени`}</span>}
+            {stopped > 0 && <span>, {stopped === 1 ? "1 спрян" : `${stopped} спрени`}</span>}
           </h2>
         )}
       </div>
@@ -283,7 +283,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           type="button"
           aria-expanded={showAll}
           onClick={() => setShowAll(!showAll)}
-          className={`mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4 ${foldable.join(" ")}`}
+          className={`mt-2 inline-flex min-h-12 items-center font-semibold text-cobalt underline underline-offset-4 ${foldable.join(" ")}`}
         >
           {showAll ? "Покажи по-малко MCP сървъри" : `Покажи всички ${units.length} MCP сървъра`}
         </button>

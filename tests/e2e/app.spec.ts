@@ -18,7 +18,7 @@ for (const size of SIZES) {
       const offsite: string[] = [];
       page.on("request", (r) => { if (!r.url().startsWith("http://localhost:3101") && !r.url().startsWith("data:")) offsite.push(r.url()); });
       await login(page);
-      for (const path of ["/", "/?node=archestra", "/?node=corpus", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning", "/channels/scripts", "/channels/diagnostics"]) {
+      for (const path of ["/", "/?node=archestra", "/?node=corpus", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning"]) {
         await page.goto(path);
         await expect(page.getByTestId("mock-notice")).toBeVisible();
         await page.evaluate(() => document.fonts.ready);
@@ -64,11 +64,6 @@ for (const size of SIZES) {
         await nodes.nth(i).click();
         await expect(page.getByRole("heading", { level: 2, name: label, exact: true })).toBeFocused();
         await expect(nodes.nth(i)).toHaveAttribute("aria-pressed", "true");
-        // Below 1024 px the open part covers the map, so it has to be closed first.
-        if (size.width < 1024) {
-          await page.getByRole("button", { name: "Затвори" }).click();
-          await expect(nodes.nth(i)).toBeFocused();
-        }
       }
     });
   });
@@ -76,7 +71,7 @@ for (const size of SIZES) {
 
 test("follow a stopped agent from the first screen, and use Back", async ({ page }) => {
   await login(page);
-  await expect(page.getByTestId("verdict")).toHaveText("2 неща са спрени");
+  await expect(page.getByTestId("verdict")).toHaveText("2 неща имат проблем");
   await page.getByRole("button", { name: /^Researcher/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Липсва достъп до инструмента");
   await page.getByRole("button", { name: "Към Archestra" }).click();
@@ -84,7 +79,7 @@ test("follow a stopped agent from the first screen, and use Back", async ({ page
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Researcher" })).toBeVisible();
   await page.getByRole("button", { name: "Затвори" }).click();
-  await expect(page.getByRole("heading", { name: "Критични грешки" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Иска внимание" })).toBeVisible();
 });
 
 test("stale, unconnected and stopped look different", async ({ page }) => {
@@ -92,13 +87,13 @@ test("stale, unconnected and stopped look different", async ({ page }) => {
   await expect(page.locator('[data-node="corpus"]')).toHaveAttribute("data-state", "unknown");
   await expect(page.locator('[data-node="corpus"]')).toContainText("Няма данни 14 мин");
   await expect(page.locator('[data-node="vault"]')).toContainText("Не е свързано");
-  await expect(page.locator('[data-node="archestra"]')).toContainText("1 спряно вътре");
+  await expect(page.locator('[data-node="archestra"]')).toContainText("1 проблем вътре");
 });
 
-test("channels: five feeds, each message leads to its place on the map", async ({ page }) => {
+test("channels: three feeds, each message leads to its place on the map", async ({ page }) => {
   await login(page);
   const nav = page.getByRole("navigation");
-  for (const name of ["Доклади", "Учене", "Скриптове", "Диагностика", "Аларми"]) {
+  for (const name of ["Доклади", "Учене", "Аларми"]) {
     await nav.getByRole("link", { name }).click();
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await expect(page.getByRole("article").first()).toBeVisible();
@@ -110,7 +105,7 @@ test("channels: five feeds, each message leads to its place on the map", async (
 test("the list opens with a tap and leads to the map", async ({ page }) => {
   await login(page);
   await page.goto("/systems");
-  await expect(page.locator("summary").filter({ hasText: "Archestra" })).toContainText("1 спряно вътре");
+  await expect(page.locator("summary").filter({ hasText: "Archestra" })).toContainText("1 проблем вътре");
   await page.locator("summary").filter({ hasText: "Archestra" }).click();
   await page.getByRole("link", { name: /^DevOps Agent/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Прави промените по системата");

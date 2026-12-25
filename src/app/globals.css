@@ -11,8 +11,8 @@
   --color-edge: #cfd7e3;
   --color-ink: #121a2c;
   --color-soft: #434d63;
-  /* Cobalt means working now. Links, focus and buttons are ink. */
   --color-cobalt: #1746c8;
+  --color-cobalt-wash: #e3eafc;
   /* Red means stopped. Nothing else may use it. */
   --color-blocked: #c4162a;
   --color-blocked-wash: #fdebed;
@@ -30,7 +30,7 @@
   }
   button:not(:disabled), summary { cursor: pointer; }
   :focus-visible {
-    outline: 3px solid var(--color-ink);
+    outline: 3px solid var(--color-cobalt);
     outline-offset: 3px;
     border-radius: 6px;
   }
@@ -42,8 +42,6 @@
   font-variant-numeric: tabular-nums;
   font-size: 0.92em;
 }
-
-@media (max-width: 39.99rem) { .num { font-size: max(0.92em, 1rem); } }
 
 /* ---------- Porcelain buildings, each with its own glaze ---------- */
 .bld {
@@ -74,6 +72,8 @@
 .bld[data-state="blocked"] { --accent: var(--color-blocked); --plate-line: var(--color-blocked); }
 .bld[data-state="blocked"] .base .l { fill: #e2707c; }
 .bld[data-state="blocked"] .base .r { fill: var(--color-blocked); }
+.bld[data-state="stopped"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; --plate-line: #8b98ae; }
+.bld[data-state="stopped"] .base :is(.plate, .l, .r) { fill: #cfd7e3; }
 .bld[data-state="unknown"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; --plate-line: #8b98ae; }
 .bld[data-state="unknown"] .base :is(.plate, .l, .r) { fill: #cfd7e3; }
 .bld[data-state="not_connected"] :is(.t, .l, .r, .c, .d), .bld[data-state="not_connected"] .base :is(.t, .l, .r) {
@@ -83,6 +83,7 @@
 
 .peg { --top: #ffffff; --side: #c3cddd; }
 .peg[data-state="unknown"] { --top: #97a4b9; --side: #78869d; }
+.peg[data-state="stopped"] { --top: #97a4b9; --side: #78869d; }
 .peg[data-active="true"] { --top: #4a72e4; --side: var(--color-cobalt); }
 .peg[data-state="blocked"] { --top: #e64557; --side: var(--color-blocked); }
 .peg .pt { fill: var(--top); stroke: var(--side); stroke-width: 0.6; }
@@ -136,7 +137,7 @@
 @media (hover: hover) {
   .map-node:hover .bld { transform: translateY(-4px); }
 }
-.map-node[aria-pressed="true"] .plate { stroke: var(--color-ink); stroke-width: 3.4; stroke-dasharray: none; }
+.map-node[aria-pressed="true"] .plate { stroke: var(--color-cobalt); stroke-width: 3.4; stroke-dasharray: none; }
 
 .path-bed { stroke: #c9d2e0; fill: none; stroke-linecap: round; }
 .path-top { stroke: #ffffff; fill: none; stroke-linecap: round; }
