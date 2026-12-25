@@ -15,6 +15,11 @@ Deployed on ops-scripts 2026-12-25.
 | This machine | `systemctl show` for its timers | None. On with `COLLECTOR_SCRIPTS=systemd` |
 | Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
 
+A new bot/client MCP gateway the collector can see stands on the map by itself, with a line to
+Archestra: no manual list. A gateway in personal scope without a read grant for the collector's
+account is not visible to it and cannot be invented: create new gateways with organization
+read/use grants (or grant the collector account read) and they appear within a minute.
+
 What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
 Archestra, 9Router and TrueForge do not report whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
 
