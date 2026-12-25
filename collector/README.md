@@ -1,6 +1,6 @@
 # Live OS collector
 
-Runs on ops-scripts. Once a minute it reads the systems and serves the two documents of
+Runs on ops-scripts. Once a minute it reads the systems and serves the documents of
 [`docs/DATA-CONTRACT.md`](../docs/DATA-CONTRACT.md) behind one read-only key. It changes nothing anywhere.
 Node 24 is all it needs: no packages, no build.
 
@@ -24,6 +24,9 @@ Real shape, seen live 2026-12-25 with `--probe`: events are `{id, ts, type, sour
 The type decides the channel: `info` and decisions go to Доклади, `alarm`, `bot_stuck` and
 `approval_request` go to Аларми. An unknown type is an error, never dropped in silence.
 To see the field names again, without any values: `node collector/main.mts --probe`.
+
+An `approval_request` can also carry the details for the approval card, see [`docs/APPROVALS.md`](../docs/APPROVALS.md).
+They are served at `/approvals`. One without details stays a plain message, and Live OS says that it cannot read it.
 
 ## Scripts
 
@@ -67,7 +70,15 @@ It reads the exit code, the last start, the next start and the description. Neve
    for k in read archestra ninerouter coolify notify; do export "$([ $k = read ] && echo COLLECTOR_READ || echo ${k^^})_KEY_FILE=$PWD/$k-key"; done
    node /opt/live-os/collector/main.mts --once
    ```
-4. Copy `live-os-collector.service` to `/etc/systemd/system/`, then `systemctl enable --now live-os-collector`.
+4. Make the user, then install the service:
+   ```sh
+   install -m 644 /opt/live-os/collector/live-os-collector.sysusers.conf /etc/sysusers.d/live-os-collector.conf
+   systemd-sysusers live-os-collector.conf && id live-os-collector   # uid 63192
+   install -m 644 /opt/live-os/collector/live-os-collector.service /etc/systemd/system/
+   systemctl daemon-reload && systemctl enable --now live-os-collector
+   ```
+   A drop-in that already sets this user can be removed after that (`systemctl revert` would also remove the unit file, so
+   delete the drop-in by hand). Do not go back to `DynamicUser=yes`: in an LXC container the scripts are then not read.
 5. In Coolify, for Live OS. Its container must reach this address:
    `ARCHESTRA_STATUS_URL=http://<address>:8787/status`, `NOTIFY_FEED_URL=http://<address>:8787/feed`,
    and the content of `read-key` in both `ARCHESTRA_READ_KEY` and `NOTIFY_READ_KEY`.

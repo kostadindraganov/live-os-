@@ -4,7 +4,8 @@ Not done yet. Written for whoever does it after review.
 
 1. New application from this repository, build pack **Dockerfile**, port `3000`, health check `/api/health`.
 2. Persistent volume on `/data`, writable by user `node` (1000). If it cannot be opened, the server stops at start, so
-   the health check fails and a rolling deploy does not switch to it. It holds sessions and login attempts. Losing it only signs you out.
+   the health check fails and a rolling deploy does not switch to it. It holds sessions and login attempts. Losing it signs you out and forgets which
+   requests were answered, so a request less than 24 hours old could be answered again. Back it up once approvals are on.
 3. One instance only. Sessions and the login limit live in one SQLite file.
 4. Settings, in the Coolify environment only (see `.env.example`):
    - `LIVEOS_ORIGIN=https://live.kokimoto.net`. If it does not match the address in the browser, login answers 403.
@@ -15,6 +16,8 @@ Not done yet. Written for whoever does it after review.
    and check that Traefik keeps the incoming `X-Forwarded-For`. Too low: everyone shares one login limit, so a stranger
    can lock the login for 15 minutes. Too high: a stranger can dodge the limit.
 
+6. Approvals are off until their four settings exist. See [APPROVALS.md](APPROVALS.md). Update the site and the collector before setting them.
+
 ## Check after deploy
 
 - `curl -i https://live.kokimoto.net/api/status` answers `401`.
@@ -23,7 +26,7 @@ Not done yet. Written for whoever does it after review.
 
 ## Roll back
 
-Redeploy the previous image or commit in Coolify. There are no data migrations.
+Redeploy the previous image or commit in Coolify. New tables are added by themselves, and an older version ignores them.
 
 ## Sign everyone out
 

@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { readSigningKey } from "./signer";
 import { isAllowedSourceUrl } from "./source-url";
 
 const optional = z
@@ -12,6 +13,15 @@ const sourceUrl = optional.refine((value) => !value || isAllowedSourceUrl(value)
   message: "must be https, or http on a private address",
 });
 
+function isSigningKey(value: string): boolean {
+  try {
+    readSigningKey(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const schema = z
   .object({
     LIVEOS_ORIGIN: z.url().transform((value) => new URL(value).origin),
@@ -23,6 +33,20 @@ const schema = z
     ARCHESTRA_READ_KEY: optional,
     NOTIFY_FEED_URL: sourceUrl,
     NOTIFY_READ_KEY: optional,
+    APPROVALS_URL: sourceUrl,
+    APPROVALS_READ_KEY: optional,
+    LIVEOS_SIGNING_KEY: optional.refine((value) => !value || isSigningKey(value), { message: "must come from scripts/signing-key.mjs" }),
+    LIVEOS_DECISIONS_KEY: optional.refine((value) => !value || value.length >= 32, { message: "must be at least 32 characters" }),
+  })
+  .superRefine((v, context) => {
+    const names = ["APPROVALS_URL", "APPROVALS_READ_KEY", "LIVEOS_SIGNING_KEY", "LIVEOS_DECISIONS_KEY"] as const;
+    if (names.every((name) => !v[name])) return;
+    for (const name of names) {
+      if (!v[name]) context.addIssue({ code: "custom", path: [name], message: "is required: approvals need all four settings" });
+    }
+    if (v.LIVEOS_DECISIONS_KEY && [v.APPROVALS_READ_KEY, v.ARCHESTRA_READ_KEY, v.NOTIFY_READ_KEY, v.LIVEOS_PASSWORD].includes(v.LIVEOS_DECISIONS_KEY)) {
+      context.addIssue({ code: "custom", path: ["LIVEOS_DECISIONS_KEY"], message: "must not be used for anything else" });
+    }
   })
   .refine((v) => !v.ARCHESTRA_STATUS_URL || v.ARCHESTRA_READ_KEY, {
     path: ["ARCHESTRA_READ_KEY"],

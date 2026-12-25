@@ -14,6 +14,7 @@ interface Memory {
   rows: Seen[];
   links: Link[];
   items: Item[];
+  requests?: Reading["requests"];
   /** The last time it was read. null: never. */
   readAt: string | null;
   fails: number;
@@ -77,6 +78,13 @@ export class Collector {
     });
   }
 
+  /** The approval requests, with the time Notify was last read. Older than that they are never called current. */
+  get approvals(): string | null {
+    const bell = this.sources.find((s) => s.target === "notify");
+    const m = bell && this.of(bell);
+    return m?.readAt ? JSON.stringify({ version: 1, generatedAt: m.readAt, requests: m.requests ?? [] }) : null;
+  }
+
   private of = (s: Source): Memory => this.memory.get(s.name) ?? EMPTY;
 
   async cycle(now = Date.now()): Promise<void> {
@@ -98,7 +106,7 @@ export class Collector {
     this.save();
   }
 
-  private digest(before: Memory, reading: Reading, observedAt: string): Pick<Memory, "rows" | "links" | "items"> {
+  private digest(before: Memory, reading: Reading, observedAt: string): Pick<Memory, "rows" | "links" | "items" | "requests"> {
     const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
     const rows = reading.rows
       .filter((r) => !((r.state === "blocked" || r.state === "stopped") && this.config.quiet.has(r.id)))
@@ -109,7 +117,7 @@ export class Collector {
       }));
     const busy = new Set(rows.filter((r) => r.active).map((r) => r.id));
     const links = (reading.links ?? []).map((l) => ({ ...l, active: busy.has(l.from) }));
-    return { rows, links, items: reading.items ?? [] };
+    return { rows, links, items: reading.items ?? [], requests: reading.requests };
   }
 
   /** The systems themselves. "Blocked" only when it is the system that is silent, not this machine's network. */

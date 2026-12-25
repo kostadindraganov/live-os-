@@ -22,6 +22,24 @@ export function openDb(path: string): DatabaseSync {
       count        INTEGER NOT NULL,
       window_start INTEGER NOT NULL
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS approval_requests (
+      id           TEXT PRIMARY KEY,
+      digest       TEXT NOT NULL,
+      request      TEXT NOT NULL,
+      requested_at INTEGER NOT NULL,
+      expires_at   INTEGER NOT NULL,
+      changed      INTEGER NOT NULL DEFAULT 0
+    ) STRICT;
+    CREATE TABLE IF NOT EXISTS approval_decisions (
+      request_id TEXT PRIMARY KEY,
+      decision   TEXT NOT NULL CHECK (decision IN ('approve', 'deny')),
+      decided_at INTEGER NOT NULL,
+      token      TEXT NOT NULL
+    ) STRICT;
+    CREATE TRIGGER IF NOT EXISTS decisions_never_change BEFORE UPDATE ON approval_decisions
+      BEGIN SELECT RAISE(ABORT, 'a decision is written once'); END;
+    CREATE TRIGGER IF NOT EXISTS decisions_never_go BEFORE DELETE ON approval_decisions
+      BEGIN SELECT RAISE(ABORT, 'a decision is written once'); END;
   `);
   // A real write: a read-only volume must fail here, not at the first login.
   db.exec("PRAGMA user_version = 1");

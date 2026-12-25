@@ -1,7 +1,7 @@
 # Data contract, version 1
 
 Live OS reads two JSON documents. Both are plain `GET` requests with `Authorization: Bearer <read-only key>`.
-Live OS never writes to them.
+Live OS never writes to them. A third one, for approvals, is in [APPROVALS.md](APPROVALS.md).
 
 This format belongs to Live OS. It is **not** the native format of Archestra or Notify. The program in
 [`collector/`](../collector/README.md) runs on ops-scripts and serves it, so the site needs only one read-only key.

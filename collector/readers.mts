@@ -1,3 +1,4 @@
+import { readRequests, withoutRequest } from "./approvals.mts";
 import type { Config, Target } from "./config.mts";
 import { ReadError, getJson, parse, request } from "./http.mts";
 
@@ -29,7 +30,7 @@ export interface Item {
   source: string;
   occurredAt: string;
 }
-export interface Reading { rows: Row[]; links?: Link[]; items?: Item[] }
+export interface Reading { rows: Row[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[] }
 
 type Json = Record<string, unknown>;
 const isObject = (v: unknown): v is Json => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -330,12 +331,15 @@ const NOTIFY_TYPE: Record<string, { channel: Item["channel"]; level: Item["level
   approval_decision: { channel: "reports", level: "info" },
 };
 
+const eventList = (answer: unknown) =>
+  Array.isArray(answer) ? answer : isObject(answer) ? EVENT_LISTS.map((k) => answer[k]).find(Array.isArray) : undefined;
+
 /**
  * An event without an id, a title, a time or a known channel or type is an error,
  * never dropped in silence. `--probe` prints the real field names, without any values.
  */
 export function readEvents(answer: unknown): Item[] {
-  const raw = Array.isArray(answer) ? answer : isObject(answer) ? EVENT_LISTS.map((k) => answer[k]).find(Array.isArray) : undefined;
+  const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
   const items = raw.map((e): Item => {
     const event = isObject(e) ? e : {};
@@ -349,20 +353,22 @@ export function readEvents(answer: unknown): Item[] {
     const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel
       ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
     if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
-    return { id: `notify/${id}`, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body, source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    return { id: `notify/${id}`, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
   });
   return items.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)).slice(0, 900);
 }
 
 export async function notify(t: Target, tools: Config["notifyTools"]): Promise<Reading> {
   const [status, events] = await callTools(t, [tools.status, tools.events]);
+  const items = readEvents(events);
   const bad = isObject(status) && (status.ok === false || status.healthy === false || ["error", "down", "failed", "unhealthy"].includes(String(status.status).toLowerCase()));
   return {
     rows: [{
       id: "ops-scripts/service/notify", parentId: "ops-scripts", label: "Notify", kind: "service", state: bad ? "blocked" : "ok",
       about: "Изпраща алармите и докладите.", blockedReason: bad ? "Notify казва, че не е наред." : undefined,
     }],
-    items: readEvents(events),
+    items,
+    requests: readRequests(eventList(events)),
   };
 }
 

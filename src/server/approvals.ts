@@ -1,0 +1,33 @@
+import "server-only";
+import type { ApprovalsView } from "@/lib/approvals";
+import { ApprovalBook } from "./approval-book";
+import { db } from "./db";
+import { env } from "./env";
+import { Poller } from "./poller";
+import { Signer } from "./signer";
+import { fetchJson } from "./sources/http";
+
+function createDesk() {
+  const { LIVEOS_DATA_MODE: mode, LIVEOS_ORIGIN, LIVEOS_SIGNING_KEY, APPROVALS_URL: url, APPROVALS_READ_KEY: key } = env();
+  // Sample mode signs nothing: a sample "yes" must never look like a real one.
+  if (mode === "mock" || !LIVEOS_SIGNING_KEY || !url || !key) return null;
+  const book = new ApprovalBook(db(), new Signer(LIVEOS_SIGNING_KEY), LIVEOS_ORIGIN);
+  return { book, poller: new Poller("approvals", () => fetchJson(url, key), book) };
+}
+
+const shared = globalThis as unknown as { __liveosDesk?: ReturnType<typeof createDesk> };
+const desk = () => (shared.__liveosDesk === undefined ? (shared.__liveosDesk = createDesk()) : shared.__liveosDesk);
+
+/** null: approvals are not set up. */
+export const approvalBook = (): ApprovalBook | null => desk()?.book ?? null;
+
+export async function getApprovals(): Promise<ApprovalsView> {
+  const d = desk();
+  await d?.poller.refresh();
+  return {
+    mode: env().LIVEOS_DATA_MODE,
+    serverNow: new Date().toISOString(),
+    source: d?.poller.health ?? { state: "not_configured", generatedAt: null, rejected: 0 },
+    items: d?.book.list() ?? [],
+  };
+}

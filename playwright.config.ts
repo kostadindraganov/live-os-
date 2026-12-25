@@ -1,8 +1,15 @@
+import { generateKeyPairSync } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
 /** Several servers from one production build: sample data, fake live sources, and nothing connected. */
 const PASSWORD = "e2e-only-not-a-real-password";
 process.env.E2E_PASSWORD = PASSWORD;
+// A fresh pair for every run. Workers load this file too, so the first one is passed on.
+if (!process.env.E2E_SIGNING_KEY) {
+  const pair = generateKeyPairSync("ed25519");
+  process.env.E2E_SIGNING_KEY = pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+  process.env.E2E_PUBLIC_KEY = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+}
 
 const app = (port: number, extra: Record<string, string>) => ({
   command: `node tests/e2e/serve.mjs ${port}`,
@@ -49,5 +56,15 @@ export default defineConfig({
       NOTIFY_READ_KEY: "e2e-read-key",
     }),
     app(3103, { LIVEOS_DATA_MODE: "live" }),
+    { command: "node tests/e2e/fake-source.mjs 3193", url: "http://localhost:3193/ready", reuseExistingServer: false },
+    app(3106, {
+      LIVEOS_DATA_MODE: "live",
+      ARCHESTRA_STATUS_URL: "http://localhost:3193/status",
+      ARCHESTRA_READ_KEY: "e2e-read-key",
+      APPROVALS_URL: "http://localhost:3193/approvals",
+      APPROVALS_READ_KEY: "e2e-read-key",
+      LIVEOS_SIGNING_KEY: process.env.E2E_SIGNING_KEY!,
+      LIVEOS_DECISIONS_KEY: "e2e-decisions-key-not-a-real-one-000",
+    }),
   ],
 });

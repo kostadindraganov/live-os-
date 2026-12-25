@@ -34,7 +34,7 @@ class Recent<V> {
 }
 
 /** Remembers which document was accepted last. Older, repeated and future ones change nothing. */
-abstract class Keeper {
+export abstract class Keeper {
   private highWater = -Infinity;
   private firstSeen = new Recent<number>();
   /** When the accepted document was made. Not when we last asked for it. */
