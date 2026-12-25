@@ -148,13 +148,13 @@ function UnitFacts({ node }: { node: NodeView }) {
       <span className="sr-only">{STATE_LABEL.ok}. </span>
       {node.toolsCount !== undefined && (
         <span className="inline-flex items-center gap-0.5" data-tools={node.toolsCount}>
-          <Wrench aria-hidden="true" className="size-3.5" />
+          <Wrench aria-hidden="true" className="size-4" />
           <span className="num">{node.toolsCount}</span>
           <span className="sr-only"> инструмента. </span>
         </span>
       )}
       {node.scope && (Icon
-        ? <span title={`Обхват: ${scopeText(node.scope)}`} data-scope={node.scope}><Icon aria-hidden="true" className="size-3.5" /><span className="sr-only">Обхват: {scopeText(node.scope)}</span></span>
+        ? <span title={`Обхват: ${scopeText(node.scope)}`} data-scope={node.scope}><Icon aria-hidden="true" className="size-4" /><span className="sr-only">Обхват: {scopeText(node.scope)}</span></span>
         : <span className="sr-only">Обхват: {scopeText(node.scope)}</span>)}
     </span>
   );
@@ -219,17 +219,17 @@ function MapNode({ node, narrow, wide, pressed, pulse, isNew, onSelect }: {
         {unit ? null : blocked > 0 ? (
           <span className="num map-badge grid size-7 place-items-center rounded-full bg-blocked text-base font-bold text-white ring-3 ring-white">
             {blocked}
-            <span className="sr-only"> с проблем</span>
+            <span className="sr-only font-sans"> с проблем</span>
           </span>
         ) : issues > 0 ? (
           <span className="num map-badge grid size-7 place-items-center rounded-full border-2 border-soft bg-white text-base font-bold text-ink">
             {issues}
-            <span className="sr-only"> дребни грешки</span>
+            <span className="sr-only font-sans"> дребни грешки</span>
           </span>
         ) : null}
       </span>
-      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-base sm:text-[0.85rem] lg:text-[0.95rem]" : "text-base sm:text-[1.05rem]"}`}>{node.label}</span>
-      <span className={`map-label halo leading-tight ${unit ? "text-base sm:text-[0.8rem] lg:text-[0.88rem]" : "text-base sm:text-[0.95rem]"} ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
+      <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-base" : "text-base sm:text-[1.05rem]"}`}>{node.label}</span>
+      <span className={`map-label halo leading-tight text-base ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>
     </button>

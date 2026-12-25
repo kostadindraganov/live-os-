@@ -63,18 +63,18 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
         blocked ? "text-[#d92d20]" : active ? "text-[#0047ab]" : "text-soft"}`}>
         {facts ? (
           <span className="flex items-center gap-0.5">
-            <StateMark state={state} active={active} className="size-3.5" />
+            <StateMark state={state} active={active} className="size-4" />
             <span className="sr-only">{note}. </span>
             {node.toolsCount !== undefined && (
               <>
-                <Wrench aria-hidden="true" className="size-3" />
+                <Wrench aria-hidden="true" className="size-4" />
                 <span className="font-mono tabular-nums" data-tools={node.toolsCount}>{node.toolsCount}</span>
                 <span className="sr-only"> инструмента. </span>
               </>
             )}
             {node.scope && (
               <span title={`Обхват: ${scopeText(node.scope)}`} data-scope={node.scope}>
-                <Scope aria-hidden="true" className="size-3.5" />
+                <Scope aria-hidden="true" className="size-4" />
                 <span className="sr-only">Обхват: {scopeText(node.scope)}</span>
               </span>
             )}

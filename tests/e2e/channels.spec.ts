@@ -226,6 +226,29 @@ test("phone: text is 16 px or more, everything to tap is 44 px or more, cobalt i
   }
 });
 
+for (const width of [375, 768, 1440]) {
+  test(`${width}px: Bulgarian text is in Sofia Sans, Mono holds only numbers and ids, and nothing is under 16 px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await login(page);
+    for (const path of ["/", "/?node=archestra", "/?node=proxmox", "/?node=ops-scripts%2Fscript%2Frelease-check", "/systems", "/channels/alerts", "/channels/reports", "/channels/learning", "/channels/scripts", "/channels/diagnostics"]) {
+      await page.goto(path);
+      await page.locator("details").evaluateAll((all) => all.forEach((d) => { d.removeAttribute("name"); (d as HTMLDetailsElement).open = true; }));
+      const found = await page.evaluate(() => {
+        const own = (e: Element) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent!.trim()).join("");
+        const all = [...document.querySelectorAll("body *")].filter((e) => e.checkVisibility({ visibilityProperty: true }) && own(e));
+        const mono = all.filter((e) => getComputedStyle(e).fontFamily.includes("Mono"));
+        return {
+          mono: mono.length,
+          prose: mono.filter((e) => /\p{Script=Cyrillic}/u.test(own(e))).map(own),
+          small: all.filter((e) => !e.closest(".sr-only") && parseFloat(getComputedStyle(e).fontSize) < 16).map((e) => `${own(e)} ${getComputedStyle(e).fontSize}`),
+        };
+      });
+      expect({ path, prose: found.prose, small: found.small }).toEqual({ path, prose: [], small: [] });
+      if (path === "/") expect(found.mono).toBeGreaterThan(10); // the numbers are still set apart
+    }
+  });
+}
+
 test("Диагностика says whether the data arrives, and claims nothing without it", async ({ page }) => {
   await page.clock.install();
   await login(page, "", "/channels/diagnostics");
