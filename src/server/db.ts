@@ -33,6 +33,15 @@ export function openDb(path: string): DatabaseSync {
       count        INTEGER NOT NULL,
       window_start INTEGER NOT NULL
     ) STRICT;
+    -- A private button transport is linked only for the lifetime of an owner session.
+    CREATE TABLE IF NOT EXISTS approval_links (
+      surface TEXT PRIMARY KEY, session_hash TEXT NOT NULL, expires_at INTEGER NOT NULL,
+      generation TEXT NOT NULL, binding TEXT NOT NULL
+    ) STRICT;
+    -- Channel provenance only. No second decision, actor identifiers or material for an executor.
+    CREATE TABLE IF NOT EXISTS approval_provenance (
+      request_id TEXT PRIMARY KEY, surface TEXT NOT NULL CHECK(surface IN ('nod', 'openmausbot'))
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS approval_requests (
       id           TEXT PRIMARY KEY,
       digest       TEXT NOT NULL,

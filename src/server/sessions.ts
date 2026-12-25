@@ -55,6 +55,33 @@ export class Sessions {
     return true;
   }
 
+  /** The adapter never receives a login cookie or CSRF value. It cannot renew a link or a session. */
+  linkButtons(token: string, surface: string, scope: string, now = Date.now()): boolean {
+    if (!this.verify(token, now)) return false;
+    const hash = this.mac("session", token);
+    const generation = randomBytes(24).toString("base64url");
+    const expires = now + SESSION_IDLE_MS;
+    const binding = this.mac("buttons", JSON.stringify([surface, scope, generation, hash, expires]));
+    this.db.prepare(`INSERT OR REPLACE INTO approval_links(surface, session_hash, expires_at, generation, binding)
+      VALUES (?, ?, ?, ?, ?)`).run(surface, hash, expires, generation, binding);
+    return true;
+  }
+
+  linkedButtons(surface: string, scope: string, now = Date.now()): { generation: string; expiresAt: number } | null {
+    const row = this.db.prepare(`SELECT l.*, s.created_at, s.last_seen_at FROM approval_links l
+      JOIN sessions s ON s.token_hash = l.session_hash WHERE l.surface = ?`).get(surface);
+    if (!row) return null;
+    const expiresAt = Math.min(Number(row.expires_at), Number(row.created_at) + SESSION_MAX_AGE_MS,
+      Number(row.last_seen_at) + SESSION_IDLE_MS);
+    const signed = this.mac("buttons", JSON.stringify([surface, scope, row.generation, row.session_hash, row.expires_at]));
+    if (!(now < expiresAt) || !safeEqual(signed, String(row.binding))) return null;
+    return { generation: String(row.generation), expiresAt };
+  }
+
+  unlinkButtons(surface: string) {
+    this.db.prepare("DELETE FROM approval_links WHERE surface = ?").run(surface);
+  }
+
   destroy(token: string): void {
     this.db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(this.mac("session", token));
   }

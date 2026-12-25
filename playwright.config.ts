@@ -11,6 +11,18 @@ if (!process.env.E2E_SIGNING_KEY) {
   process.env.E2E_PUBLIC_KEY = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
 }
 
+const buttonSetup: Record<string, string> = {};
+for (const name of ["NOD", "OPENMAUSBOT"]) {
+  if (!process.env[`E2E_${name}_SIGN`]) {
+    const pair = generateKeyPairSync("ed25519");
+    process.env[`E2E_${name}_SIGN`] = pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64");
+    process.env[`E2E_${name}_PUB`] = pair.publicKey.export({ format: "der", type: "spki" }).toString("base64");
+  }
+  buttonSetup[`LIVEOS_BUTTON_${name}_PUBLIC`] = process.env[`E2E_${name}_PUB`]!;
+  buttonSetup[`LIVEOS_BUTTON_${name}_OWNER`] = "lab-actor";
+  buttonSetup[`LIVEOS_BUTTON_${name}_CHAT`] = `lab-${name}`;
+}
+
 const workRead = randomUUID();
 const repairRead = randomUUID();
 const SHARED_DB = `./test-results/db-approvals-${Date.now()}.db`;
@@ -70,6 +82,12 @@ export default defineConfig({
       ARCHESTRA_STATUS_URL: "http://localhost:3194/status", ARCHESTRA_READ_KEY: workRead,
       NOTIFY_FEED_URL: "http://localhost:3194/feed", NOTIFY_READ_KEY: workRead,
       APPROVALS_URL: "http://localhost:3194/approvals", APPROVALS_READ_KEY: workRead,
+      LIVEOS_SIGNING_KEY: process.env.E2E_SIGNING_KEY!, LIVEOS_DECISIONS_KEY: randomUUID(),
+    }),
+    app(3109, {
+      ...buttonSetup, LIVEOS_DATA_MODE: "live", LIVEOS_APPROVABLE_TOOLS: "lab__view=read",
+      APPROVALS_URL: "http://localhost:3194/native-approvals", APPROVALS_READ_KEY: workRead,
+      NOTIFY_FEED_URL: "http://localhost:3194/native-feed", NOTIFY_READ_KEY: workRead,
       LIVEOS_SIGNING_KEY: process.env.E2E_SIGNING_KEY!, LIVEOS_DECISIONS_KEY: randomUUID(),
     }),
     // Two processes on one database file, as during a rolling deploy.
