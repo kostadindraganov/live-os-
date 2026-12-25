@@ -239,7 +239,15 @@ export async function archestraSkills(t: Target): Promise<Reading> {
 
 /** With "read" alone Archestra answers only with the rows of the asking account. For the whole factory "admin" is needed too. */
 async function seesOnlyOwn(t: Target, resource: "log" | "guardrailsLog"): Promise<boolean> {
-  const rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t));
+  let rights: unknown;
+  try {
+    rights = await getJson(`${t.url}/api/user/permissions`, archestraHeaders(t));
+  } catch (error) {
+    // A service account has no user permissions page (404), yet with log/guardrailsLog
+    // admin its event pages answer for the whole factory. Do not break the reading.
+    if (error instanceof ReadError && error.message === "answered 404") return false;
+    throw error;
+  }
   if (!isObject(rights)) throw new ReadError("unreadable", "permissions have another shape");
   const own = rights[resource];
   return !(Array.isArray(own) && own.includes("admin"));
