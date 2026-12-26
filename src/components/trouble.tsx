@@ -3,11 +3,12 @@
 import { BellOff, ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
-import { type Tree, ageText, isActive, stateOf, summarize } from "@/lib/state";
+import { type Tree, ageText, stateOf, summarize } from "@/lib/state";
 import { blockedNote, where } from "@/lib/incident-note";
+import { SIGN } from "./channel-level";
 import { useLive, useTree } from "./live-store";
 import { ProblemActions } from "./problem-actions";
-import { StateMark } from "./state-mark";
+import { StateTile } from "./tile";
 
 const day = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
 
@@ -26,8 +27,8 @@ export function TroubleGroups() {
     <ul className="divide-y divide-edge">
       {list.map((node) => (
         <li key={node.id}>
-          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="-mx-4 flex min-h-16 items-center gap-4 rounded-lg px-4 py-2 hover:bg-white">
-            <StateMark state={stateOf(node, now)} active={isActive(node, now)} />
+          <Link href={`/?node=${encodeURIComponent(node.id)}`} className="-mx-4 flex min-h-16 items-center gap-4 rounded-lg px-4 py-2 hover:bg-hollow">
+            <StateTile state={stateOf(node, now)} minor />
             <span className="min-w-0 flex-1 text-lg">
               <span className="block font-semibold break-words">{node.label}</span>
               <span className="block text-soft break-words">{note(node)}</span>
@@ -45,17 +46,17 @@ export function TroubleGroups() {
     { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
   ];
   return (
-    <div className="mt-4 divide-y divide-edge">
+    <div className="sheet mt-3 divide-y divide-edge px-4 sm:px-6">
       {blocked.length > 0 && (
         <div data-trouble="blocked">
-          <h3 className="py-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
+          <h3 className="pt-4 pb-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
           {rows(blocked, (n) => blockedNote(tree, n, now))}
         </div>
       )}
       {folded.map(({ id, title, Icon, list, note }) => list.length > 0 && (
         <details key={id} name="trouble" data-trouble={id} className="group">
           <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
-            <Icon aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.2} />
+            <Icon aria-hidden="true" className="size-6 shrink-0" style={{ color: id === "issues" ? `color-mix(in oklab, ${SIGN.yellow} 80%, #121a2c)` : SIGN.grey }} strokeWidth={2.2} />
             <span className="flex-1">{title} <span className="num">{list.length}</span></span>
             <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
           </summary>

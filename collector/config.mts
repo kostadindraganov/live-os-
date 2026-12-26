@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
-import { reportFields, type ReportsTarget } from "./reports.mts";
+import { isNocodb, reportFields, type ReportsTarget } from "./reports.mts";
 import { aliases, type Plan } from "./answers.mts";
 import type { RoleClaim } from "./readers.mts";
 
@@ -123,6 +123,7 @@ export function readConfig(env: Env): Config {
     const view = env.AGENT_REPORTS_VIEW?.trim() || undefined;
     if (url.username || url.password || url.search || url.hash || (view && !/^[a-z0-9_-]{1,80}$/i.test(view)) ||
       !(url.protocol === "https:" || (url.protocol === "http:" && isPrivateHost(url.hostname)))) throw Error("Invalid agent reports source");
+    if ((view || env.AGENT_REPORTS_COLUMNS_FILE) && !isNocodb(url.href)) throw Error("AGENT_REPORTS_VIEW and AGENT_REPORTS_COLUMNS_FILE need the NocoDB v3 records address");
     const key = readKeyFrom(env, "AGENT_REPORTS_KEY");
     if (!key || key===readKey || key===probes?.key || key===audit?.key || Object.values(targets).some(t=>t.key===key)) throw Error("Dedicated report reader required");
     let fields: ReportsTarget["fields"];

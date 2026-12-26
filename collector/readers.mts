@@ -126,7 +126,8 @@ export async function archestraAgents(t: Target): Promise<Reading> {
   const links: Link[] = [];
   const removed: string[] = [];
   for (let offset = 0; offset < 2000; offset += 100) {
-    const query = `agentTypes=agent,mcp_gateway&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
+    // includeBuiltIn: ids assigned elsewhere still resolve for agent admins; ignored otherwise, never an error.
+    const query = `agentTypes=agent,mcp_gateway&includeBuiltIn=true&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
     const page = await getJson(`${t.url}/api/agents?${query}`, archestraHeaders(t));
     if (!isObject(page) || !isObject(page.pagination)) throw new ReadError("unreadable", "agents page has another shape");
     for (const a of list(page.data, "agents")) {
@@ -370,11 +371,22 @@ function toolFailure(result: Json): string {
     if (type === "validation" || type === "validation_error" || type === "invalid_params" || (isObject(error) && error.code === -32602)) return "Грешни параметри";
     if (type === "not_found" || type === "task_not_found") return "Не е намерено";
     // Older calls only have an error string or the first MCP text block. Match the start, not arbitrary payloads.
-    const message = text(isObject(error) ? error.message : error, 120) ?? "";
+    let message = text(isObject(error) ? error.message : error, 200) ?? "";
+    // Some MCP servers wrap the failure as JSON text: {"error":"/api/task/<id>: Task not found"}.
+    // Read only that error field, then match it like any other message. The raw text never leaves.
+    if (message.startsWith("{")) {
+      try {
+        const parsed: unknown = JSON.parse(message);
+        if (isObject(parsed) && typeof parsed.error === "string") message = parsed.error.slice(0, 200);
+      } catch { /* not JSON: keep the original, the anchored patterns below will not match it */ }
+    }
     if (/^(?:auth_required|credential not found)(?:$|[\s:.,])/i.test(message)) return "Няма credential за този MCP";
     if (/^(?:MCP error -32001: )?(?:tool call |request |connection )?(?:timeout|timed out|etimedout)(?:$|[\s:.,])/i.test(message)) return "Изтече времето";
     if (/^(?:MCP error -32602: )?(?:validation(?:[ _]error)?|invalid params)(?:$|[:.,])/i.test(message)) return "Грешни параметри";
     if (/^(?:error: )?(?:task[ _])?not[ _]found(?:$|[\s:.,])/i.test(message)) return "Не е намерено";
+    // Kaneo shape: a path, then the fixed words. The path itself is never copied out.
+    if (/^\/[\w\-./]*: (?:task )?not found\.?$/i.test(message.trim())) return "Не е намерено";
+    if (/^\/[\w\-./?=&]*: (?:\w+: )?invalid [\w ]{0,40}\.?$/i.test(message.trim())) return "Грешни параметри";
   }
   return TOOL_ERROR;
 }
@@ -395,7 +407,12 @@ export async function archestraActions(t: Target): Promise<Reading> {
     const result = isObject(c.toolResult) ? c.toolResult : undefined;
     const error = result?.isError === true || result?.error != null;
     const success = !result?.__redacted && (result?.isError === false || (result?.isError === undefined && Array.isArray(result?.content)));
-    const who = caller(c) ?? names?.get(idPart(c.serviceAccountId) ?? "");
+    // A caller id we cannot resolve is still a fact worth saying in words: built-in and
+    // personal-scope callers are not in the lists this key can read, and agent:admin is
+    // far too broad for a read-only collector. Never invent a name, never show the id.
+    const who = caller(c) ?? names?.get(idPart(c.serviceAccountId) ?? "")
+      ?? (idPart(c.serviceAccountId) ? "Служебен акаунт без видимо име"
+        : idPart(c.agentId) ? "Агент без видимо име" : undefined);
     return [{
       id: `call/${id}`, from: "actions", at, who, agentKey: idPart(c.agentId), server,
       what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
