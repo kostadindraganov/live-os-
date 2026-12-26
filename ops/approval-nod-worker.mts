@@ -4,7 +4,7 @@
  * pending-request card with its protected Live OS link. No decision is taken
  * here, in the bot, or from chat text; Kostadin decides in his Live OS
  * session, and the existing bridge executes once. The bot holds no tools.
- * Runs as a oneshot on the existing approvals-bridge cadence.
+ * A oneshot, see live-os-approval@.service.
  */
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
