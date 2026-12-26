@@ -57,8 +57,9 @@ const sameTable = (next: unknown, ours: URL) => {
 };
 
 /**
- * It answers `{ records: [{ id, id_fields, fields }], next, nestedNext }` and gives no total, so only an explicit `next: null` proves the end.
- * A missing `next` proves nothing. An address must be of this very table, and even then it only says that there is more:
+ * It answers `{ records: [{ id, id_fields, fields }], next, nestedNext }` and gives no total. The end is `next: null`.
+ * When everything fits on one page NocoDB can leave `next` out, so without it a page that is not full is the end too.
+ * A full page without `next` proves nothing. An address must be of this very table, and even then it only says that there is more:
  * the page is asked for by its number at our own address, so the key never goes to an address from an answer.
  */
 async function readTable(target: ReportsTarget, now: number, signal: AbortSignal): Promise<Batch> {
@@ -73,7 +74,8 @@ async function readTable(target: ReportsTarget, now: number, signal: AbortSignal
   for (let page = 1; page <= MAX_ROWS / PAGE; page++) {
     url.searchParams.set("page", String(page));
     const doc = await getJson(url.href, { "xc-token": target.key }, signal);
-    if (!object(doc) || !Array.isArray(doc.records) || (doc.next !== null && !sameTable(doc.next, url))) return invalid();
+    if (!object(doc) || !Array.isArray(doc.records) || !(doc.next == null || sameTable(doc.next, url))) return invalid();
+    if (doc.next === undefined && doc.records.length >= PAGE) return invalid();
     if (rows.length + doc.records.length > MAX_ROWS) return invalid();
     for (const record of doc.records) {
       // The same row twice: the rows moved between two pages, so another one may be missing.
@@ -83,7 +85,7 @@ async function readTable(target: ReportsTarget, now: number, signal: AbortSignal
       const values = record.fields ?? {};
       rows.push(Object.fromEntries(Object.entries(fields).map(([key, col]) => [key, (values as Dict)[col]])));
     }
-    if (doc.next === null) return someRows({ asOf: now, complete: true, rows });
+    if (doc.next == null) return someRows({ asOf: now, complete: true, rows });
     if (!doc.records.length) return invalid();
   }
   return invalid();
