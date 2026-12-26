@@ -6,6 +6,7 @@ import {
 import { type CSSProperties, useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
 import { untilText } from "@/lib/scripts";
+import { isStorageNode } from "@/lib/storage";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { Building, glazeOf } from "./building";
@@ -23,6 +24,15 @@ import { ProblemActions } from "./problem-actions";
 import { useChunk } from "./use-chunk";
 
 const loadLog = () => import("./archestra-log");
+const loadStorage = () => import("./storage-panel").then((m) => m.StoragePanel);
+
+function Storage({ id, onSelect }: { id: string; onSelect: Select }) {
+  const { part: Panel, failed, retry } = useChunk(loadStorage, true);
+  if (Panel) return <Panel key={id} id={id} onSelect={onSelect} />;
+  return failed ? (
+    <p role="status" className="mt-6 border-t border-edge py-4 text-lg">Панелът на хранилището не се зареди. <button type="button" onClick={retry} className="min-h-12 font-semibold underline underline-offset-4">Опитай пак</button></p>
+  ) : null;
+}
 
 function Log({ agent, onSelect }: { agent?: string; onSelect: (id: string) => void }) {
   const { part, failed, retry } = useChunk(loadLog, true);
@@ -139,6 +149,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       </div>
       <Remind key={`remind ${node.id}`} node={node} />
       {(node.about || agent) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
+      {isStorageNode(node.id) && <Storage id={node.id} onSelect={onSelect} />}
       {hub && <AgentRoster agents={agents} now={now} onSelect={onSelect} />}
       {cause && <button type="button" data-cause={cause.id} onClick={() => onSelect(cause.id)}
         className="mt-2 flex min-h-12 w-full items-center gap-2 rounded-xl border border-edge bg-white px-4 py-3 text-left font-semibold hover:border-ink">
