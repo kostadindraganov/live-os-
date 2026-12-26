@@ -226,6 +226,42 @@ describe("collector: what it sends", () => {
     expect(find(c, "vault")).toMatchObject({ stats: [{ label: "Ключове в сейфа", value: "2" }] });
   });
 
+  it("collects storage details in the regular cycle, without copying names into map, feed, history or state", async () => {
+    const path = "/arch/v1/mcp/live-os-collector-2";
+    routes[path] = (req, body) => {
+      const { id, method, params } = JSON.parse(body);
+      const result = (r: object) => ({ body: { jsonrpc: "2.0", id, result: r } });
+      if (method === "tools/list") return result({ tools: [{ name: "hindsight__list_banks" }, { name: "duckdb_corpus_read__list_collections" }] });
+      if (params.name === "baalda__list_folders") return result({ structuredContent: { results: [
+        { folderId: "f1", name: "Ops", path: "Ops", parentId: null },
+      ] } });
+      if (params.name === "baalda__list_notes") {
+        const next = params.arguments.cursor === "next";
+        return result({ structuredContent: { results: [{ relPath: `Ops/${next ? "Second" : "First"}.md`, body: CANARY }], nextCursor: next ? null : "next" } });
+      }
+      if (params.name === "hindsight__list_banks") return result({ structuredContent: { banks: [{ name: "Project bank", mission: CANARY }] } });
+      if (params.name === "duckdb_corpus_read__list_collections") return result({ structuredContent: { collections: [{ name: "Books", content: CANARY }] } });
+      if (params.name === "archestra__list_runtime_credentials") return result({ structuredContent: { credentials: [{ name: "Sample definition", kind: "api_key", value: CANARY }] } });
+      return gateway(req, body);
+    };
+    const dir = mkdtempSync(join(tmpdir(), "collector-storage-"));
+    const { c, log } = start({ STATE_DIRECTORY: dir });
+    await c.cycle();
+    const keeper = new SnapshotKeeper();
+    keeper.ingest(status(c), T0);
+    expect(keeper.storage.baalda?.groups[0]).toMatchObject({ count: 2, items: [{ name: "Ops", count: 2, countUnit: "notes" }] });
+    expect(c.documents!.status).not.toMatch(/First\.md|Second\.md|"name":"(First|Second)"|docId|relPath/);
+    expect(keeper.storage.brain?.groups[0]?.items[0]?.name).toBe("Project bank");
+    expect(keeper.storage.corpus?.groups[0]?.items[0]?.name).toBe("Books");
+    expect(keeper.storage.vault?.groups[0]?.items).toEqual([{ name: "Sample definition", category: "api_key" }]);
+    expect(c.documents!.status).not.toContain(CANARY);
+    expect(JSON.stringify(keeper.view()) + c.documents!.feed + readFileSync(join(dir, "state.json"), "utf8") + log.join(" "))
+      .not.toMatch(/Sample definition|Project bank|Second|LEAK-CANARY/);
+    routes[path] = () => ({ status: 403 }); later(1); await c.cycle();
+    keeper.ingest(status(c), Date.now());
+    expect(keeper.storage.baalda).toMatchObject({ gap: "denied", groups: [] });
+  });
+
   it("only reads: GET everywhere, named read tools at Notify and the pillar gateway", async () => {
     const { c } = start();
     await c.cycle();

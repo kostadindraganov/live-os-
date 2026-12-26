@@ -1,4 +1,5 @@
 import { machineBackups } from "./backups.mts";
+import { STORAGE_ROOTS, type StorageSnapshot } from "../src/lib/storage.ts";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { History, type HistoryMemory } from "./history.mts";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
@@ -74,7 +75,7 @@ function sources(config: Config, show?: Show): Source[] {
       ["skills", archestraSkills], ["actions", archestraActions], ["guardrails", archestraGuardrails], ["limits", archestraLimits], ["usage", archestraUsage],
     ] as const).map(([sight, read]) => ({ ...make(`archestra-${sight}`, "archestra", "archestra", () => read(archestra)), sight })) : []),
     router && make("ninerouter", "ninerouter", "ninerouter", () => ninerouter(router, config.probes)),
-    cool && make("coolify", "coolify", "coolify", () => coolify(cool, deploys)),
+    cool && make("coolify", "coolify", "coolify", () => coolify(cool, deploys, config.volumeReader)),
     forge && make("trueforge", "trueforge", "trueforge", () => trueforge(forge)),
     bell && make("notify", "notify", "ops-scripts", () => notify(bell, config.notifyTools, config.notifyIgnore)),
     archestra && make("pillars", "archestra", "archestra", () => pillars(archestra, config.gatewaySlug)),
@@ -151,6 +152,8 @@ export class Collector {
 
   async cycle(now = Date.now()): Promise<void> {
     const startedAt = new Date(now).toISOString();
+    // Inventories belong to this read only: not to state.json, history, feed, nodes or a future successful poll.
+    const storage: StorageSnapshot = {};
     // A failed quality report cannot turn a healthy system red. No audit data in state.json.
     const reports = this.config.reports ? readReports(this.config.reports, now).catch(() => null) : undefined;
     const target = this.config.audit;
@@ -165,6 +168,17 @@ export class Collector {
       if (measuring) this.ownCalls = [...this.ownCalls.slice(-9), measuring];
       try {
         const reading = await source.read().finally(() => { if (measuring) measuring.to = Date.now(); });
+        for (const root of STORAGE_ROOTS) {
+          const read = reading.storage?.[root];
+          if (!read) continue;
+          let left = 240;
+          const groups = read.groups.slice(0, 32).map(group => {
+            const items = group.items.slice(0, left);
+            left -= items.length;
+            return items.length === group.items.length ? group : { ...group, items, gap: "limited" as const };
+          });
+          storage[root] = { checkedAt: startedAt, groups, gap: groups.length < read.groups.length ? "limited" : read.gap };
+        }
         let logScope: LogScope | undefined;
         if (archestra && (source.sight === "actions" || source.sight === "guardrails")) {
           scopes ??= archestraLogScopes(archestra, this.config.collectorRole);
@@ -175,6 +189,11 @@ export class Collector {
       } catch (error) {
         // Old rows stay with their old time, so the map shows their real age and nothing vanishes.
         const trouble = error instanceof ReadError ? error.trouble : "unreadable";
+        for (const root of STORAGE_ROOTS) {
+          if (source.name === (root === "coolify" || root === "proxmox" ? root : "pillars")) {
+            storage[root] = { checkedAt: startedAt, groups: [], gap: trouble };
+          }
+        }
         this.memory.set(source.name, { ...before, fails: before.fails + 1, trouble, failingSince: before.failingSince ?? startedAt });
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
@@ -187,7 +206,7 @@ export class Collector {
       // A read-only/--once collector can label selected rows as unproven but can never spend a slot.
       await this.answers.tick(this.config.probes, this.config.stateFile ? fresh : [], now, () => this.save());
     }
-    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies, await reports);
+    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies, await reports, storage);
     this.save();
   }
 
@@ -341,7 +360,7 @@ export class Collector {
   }
 
   private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups }: { supplies: object; backups: object },
-    reports: Awaited<ReturnType<typeof readReports>> | null | undefined): void {
+    reports: Awaited<ReturnType<typeof readReports>> | null | undefined, storage: StorageSnapshot): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
@@ -380,8 +399,12 @@ export class Collector {
       return memory && !memory.trouble ? memory.work : undefined;
     };
     const work = available("board") ?? available("notify");
+    const status = { ...envelope, audit, supplies, backups, weekly: reports === null ? null : reports?.weekly, removed: removed.length ? removed : undefined,
+      nodes: shown, history: this.history.document, links: this.links(used), sights: this.sights, events: this.acts(nodes) };
+    const detailed = JSON.stringify({ ...status, storage });
     this.documents = {
-      status: JSON.stringify({ ...envelope, audit, supplies, backups, weekly: reports === null ? null : reports?.weekly, removed: removed.length ? removed : undefined, nodes: shown, history: this.history.document, links: this.links(used), sights: this.sights, events: this.acts(nodes) }),
+      // Do not lose the map if inventory names would exceed the site's snapshot limit.
+      status: Buffer.byteLength(detailed) <= 4 * 1024 * 1024 ? detailed : JSON.stringify(status),
       feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
     };
   }

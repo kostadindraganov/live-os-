@@ -25,6 +25,8 @@ export interface Config {
   /** The Archestra role behind our key. Read only when Archestra cannot tell our permissions itself. */
   collectorRole?: RoleClaim;
   targets: Partial<Record<TargetName, Target>>;
+  /** Optional, separate Coolify token with read only, never read:sensitive. */
+  volumeReader?: Target;
   /** Where the checks of this machine leave their facts. null: nowhere yet. */
   factsDir: string | null;
   certificateHosts: string[];
@@ -151,7 +153,11 @@ export function readConfig(env: Env): Config {
     if (!id || !system) throw new Error("COLLECTOR_GUESTS must be a list like 102=coolify,143=brain");
     guests.set(Number(id), [...(guests.get(Number(id)) ?? []), system]);
   }
+  const volumeKey = readKeyFrom(env, "COOLIFY_STORAGE_KEY");
+  if (volumeKey && (!targets.coolify || volumeKey === readKey || Object.values(targets).some(t => t.key === volumeKey) ||
+    [audit?.key, probes?.key, reports?.key].includes(volumeKey))) throw Error("Coolify storage requires its own metadata-only key");
   return {
+    volumeReader: volumeKey && targets.coolify ? { url: targets.coolify.url, key: volumeKey } : undefined,
     factsDir, certificateHosts, guests, collectorRole,
     host, port, readKey, targets, audit, probes, reports, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
