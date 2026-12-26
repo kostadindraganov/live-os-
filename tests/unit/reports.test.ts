@@ -80,7 +80,7 @@ it("NocoDB v3: a refused, moved, endless or unknown answer is not read at all", 
 it("NocoDB v3: only null or an address of the same table is a `next`; anything else stops at once", async () => {
   const good = new URL(v3.url);
   const cases: Record<string, unknown> = {
-    missing: undefined, "empty text": "", "only a path": `${good.pathname}?page=2`, "not an address": "page 2",
+    "empty text": "", "only a path": `${good.pathname}?page=2`, "not an address": "page 2",
     "another host": `https://elsewhere.invalid${good.pathname}?page=2`, "another scheme": v3.url.replace("https", "http"), "another port": `https://register.invalid:8443${good.pathname}`,
     "another table": v3.url.replace("table1", "table2"), "with a login": v3.url.replace("//", "//u:p@"),
   };
@@ -157,4 +157,11 @@ it("reads the Register as NocoDB 2026.12.0 serves it, from the settings to the w
   } finally {
     server.closeAllConnections(); server.close(); rmSync(dir, { recursive: true, force: true });
   }
+});
+
+it("NocoDB v3: live NocoDB omits `next` on the last page; a full page without it is refused", async () => {
+  nocodb([{ records: [record(1), record(2)] }]);
+  await expect(readReports(v3, asOf)).resolves.toMatchObject({ weekly: expect.anything() });
+  nocodb([{ records: Array.from({ length: 100 }, (_, i) => record(i + 1)) }]);
+  await expect(readReports(v3, asOf)).rejects.toThrow();
 });
