@@ -745,6 +745,33 @@ describe("collector: when something cannot be read", () => {
     for (let m = from; m <= to; m++) { later(m); await c.cycle(); }
   };
 
+  it.each(["nocodb__listworkspaces", "nocodb__listbases"])("Register retries %s once before reporting a problem", async (tool) => {
+    const { c } = start();
+    const changes = () => feed(c).items.filter(i => i.nodeId === "register").map(i => i.transition);
+    const poll = async (minute: number, failures: number) => {
+      let calls = 0;
+      routes["/arch/v1/mcp/live-os-collector-2"] = (req, body) => {
+        const { id, params } = JSON.parse(body);
+        if (params.name === tool && ++calls <= failures) {
+          return tool === "nocodb__listworkspaces" ? { status: 504 } : { body: { jsonrpc: "2.0", id, result: { isError: true } } };
+        }
+        return gateway(req, body);
+      };
+      later(minute); await c.cycle();
+      expect(calls).toBe(failures ? 2 : 1);
+    };
+
+    await poll(0, 0); // Establish a healthy baseline: the first observation alone never emits a change.
+    await poll(1, 1);
+    expect(find(c, "register")).toMatchObject({ state: "ok", observedAt: ago(-1) });
+    expect(changes()).toEqual([]);
+    await poll(2, 2);
+    expect(find(c, "register")).toMatchObject({ state: "blocked", problemSince: ago(-2) });
+    expect(changes()).toEqual(["problem"]);
+    await poll(3, 0);
+    expect(changes()).toEqual(["recovered", "problem"]);
+  });
+
   it("a silent system: old rows age, it is stopped after 3 misses, then recovers", async () => {
     const { c, log } = start();
     await c.cycle();

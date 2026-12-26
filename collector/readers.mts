@@ -872,10 +872,11 @@ export const calledByUs = (label: string | undefined) => {
  */
 export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> {
   const gateway: Target = { url: `${t.url}/v1/mcp/${gatewaySlug}`, key: t.key };
+  const listWorkspaces = { name: "nocodb__listworkspaces" };
   const calls: ToolCall[] = [
     { name: "hindsight__list_documents", args: { limit: 1 } },
     { name: "hindsight__list_tags", args: { limit: 1 } },
-    { name: "nocodb__listworkspaces" },
+    listWorkspaces,
     { name: "duckdb_corpus_read__list_tables" },
     { name: "omnigraph__graphs" },
     { name: "baalda__list_vaults" },
@@ -902,13 +903,19 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     ? { state: "ok", stats: [...stat("Документи", docs.total), ...(ok(tags) ? stat("Тагове", tags.total) : [])] }
     : failed("Brain");
 
+  // Retry only the unreadable Register step, never the whole pillar sweep.
+  // One readable page already proves reachability, even if the inventory is partial.
+  const registerPages = async (queries: ToolCall[], initial?: unknown[]) => {
+    const read = () => callEach(gateway, queries).catch(() => []);
+    const page = (answer: unknown) => catalogue(answer, "list");
+    const first = (initial ?? await read()).map(page);
+    return first.some(Boolean) ? first : (await read()).map(page);
+  };
   let register: PillarReading = failed("Register");
-  const spaces = catalogue(workspaces, "list");
+  const [spaces] = await registerPages([listWorkspaces], [workspaces]);
   if (spaces?.rows.length) {
     const ids = spaces.rows.slice(0, 5).flatMap(s => idPart(s.id) ?? []);
-    const bases = ids.length ? await callEach(gateway, ids.map(workspaceId => ({ name: "nocodb__listbases", args: { workspaceId } })))
-      .catch(() => []) : [];
-    const pages = bases.map(b => catalogue(b, "list"));
+    const pages = ids.length ? await registerPages(ids.map(workspaceId => ({ name: "nocodb__listbases", args: { workspaceId } }))) : [];
     if (pages.some(Boolean)) {
       const more = spaces.more || spaces.rows.length !== pages.length || pages.some(p => !p || p.more);
       const allBases = pages.flatMap(p => p?.rows ?? []);
