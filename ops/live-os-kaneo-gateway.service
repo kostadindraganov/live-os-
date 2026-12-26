@@ -1,0 +1,36 @@
+[Unit]
+Description=Live OS restricted Kaneo gateway (Factory Ops backlog create and own-task read only)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/node /opt/live-os/ops/kaneo-gateway.mts
+EnvironmentFile=/etc/live-os-kaneo-gateway/settings.env
+LoadCredential=board-key:/etc/live-os-repair-relay/board-key
+LoadCredential=verify-key:/etc/live-os-dispatch/verify-key
+LoadCredential=upstream-key:/etc/live-os-kaneo-gateway/archestra-key
+Environment=KANEO_GATEWAY_BOARD_FILE=%d/board-key KANEO_GATEWAY_VERIFY_FILE=%d/verify-key KANEO_GATEWAY_UPSTREAM_FILE=%d/upstream-key
+User=live-os-kaneo-gateway
+Group=live-os-kaneo-gateway
+StateDirectory=live-os-kaneo-gateway
+StateDirectoryMode=0700
+Environment=KANEO_GATEWAY_STORE=%S/live-os-kaneo-gateway/created.db
+UMask=0077
+Restart=on-failure
+RestartSec=10
+MemoryMax=192M
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

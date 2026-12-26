@@ -181,7 +181,7 @@ export class Collector {
         }
         let logScope: LogScope | undefined;
         if (archestra && (source.sight === "actions" || source.sight === "guardrails")) {
-          scopes ??= archestraLogScopes(archestra);
+          scopes ??= archestraLogScopes(archestra, this.config.collectorRole);
           logScope = (await scopes)[source.sight];
         }
         this.memory.set(source.name, { ...this.digest(before, reading, startedAt), logScope, readAt: startedAt, fails: 0, trouble: null, failingSince: null });

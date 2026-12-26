@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { reportFields, type ReportsTarget } from "./reports.mts";
 import { aliases, type Plan } from "./answers.mts";
+import type { RoleClaim } from "./readers.mts";
 
 /** Where one system is read from. No url: it is not read, and stays "Не е свързано" on the map. */
 export interface Target { url: string; key: string }
@@ -21,6 +22,8 @@ export interface Config {
   scripts: boolean;
   /** The read-only Archestra gateway the pillar counts are read through. */
   gatewaySlug: string;
+  /** The Archestra role behind our key. Read only when Archestra cannot tell our permissions itself. */
+  collectorRole?: RoleClaim;
   targets: Partial<Record<TargetName, Target>>;
   /** Optional, separate Coolify token with read only, never read:sensitive. */
   volumeReader?: Target;
@@ -129,6 +132,16 @@ export function readConfig(env: Env): Config {
     }
     reports={url:url.href,key,view,fields};
   }
+  let collectorRole: RoleClaim | undefined;
+  const roleId = env.ARCHESTRA_COLLECTOR_ROLE?.trim();
+  if (roleId) {
+    const name = env.ARCHESTRA_COLLECTOR_ROLE_NAME?.trim() || "live-os-collector";
+    const account = env.ARCHESTRA_COLLECTOR_ACCOUNT?.trim() || undefined;
+    if (!/^[a-z0-9][a-z0-9_:-]{0,79}$/i.test(roleId)) throw new Error("ARCHESTRA_COLLECTOR_ROLE must be the id of one role");
+    if (!/^[a-z0-9][a-z0-9_: -]{0,79}$/i.test(name)) throw new Error("ARCHESTRA_COLLECTOR_ROLE_NAME must be the name of one role");
+    if (account && !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(account)) throw new Error("ARCHESTRA_COLLECTOR_ACCOUNT must be the id of one service account");
+    collectorRole = { id: roleId, name, account };
+  }
   const factsDir = env.COLLECTOR_FACTS_DIR?.trim() || null;
   if (factsDir && !factsDir.startsWith("/")) throw new Error("COLLECTOR_FACTS_DIR must be a full path");
   const certificateHosts = [...new Set((env.COLLECTOR_CERT_HOSTS ?? "").split(",").map((h) => h.trim().toLowerCase()).filter(Boolean))];
@@ -144,7 +157,7 @@ export function readConfig(env: Env): Config {
     [audit?.key, probes?.key, reports?.key].includes(volumeKey))) throw Error("Coolify storage requires its own metadata-only key");
   return {
     volumeReader: volumeKey && targets.coolify ? { url: targets.coolify.url, key: volumeKey } : undefined,
-    factsDir, certificateHosts, guests,
+    factsDir, certificateHosts, guests, collectorRole,
     host, port, readKey, targets, audit, probes, reports, scripts: scripts === "systemd",
     stateFile: env.STATE_DIRECTORY ? `${env.STATE_DIRECTORY}/state.json` : null,
     quiet: new Set((env.COLLECTOR_QUIET ?? "").split(",").map((id) => id.trim()).filter(Boolean)),

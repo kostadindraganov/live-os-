@@ -1,0 +1,34 @@
+[Unit]
+Description=Live OS probe proxy (one tiny question a minute to an allowed 9Router combo)
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node /opt/live-os/collector/probe-proxy.mts
+EnvironmentFile=/etc/live-os-probe-proxy/settings.env
+# Root-only files. systemd hands them to this service alone.
+LoadCredential=client-key:/etc/live-os-probe-proxy/client-key
+LoadCredential=upstream-key:/etc/live-os-probe-proxy/upstream-key
+LoadCredential=allowlist.json:/etc/live-os-probe-proxy/allowlist.json
+Environment=PROBE_PROXY_KEY_FILE=%d/client-key PROBE_PROXY_UPSTREAM_KEY_FILE=%d/upstream-key
+Environment=PROBE_PROXY_ALLOWLIST_FILE=%d/allowlist.json
+User=live-os-probe-proxy
+Group=live-os-probe-proxy
+Restart=always
+# The slot of one question a minute lives in memory. A restart must not be a way around it.
+RestartSec=60
+MemoryMax=128M
+NoNewPrivileges=yes
+RemoveIPC=yes
+RestrictSUIDSGID=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target
