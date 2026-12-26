@@ -1,0 +1,35 @@
+# One template, two instances: live-os-approval@nod and live-os-approval@openmausbot.
+# Apart from the bridge on purpose: a bot worker never sees the bridge's keys, and its missing file cannot stop the bridge.
+[Unit]
+Description=Live OS approval cards to %i (links only, decides nothing)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/node /opt/live-os/ops/approval-%i-worker.mts
+EnvironmentFile=/etc/live-os-approval-%i/settings.env
+LoadCredential=inbox-read-key:/etc/live-os-approval-%i/inbox-read-key
+LoadCredential=delivery-key:/etc/live-os-approval-%i/delivery-key
+Environment=APPROVAL_NOD_READ_FILE=%d/inbox-read-key APPROVAL_NOD_GATEWAY_FILE=%d/delivery-key
+Environment=APPROVAL_NOD_STORE=%S/live-os-approval-%i/cards.db
+Environment=APPROVAL_OPENMAUSBOT_READ_FILE=%d/inbox-read-key APPROVAL_OPENMAUSBOT_HOOK_FILE=%d/delivery-key
+Environment=APPROVAL_OPENMAUSBOT_STORE=%S/live-os-approval-%i/cards.db
+User=live-os-approval-%i
+Group=live-os-approval-%i
+StateDirectory=live-os-approval-%i
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=5min
+MemoryMax=192M
+LimitCORE=0
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=

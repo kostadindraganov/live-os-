@@ -33,7 +33,7 @@ ops-scripts ──JSON, read-only key──> Live OS server ──checked fields
 | `src/server/` | Login, sessions, sources, and the keepers that hold the last good state. Never reaches the browser. |
 | `src/components/building.tsx` | The isometric buildings, one silhouette per system. |
 
-The chat is described in [docs/CHAT.md](docs/CHAT.md). Deadlines and supplies are in [docs/SUPPLIES.md](docs/SUPPLIES.md). Backups are in [docs/BACKUPS.md](docs/BACKUPS.md). Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
+The chat is described in [docs/CHAT.md](docs/CHAT.md). Deadlines and supplies are in [docs/SUPPLIES.md](docs/SUPPLIES.md). Backups are in [docs/BACKUPS.md](docs/BACKUPS.md). Approvals are described in [docs/APPROVALS.md](docs/APPROVALS.md). The workers that show them in Nod and OpenMausBot are in [docs/APPROVAL-WORKERS.md](docs/APPROVAL-WORKERS.md). The endpoint format is in [docs/DATA-CONTRACT.md](docs/DATA-CONTRACT.md). Deployment and rollback are in [docs/DEPLOY.md](docs/DEPLOY.md).
 
 ## Rules worth knowing before you change something
 
