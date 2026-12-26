@@ -1,5 +1,5 @@
 import { type Page, expect, test } from "@playwright/test";
-import type { StatusView } from "@/lib/contract";
+import type { ChannelView, StatusView } from "@/lib/contract";
 import { login } from "./helpers";
 
 const EMPTY = "http://localhost:3103";
@@ -265,3 +265,33 @@ test("Диагностика says whether the data arrives, and claims nothing w
   await page.goto(`${EMPTY}/channels/scripts`);
   await expect(main).toContainText("Още никой скрипт не изпраща данни.");
 });
+
+for (const width of [375, 768, 1440]) {
+  test(`${width}px: each message says what it is by sign and word, red is only for alarms, and old ones wait folded`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.clock.install();
+    await login(page, "", "/channels/alerts");
+    const feed = (await (await page.request.get("/api/channels/alerts")).json()) as ChannelView;
+    const old = { ...feed.items[0]!, id: "notify/old", nodeId: undefined, title: "Аларма от миналата седмица", occurredAt: new Date(Date.now() - 7 * 86_400_000).toISOString() };
+    const rows = page.locator("[data-look]");
+    await expect(page.locator('[data-look="alarm"]')).toHaveCount(2);
+    await expect(rows.first()).toHaveAttribute("data-look", "alarm"); // over a newer warning
+    await expect(page.locator("[data-alarms]")).toHaveText("2 аларми");
+    await expect(page.locator('[data-look="warning"]')).toContainText("Внимание");
+    await page.route("**/api/channels/alerts", (route) => route.fulfill({ json: { ...feed, items: [...feed.items, old] } }));
+    await page.clock.runFor(31_000);
+    const archive = page.locator("[data-old]");
+    await expect(archive).toContainText("По-стари от 24 часа 1");
+    await expect(page.getByText(old.title)).toBeHidden();
+    await expect(page.locator("[data-alarms]")).toHaveText("2 аларми");
+    await archive.locator("summary").click();
+    await expect(archive.locator('[data-look="past"]')).toContainText("Минало");
+    for (const channel of ["alerts", "scripts", "diagnostics", "reports", "learning"]) {
+      if (channel !== "alerts") await page.goto(`/channels/${channel}`);
+      await expect(rows.first()).toBeVisible();
+      expect(await overflow(page), channel).toBe(0);
+      if (channel === "reports" || channel === "learning") await expect(page.locator('[data-look="alarm"], [data-look="warning"]')).toHaveCount(0);
+      await page.screenshot({ path: `test-results/shots/channel-${channel}-${width}.png`, fullPage: true });
+    }
+  });
+}

@@ -1,12 +1,13 @@
 "use client";
 
-import { BellRing, Ellipsis, FileText, GraduationCap, LayoutList, Map as MapIcon, Stethoscope, Terminal, WifiOff } from "lucide-react";
+import { Ellipsis, LayoutList, Map as MapIcon, WifiOff } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { ageText, sourceProblem } from "@/lib/state";
 import { ApprovalsBell } from "./approvals";
 import { BuildingDefs } from "./building";
+import { CHANNEL } from "./channel-level";
 import { ChatDock } from "./chat/chat-dock";
 import { useLive } from "./live-store";
 import { Logo } from "./logo";
@@ -16,14 +17,14 @@ import { SampleNotice } from "./sample-notice";
 import { useDismiss } from "./use-dismiss";
 
 const NAV = [
-  { href: "/", label: "Карта", Icon: MapIcon },
-  { href: "/channels/alerts", label: "Аларми", Icon: BellRing },
-  { href: "/channels/reports", label: "Доклади", Icon: FileText },
-  { href: "/channels/learning", label: "Учене", Icon: GraduationCap },
+  { href: "/", label: "Карта", Icon: MapIcon, color: undefined },
+  { href: "/channels/alerts", label: "Аларми", ...CHANNEL.alerts },
+  { href: "/channels/reports", label: "Доклади", ...CHANNEL.reports },
+  { href: "/channels/learning", label: "Учене", ...CHANNEL.learning },
   // A phone has room for four and a button. These wait behind it.
-  { href: "/channels/scripts", label: "Скриптове", Icon: Terminal, second: true },
-  { href: "/channels/diagnostics", label: "Диагностика", Icon: Stethoscope, second: true },
-  { href: "/systems", label: "Списък", Icon: LayoutList, second: true },
+  { href: "/channels/scripts", label: "Скриптове", ...CHANNEL.scripts, second: true },
+  { href: "/channels/diagnostics", label: "Диагностика", ...CHANNEL.diagnostics, second: true },
+  { href: "/systems", label: "Списък", Icon: LayoutList, color: undefined, second: true },
 ];
 
 const TAB = "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-base font-semibold text-soft hover:text-ink aria-[current=page]:font-extrabold aria-[current=page]:text-ink aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-ink)] data-[current=true]:font-extrabold data-[current=true]:text-ink data-[current=true]:shadow-[inset_0_-3px_0_var(--color-ink)] lg:min-h-12 lg:flex-row lg:gap-2 lg:px-2";
@@ -46,10 +47,10 @@ function More({ path }: { path: string }) {
       </button>
       {open && (
         <ul className="absolute right-2 bottom-full mb-2 w-60 divide-y divide-edge rounded-xl border border-edge bg-white px-4 shadow-lg">
-          {second.map(({ href, label, Icon }) => (
+          {second.map(({ href, label, Icon, color }) => (
             <li key={href}>
               <Link href={href} aria-current={path === href ? "page" : undefined} onClick={() => setOpenOn(null)} className="flex min-h-14 items-center gap-4 text-lg font-semibold aria-[current=page]:font-extrabold">
-                <Icon aria-hidden="true" className="size-5.5" /> {label}
+                <Icon aria-hidden="true" className="size-5.5" style={{ color }} /> {label}
               </Link>
             </li>
           ))}
@@ -88,14 +89,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
           className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
         >
           <ul className="relative mx-auto flex max-w-3xl justify-between lg:px-0">
-            {NAV.map(({ href, label, Icon, second }) => (
+            {NAV.map(({ href, label, Icon, color, second }) => (
               <li key={href} className={`flex-1 lg:flex-none ${second ? "max-md:hidden" : ""}`}>
                 <Link
                   href={href}
                   aria-current={path === href ? "page" : undefined}
                   className={TAB}
                 >
-                  <Icon aria-hidden="true" className="size-5.5 lg:hidden" /> {label}
+                  <Icon aria-hidden="true" className="size-5.5 lg:hidden" style={{ color }} /> {label}
                 </Link>
               </li>
             ))}

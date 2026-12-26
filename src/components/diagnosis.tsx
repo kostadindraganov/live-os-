@@ -4,7 +4,7 @@ import type { SourceHealth } from "@/lib/contract";
 import { ageText, doubtAbout, sourceProblem, summarize } from "@/lib/state";
 import { useLive } from "./live-store";
 import { Num } from "./num";
-import { StateMark } from "./state-mark";
+import { StateTile } from "./tile";
 import { TroubleGroups } from "./trouble";
 
 function Sight({ name, source, online }: { name: string; source: SourceHealth; online: boolean }) {
@@ -13,8 +13,8 @@ function Sight({ name, source, online }: { name: string; source: SourceHealth; o
   const text = source.state === "not_configured" ? "Не е свързано."
     : problem ?? `Обновено ${source.generatedAt ? ageText(source.generatedAt, now) : ""}.`;
   return (
-    <li className="flex items-start gap-4 py-4 text-lg">
-      <StateMark state={source.state === "not_configured" ? "not_connected" : problem ? "unknown" : "ok"} className="mt-1 size-5" />
+    <li className="flex items-center gap-4 py-3 text-lg">
+      <StateTile state={source.state === "not_configured" ? "not_connected" : problem ? "unknown" : "ok"} />
       <span><span className="font-semibold">{name}.</span> <Num>{text}</Num>{source.rejected > 0 && ` Непрочетени записи: ${source.rejected}.`}</span>
     </li>
   );
@@ -42,7 +42,7 @@ export function Diagnosis({ feed, feedOnline }: { feed: SourceHealth; feedOnline
       </section>
       <section aria-labelledby="sight-title" className="mt-8">
         <h2 id="sight-title" className="text-2xl font-bold">Идват ли данните</h2>
-        <ul className="mt-2 divide-y divide-edge">
+        <ul className="sheet mt-3 divide-y divide-edge px-4 sm:px-6">
           <Sight name="Карта и системи" source={source} online={online} />
           <Sight name="Съобщения" source={feed} online={feedOnline} />
         </ul>
