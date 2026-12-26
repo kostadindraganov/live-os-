@@ -15,6 +15,9 @@ Environment=A2A_PROXY_UPSTREAM_FILE=%d/upstream-key
 Environment=A2A_PROXY_DEVOPS_FILE=%d/devops A2A_PROXY_WATCHER_FILE=%d/watcher A2A_PROXY_JARVIS_FILE=%d/jarvis
 User=live-os-a2a-proxy
 Group=live-os-a2a-proxy
+StateDirectory=live-os-a2a-proxy
+StateDirectoryMode=0700
+Environment=A2A_PROXY_STORE=%S/live-os-a2a-proxy/reviews.db
 UMask=0077
 Restart=on-failure
 RestartSec=10
