@@ -1,0 +1,37 @@
+import type { FeedItem, NodeView } from "./contract";
+import { stateOf } from "./state";
+
+/** What a message is for him now. Only `alarm` is red. */
+export type MessageLook = "alarm" | "warning" | "fixed" | "past" | "request" | "report" | "lesson" | "note";
+
+const DAY_MS = 86_400_000;
+export const isOld = (item: Pick<FeedItem, "occurredAt">, now: number) => now - Date.parse(item.occurredAt) >= DAY_MS;
+
+/** The place it speaks about is stopped at this moment, and was so when the message came. */
+function stillStands(item: FeedItem, node: NodeView | undefined, now: number) {
+  return !!node && stateOf(node, now) === "blocked" && (!node.problemSince || Date.parse(node.problemSince) <= Date.parse(item.occurredAt));
+}
+
+export function lookOf(item: FeedItem, node: NodeView | undefined, now: number): MessageLook {
+  if (item.transition === "recovered") return "fixed";
+  if (item.approvalNotice) return "request"; // One that waits has a card of its own above the list.
+  if (item.level === "info") return item.channel === "reports" ? "report" : item.channel === "learning" ? "lesson" : "note";
+  // The collector takes the red level away from a problem that has since changed.
+  if (item.transition === "problem" && item.level !== "blocked") return "past";
+  // Its own notice is in the feed only while the source is silent, so its age says nothing.
+  if (isOld(item, now) && !item.id.startsWith("collector/") && !(item.level === "blocked" && stillStands(item, node, now))) return "past";
+  // Notify sends an alarm by its type, without a level, and the collector passes it on as "attention". See NOTIFY_TYPE there.
+  return item.level === "blocked" || (item.channel === "alerts" && item.id.startsWith("notify/")) ? "alarm" : "warning";
+}
+
+const LINES = 3, LETTERS = 180;
+/** The beginning of a long text, or null when all of it is short enough. So "Прочети всичко" always has something to show. */
+export function opening(body: string): string | null {
+  const lines = body.split("\n");
+  let start = lines.slice(0, LINES).join("\n");
+  if (start.length > LETTERS) {
+    start = start.slice(0, LETTERS);
+    start = start.slice(0, Math.max(start.lastIndexOf(" "), start.lastIndexOf("\n"), LETTERS / 2));
+  } else if (lines.length <= LINES) return null;
+  return `${start.trimEnd()}…`;
+}

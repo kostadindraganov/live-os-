@@ -150,7 +150,7 @@ export function mockFeed(now = Date.now()) {
     { id: "r1", channel: "reports", level: "info", title: "Архивите са проверени", body: "Резултат: последното копие се отваря.\nПроверено: Brain, Register и Corpus.\nОстава: пълно възстановяване на тестова машина.", source: "ops-scripts", nodeId: "ops-scripts", occurredAt: at(38) },
     { id: "r2", channel: "reports", level: "info", title: "Дневен преглед на агентите", body: "Един агент е спрян, останалите работят.\nСледваща стъпка: решение за достъпа на Researcher.", source: "Audit Agent", nodeId: "archestra/agent/audit-agent", occurredAt: at(360) },
     { id: "s1", channel: "scripts", level: "blocked", title: "release check: има проблем", body: "Скриптът спря с код 21 при последното пускане.", source: "Събирач", nodeId: "ops-scripts/script/release-check", occurredAt: at(180) },
-    { id: "s2", channel: "scripts", level: "info", title: "backup check: отново е наред", source: "Събирач", nodeId: "ops-scripts/script/backup-check", occurredAt: at(400) },
+    { id: "s2", channel: "scripts", level: "info", transition: "recovered", title: "backup check: отново е наред", source: "Събирач", nodeId: "ops-scripts/script/backup-check", occurredAt: at(400) },
     { id: "d1", channel: "diagnostics", level: "blocked", title: "Researcher: има проблем", body: "Липсва достъп до инструмента за търсене. Чака решение от теб.", source: "Събирач", nodeId: "archestra/agent/researcher", occurredAt: at(41) },
     { id: "l1", channel: "learning", level: "info", title: "Дългите задачи губят отговора си", body: "Когато агент работи твърде дълго, връзката прекъсва преди отчета.\nЗатова резултатът се взима от историята, не от самата връзка.", source: "Jarvis", occurredAt: at(520) },
   ];
