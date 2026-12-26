@@ -20,6 +20,7 @@ import { AgentWeekDetails } from "./agent-week";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
 import { ProblemActions } from "./problem-actions";
+import { StorageDetails, isStorage } from "./storage-details";
 import { useChunk } from "./use-chunk";
 
 const loadLog = () => import("./archestra-log");
@@ -33,6 +34,21 @@ function Log({ agent, onSelect }: { agent?: string; onSelect: (id: string) => vo
 }
 
 type Select = (id: string | null) => void;
+
+function Kinds({ kind, items, onSelect }: { kind: NodeView["kind"]; items: NodeView[]; onSelect: Select }) {
+  return (
+    <details name="inside" className="group">
+      <summary className="flex min-h-16 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
+        <Tile Icon={KIND[kind][0]} color={KIND[kind][1]} className="size-10" />
+        <h3 className="flex-1 text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{items.length}</span></h3>
+        <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
+      </summary>
+      <ul className="divide-y divide-edge pb-2">
+        {items.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} />)}
+      </ul>
+    </details>
+  );
+}
 
 export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }) {
   const now = useLive((s) => s.now);
@@ -54,6 +70,10 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       || Number(stateOf(a, now) === "stopped") - Number(stateOf(b, now) === "stopped")).filter((c) => c.kind !== "host" && !(hub && c.kind === "agent")),
     (c) => c.kind,
   );
+  // A place that holds something tells itself what is inside, so its plain list is only for when that cannot be read.
+  const stored = isStorage(node.id);
+  const stores = stored ? groups.get("store") : undefined;
+  if (stores) groups.delete("store");
   // The physical machines are few and are what this system is about, so they are not folded.
   const hosts = children.filter((c) => c.kind === "host");
   const inside = descendants(tree, node.id);
@@ -86,14 +106,14 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       : node.answerCheck.outcome === "pending" ? "Чака проба" : state === "unknown" ? "Не се потвърждава"
       : node.answerCheck.outcome === "answered" ? "Отговаря" : "Без потвърден отговор" : undefined, Clock],
     ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
-    ["Последни данни", node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
+    ["Последни данни", !stored && node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
     [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
     ["Код от последното пускане", node.exitCode?.toString(), Hash],
     ["Инструменти", node.toolsCount?.toString() ?? (agent ? "Не се чете" : undefined), Wrench],
     ["Обхват", scopeText(node.scope), Users],
     ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined, TriangleAlert],
-    ["Части вътре", inside.length > 0 ? String(inside.length) : undefined, Layers],
+    ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
     ["Спрени вътре", stoppedInside > 0 ? String(stoppedInside) : undefined],
     ...(node.stats ?? []).map((stat): [string, string] => [stat.label, stat.value]),
@@ -151,7 +171,9 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}</ul>
       </section>}
 
-      <dl className="mt-6 grid grid-cols-[minmax(0,1fr)_fit-content(55%)] gap-x-4 [&_dd]:wrap-anywhere gap-y-3 text-lg">
+      {stored && <StorageDetails key={`store ${node.id}`} id={node.id} onSelect={onSelect} rest={stores && <div className="mt-6 divide-y divide-edge border-y border-edge"><Kinds kind="store" items={stores} onSelect={onSelect} /></div>} />}
+
+      <dl className="mt-6 empty:hidden grid grid-cols-[minmax(0,1fr)_fit-content(55%)] gap-x-4 [&_dd]:wrap-anywhere gap-y-3 text-lg">
         {facts.map(([name, value, Icon]) => value && (
           <div key={name} className="contents">
             <dt className="flex items-center gap-3 text-soft">{Icon && <Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />}{name}</dt>
@@ -183,18 +205,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
 
       {(groups.size > 0 || node.id === "archestra") && (
         <div className="mt-8 divide-y divide-edge border-y border-edge">
-          {[...groups].map(([kind, items]) => (
-            <details key={kind} name="inside" className="group">
-              <summary className="flex min-h-16 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
-                <Tile Icon={KIND[kind][0]} color={KIND[kind][1]} className="size-10" />
-                <h3 className="flex-1 text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{items.length}</span></h3>
-                <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
-              </summary>
-              <ul className="divide-y divide-edge pb-2">
-                {items.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} />)}
-              </ul>
-            </details>
-          ))}
+          {[...groups].map(([kind, items]) => <Kinds key={kind} kind={kind} items={items} onSelect={onSelect} />)}
           {node.id === "archestra" && <Log onSelect={onSelect} />}
         </div>
       )}

@@ -14,7 +14,7 @@ export const BACKUP_LABEL = { file: "Backup file", machine: "Backup machine" };
 
 const number = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 1 });
 export function sizeText(bytes: number): string {
-  const [value, unit] = bytes >= 1e9 ? [bytes / 1e9, "GB"] : bytes >= 1e6 ? [bytes / 1e6, "MB"] : [bytes / 1e3, "KB"];
+  const [value, unit] = bytes >= 1e12 ? [bytes / 1e12, "TB"] : bytes >= 1e9 ? [bytes / 1e9, "GB"] : bytes >= 1e6 ? [bytes / 1e6, "MB"] : [bytes / 1e3, "KB"];
   return `${number.format(value)} ${unit}`;
 }
 
