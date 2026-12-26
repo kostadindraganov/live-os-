@@ -56,8 +56,9 @@ const sameTable = (next: unknown, ours: URL) => {
 };
 
 /**
- * v3 answers `{ records: [{ id, fields }], next }` and gives no total, so only an explicit `next: null` proves the end.
- * A missing `next` proves nothing. An address must be of this very table, and even then it only says that there is more:
+ * v3 answers `{ records: [{ id, fields }], next }` and gives no total. Live NocoDB omits `next` on the last page
+ * instead of sending null (verified 2026-12-26), so the end is an explicit null, or no `next` on a page that is
+ * not full: a full page without `next` proves nothing and is refused. An address must be of this very table, and even then it only says that there is more:
  * the page is asked for by its number at our own address, so the key never goes to an address from an answer.
  * A thousand rows a page, the usual ceiling, so that a week is one consistent answer. A smaller ceiling just makes more pages.
  */
@@ -72,7 +73,7 @@ async function readV3(target: ReportsTarget, fields: Record<string, string>, now
   for (let page = 1; page <= 20; page++) {
     url.searchParams.set("page", String(page));
     const doc = await getJson(url.href, { "xc-token": target.key }, signal);
-    if (!object(doc) || !Array.isArray(doc.records) || (doc.next !== null && !sameTable(doc.next, url))) return invalid();
+    if (!object(doc) || !Array.isArray(doc.records) || (doc.next !== null && doc.next !== undefined && !sameTable(doc.next, url))) return invalid();
     if (rows.length + doc.records.length > MAX_ROWS) return invalid();
     for (const record of doc.records) {
       // The same row twice: the rows moved between two pages, so another one may be missing.
@@ -82,7 +83,8 @@ async function readV3(target: ReportsTarget, fields: Record<string, string>, now
       const values = record.fields ?? {};
       rows.push(Object.fromEntries(Object.entries(fields).map(([key, col]) => [key, (values as Dict)[col]])));
     }
-    if (doc.next === null) return someRows({ asOf: now, complete: true, rows });
+    if (doc.next === null || (doc.next === undefined && doc.records.length < 1000)) return someRows({ asOf: now, complete: true, rows });
+    if (doc.next === undefined) return invalid();
     if (!doc.records.length) return invalid();
   }
   return invalid();
