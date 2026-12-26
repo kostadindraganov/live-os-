@@ -34,6 +34,31 @@ describe("what the agent is told", () => {
 
   it("an unknown part is refused", () => { expect(brief(facts(), "archestra/agent/nobody")).toBeNull(); });
 
+  it("a plain question gets exact counts, agents and scores with the audit date", () => {
+    const f = facts();
+    f.status.audit = { auditedAt: "2026-12-25T08:00:00Z", partial: false, staleAfterHours: 96, cadenceVerified: true,
+      scores: { system: { score: 6.9 }, brain: { score: 7 }, agents: { score: 7.1 }, jarvis: { score: 7.4 } },
+      agents: [{ nodeId: RESEARCHER, score: 5 }, { nodeId: "archestra/agent/audit-agent", score: 9 }] };
+    const factory = brief(f)!.factory as Record<string, unknown>;
+    expect(factory.възли_общо).toBe(f.status.nodes.length);
+    expect(factory.състояния).toMatchObject({ с_проблем: expect.any(Number) });
+    const agents = factory.агенти as { общо: number; имена: string[]; с_проблем: string[] };
+    expect(agents.общо).toBe(f.status.nodes.filter((n) => n.kind === "agent").length);
+    expect(agents.имена).toContain("Researcher");
+    expect(agents.с_проблем).toContain("Researcher");
+    expect(factory.скорове_0_до_10).toMatchObject({ одит_на: "2026-12-25T08:00:00Z", Система: 6.9, Jarvis: 7.4,
+      агенти_със_скор: 2, най_ниски_агенти: [{ име: "Researcher", скор: 5 }, { име: expect.any(String), скор: 9 }] });
+    const text = wrap(brief(f)!, "Колко агента има и какъв е скорът на системата?");
+    expect(text).toContain('"възли_общо"');
+    expect(text).toContain("точното число от снимката");
+  });
+
+  it("unreadable scores are said plainly, never as zero", () => {
+    const f = facts();
+    f.status.audit = null;
+    expect((brief(f)!.factory as Record<string, unknown>).скорове_0_до_10).toBe("не се чете");
+  });
+
   it("old data is told as old", () => {
     const old = facts();
     old.status.serverNow = new Date(T0 + 10 * 60_000).toISOString();
