@@ -557,7 +557,8 @@ describe("collector: skills, the log, limits and usage", () => {
     ] } });
     await c.cycle();
     const logged = doc(c).events;
-    expect(logged.map((e) => e.who)).toEqual(["ops-scripts", "QM", "User", "App", undefined, undefined]);
+    // Unresolved caller ids are said in words, never shown and never invented into a name.
+    expect(logged.map((e) => e.who)).toEqual(["ops-scripts", "QM", "User", "App", "Служебен акаунт без видимо име", "Служебен акаунт без видимо име"]);
     expect(logged[0]).toMatchObject({ result: "failed", why: "Няма credential за този MCP" });
     expect(logged[0]).not.toHaveProperty("nodeId");
     expect(logged[1]?.nodeId).toBe("client/qm");
@@ -568,7 +569,7 @@ describe("collector: skills, the log, limits and usage", () => {
     routes[accounts] = () => ({ status: 403, body: { message: CANARY } });
     later(1); await c.cycle();
     expect(sight(c, "actions")?.state).toBe("own");
-    expect(doc(c).events[0]).not.toHaveProperty("who");
+    expect(doc(c).events[0]?.who).toBe("Служебен акаунт без видимо име");
     expect(doc(c).events[1]?.who).toBe("QM");
     expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
   });
@@ -590,6 +591,9 @@ describe("collector: skills, the log, limits and usage", () => {
       { isError: true, error: { code: "not_found", message: detail } },
       { isError: true, content: [{ type: "text", text: `Task not found: ${detail}` }] },
       { isError: true, structuredContent: { error: "not_found", description: detail } },
+      // Real Kaneo shape seen live 2026-12-26: JSON text wrapping a path and fixed words.
+      { isError: true, content: [{ type: "text", text: `{\n  "error": "/api/task/nonexistent123: Task not found"\n}` }] },
+      { isError: true, content: [{ type: "text", text: `{"error":"/api/task/by-ticket-id/195?projectId=${CANARY}: ticketId: Invalid task ticket ID"}` }] },
       { error: { code: 123456, message: `Unexpected ${detail} Task not found` } },
       { isError: true, __redacted: true, error: "auth_required" },
       { isError: false, content: [{ type: "text", text: "Credential not found" }] },
@@ -601,7 +605,7 @@ describe("collector: skills, the log, limits and usage", () => {
     expect(logged.map((e) => e.why)).toEqual([
       "Няма credential за този MCP", "Няма credential за този MCP", "Изтече времето", "Изтече времето",
       "Достъпът до този MCP е изтекъл", "Зададеният credential за този MCP не е достъпен", "Изтече времето",
-      "Грешни параметри", "Грешни параметри", "Не е намерено", "Не е намерено", "Не е намерено", generic, generic, undefined, undefined,
+      "Грешни параметри", "Грешни параметри", "Не е намерено", "Не е намерено", "Не е намерено", "Не е намерено", "Грешни параметри", generic, generic, undefined, undefined,
     ]);
     expect(logged.slice(-2).map((e) => e.result)).toEqual(["allowed", "unclear"]);
     expect(c.documents!.status + log.join(" ")).not.toContain(CANARY);
