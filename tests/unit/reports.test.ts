@@ -77,10 +77,10 @@ it("NocoDB v3: a refused, moved, endless or unknown answer is not read at all", 
     await expect(readReports(v3, asOf), name).rejects.toThrow();
   }
 });
-it("NocoDB v3: only null or an address of the same table is a `next`; anything else stops at once", async () => {
+it("NocoDB v3: a `next` that is there must be null or an address of the same table; anything else stops at once", async () => {
   const good = new URL(v3.url);
   const cases: Record<string, unknown> = {
-    missing: undefined, "empty text": "", "only a path": `${good.pathname}?page=2`, "not an address": "page 2",
+    "empty text": "", "only a path": `${good.pathname}?page=2`, "not an address": "page 2",
     "another host": `https://elsewhere.invalid${good.pathname}?page=2`, "another scheme": v3.url.replace("https", "http"), "another port": `https://register.invalid:8443${good.pathname}`,
     "another table": v3.url.replace("table1", "table2"), "with a login": v3.url.replace("//", "//u:p@"),
   };
@@ -88,6 +88,23 @@ it("NocoDB v3: only null or an address of the same table is a `next`; anything e
     const asked = nocodb([{ records: [record(1)], next }, { records: [record(2)], next: null }]);
     await expect(readReports(v3, asOf), name).rejects.toThrow();
     expect(asked, name).toHaveLength(1);
+  }
+});
+it("NocoDB v3: a page that is not full and has no `next` is the end; a full one without it proves nothing", async () => {
+  const records = (from: number, n: number) => Array.from({ length: n }, (_, i) => record(from + i));
+  const runs = async (...pages: object[]) => {
+    const asked = nocodb(pages);
+    const { weekly } = await readReports(v3, asOf);
+    expect(asked).toHaveLength(pages.length);
+    return [weekly.complete, weekly.agents[0]?.runs];
+  };
+  const next = `${v3.url}?page=2`;
+  expect(await runs({ records: records(0, 99), nestedNext: null })).toEqual([true, 99]);
+  expect(await runs({ records: records(0, 100), next }, { records: records(100, 1) })).toEqual([true, 101]);
+  expect(await runs({ records: records(0, 100), next: null })).toEqual([true, 100]);
+  for (const pages of [[{ records: records(0, 100), nestedNext: null }], [{ records: records(0, 100), next }, { records: records(100, 100) }]]) {
+    nocodb(pages);
+    await expect(readReports(v3, asOf)).rejects.toThrow();
   }
 });
 it("NocoDB v3: exactly 2000 rows are read, one page more is not even asked for, and a page that goes over is refused", async () => {
