@@ -1,15 +1,5 @@
-/** Restricted Kaneo gateway on the operator host.
- *
- * The relay and the dispatcher never hold a general Kaneo credential. This
- * process is the only holder of the upstream Archestra identity, whose MCP
- * gateway exposes exactly kaneo create_task + get_task. Even that identity
- * cannot widen the surface here: the gateway pins one project, accepts only
- * an unassigned backlog create with title/description/status/priority, and
- * reads back only tasks it created itself (recorded durably, by id).
- *
- * Two inbound identities, both local random keys:
- *   board-key  POST /task/{project} + GET /task/{id}   (the relay)
- *   verify-key GET /task/{id} only                     (the dispatcher)
+/** Restricted Kaneo gateway. Only this service holds the two-tool Archestra identity.
+ * board-key: one Factory Ops backlog create + own-task read. verify-key: own-task read only.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -19,6 +9,7 @@ import { fileURLToPath } from "node:url";
 import { FACTORY_OPS_PROJECT } from "../collector/work.mts";
 import { callEach } from "../collector/readers.mts";
 import { checkService, type Service } from "./repair-board.mts";
+import { localJson, mcpGateway } from "./repair-scope.mts";
 
 export interface GatewayTools { create: string; get: string }
 export interface GatewayConfig {
@@ -29,25 +20,35 @@ type Call = (name: string, args: Record<string, unknown>) => Promise<unknown>;
 const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const digest = (s: string) => createHash("sha256").update(s).digest();
 const opaque = (v: unknown): v is string => typeof v === "string" && /^[a-z0-9][a-z0-9_-]{0,95}$/i.test(v);
+const marked = (description: string, incident: string) => description.split("\n", 1)[0] === `Live OS: ${incident}`;
 
-/** Kaneo answers may wrap the task; only the fields the relay verifies leave here. */
-function normalize(raw: unknown, project: string) {
+/** Rebuild the four fields. No assignment, dates, labels, project override or automation. */
+function createBody(body: unknown, incident: string) {
+  if (!object(body) || Object.keys(body).length !== 4 || body.status !== "backlog" ||
+      (body.priority !== "medium" && body.priority !== "high") ||
+      typeof body.title !== "string" || !body.title.trim() || body.title.length > 300 ||
+      typeof body.description !== "string" || body.description.length > 8000 || !marked(body.description, incident)) return null;
+  return { title: body.title, description: body.description, status: "backlog", priority: body.priority };
+}
+
+/** A missing userId is not proof of an unassigned task. Never turn partial data into null. */
+function normalize(raw: unknown, project: string, incident: string) {
   let task = raw;
   for (let i = 0; i < 3 && object(task); i++) {
+    if (task.error || task.isError === true || task.ok === false) throw Error("Upstream task refused");
     const inner = task.task ?? task.result ?? task.data;
     if (!object(inner)) break;
     task = inner;
   }
   if (!object(task) || !opaque(task.id) || typeof task.number !== "number" ||
-      !Number.isSafeInteger(task.number) || task.number <= 0 ||
-      task.projectId !== project || typeof task.status !== "string" ||
-      typeof task.description !== "string") throw Error("Upstream task not confirmed");
+      !Number.isSafeInteger(task.number) || task.number <= 0 || task.projectId !== project ||
+      typeof task.status !== "string" || typeof task.description !== "string" || !marked(task.description, incident) ||
+      (task.userId !== null && !opaque(task.userId)) || (task.assigneeId != null && !opaque(task.assigneeId)) ||
+      (task.userId === null && task.assigneeId == null && task.assigneeName != null)) throw Error("Upstream task not confirmed");
   return {
     id: task.id, number: task.number, projectId: project, status: task.status,
-    title: typeof task.title === "string" ? task.title : "",
-    description: task.description,
-    userId: typeof task.userId === "string" ? task.userId : null,
-    assigneeId: typeof task.assigneeId === "string" ? task.assigneeId : null,
+    // The consumers need the incident marker and route, not the private observation below them.
+    description: task.description.split("\n", 2).join("\n"), userId: task.userId, assigneeId: task.assigneeId ?? null,
     ...(opaque(task.workspaceId) ? { workspaceId: task.workspaceId } : {}),
   };
 }
@@ -60,8 +61,9 @@ export function kaneoGateway(db: DatabaseSync, cfg: GatewayConfig, call?: Call) 
     if (key.length < 32 || /\s/.test(key)) throw Error("Separate gateway credential required");
   if (boardKey === verifyKey || boardKey === upstream.key || verifyKey === upstream.key)
     throw Error("Separate gateway credential required");
-  if (!/^[a-z0-9_]+__create_task$/.test(tools.create) || !/^[a-z0-9_]+__get_task$/.test(tools.get))
-    throw Error("Expected only the Kaneo create/get task tools");
+  if (!mcpGateway(upstream.url) || !["kaneo", "kaneo_archestra_oauth"].some(prefix =>
+    tools.create === `${prefix}__create_task` && tools.get === `${prefix}__get_task`))
+    throw Error("Expected a dedicated MCP gateway with the Kaneo create/get pair");
   const upstreamCall: Call = call ?? (async (name, args) => {
     const [result] = await callEach(upstream, [{ name, args }]);
     if (result instanceof Error) throw result;
@@ -72,72 +74,54 @@ export function kaneoGateway(db: DatabaseSync, cfg: GatewayConfig, call?: Call) 
       idempotency TEXT PRIMARY KEY, task TEXT UNIQUE, phase TEXT NOT NULL
     ) STRICT;`);
   const boardDigest = digest(`Bearer ${boardKey}`), verifyDigest = digest(`Bearer ${verifyKey}`);
+  const known = db.prepare("SELECT idempotency FROM created_tasks WHERE task=? AND phase='created'");
+  const prior = db.prepare("SELECT task, phase FROM created_tasks WHERE idempotency=?");
+  const readBack = async (id: string, incident: string) => {
+    if (!opaque(id)) throw Error("Invalid stored task");
+    const task = normalize(await upstreamCall(tools.get, { taskId: id }), project, incident);
+    if (task.id !== id) throw Error("Task identity changed");
+    return task;
+  };
 
   return createServer({ requestTimeout: 15_000, maxHeaderSize: 8192 }, async (req, res) => {
     const reply = (code: number, data: object = {}) =>
       res.writeHead(code, { "Cache-Control": "no-store", "Content-Type": "application/json" }).end(JSON.stringify(data));
     const auth = digest(req.headers.authorization ?? "");
     const isBoard = timingSafeEqual(boardDigest, auth), isVerify = timingSafeEqual(verifyDigest, auth);
-    if (!isBoard && !isVerify) return reply(401);
+    if (req.headersDistinct.authorization?.length !== 1 || (!isBoard && !isVerify)) return reply(401);
     try {
-      const here = new URL(req.url ?? "/", "http://localhost");
-      const parts = here.pathname.split("/").filter(Boolean);
-      if (parts.length !== 2 || parts[0] !== "task" || here.search) return reply(404);
-
-      if (req.method === "POST") {
-        if (!isBoard) return reply(403); // verify identity is read-only
-        if (parts[1] !== project) return reply(403); // one pinned project, no other
-        const idempotency = req.headers["idempotency-key"];
-        if (typeof idempotency !== "string" || !/^[a-f0-9]{64}$/.test(idempotency)) return reply(400);
-        if (!(Number(req.headers["content-length"]) <= 32768)) return reply(413);
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk);
-        const body: unknown = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-        if (!object(body)) return reply(400);
-        const keys = Object.keys(body).sort().join(",");
-        if (keys !== "description,priority,status,title" || body.status !== "backlog" ||
-            !["medium", "high"].includes(String(body.priority)) ||
-            typeof body.title !== "string" || !body.title || body.title.length > 300 ||
-            typeof body.description !== "string" || !body.description || body.description.length > 8000)
-          return reply(400); // no assignment, dates, labels or automation fields pass
-        const prior = db.prepare("SELECT task, phase FROM created_tasks WHERE idempotency=?")
-          .get(idempotency) as { task: string | null; phase: string } | undefined;
-        if (prior?.phase === "created" && prior.task) {
-          // Same incident again: the same task, never a second create.
-          return reply(200, normalize(await upstreamCall(tools.get, { taskId: prior.task }), project));
-        }
-        if (prior) return reply(409); // create outcome unknown; operator reconciles, no retry
-        db.prepare("INSERT INTO created_tasks(idempotency, phase) VALUES (?, 'creating')").run(idempotency);
-        let task;
-        try {
-          task = normalize(await upstreamCall(tools.create, {
-            projectId: project, title: body.title, description: body.description,
-            status: "backlog", priority: body.priority,
-          }), project);
-        } catch {
-          // Ambiguous upstream outcome stays 'creating': a blind second POST
-          // could duplicate the board task.
-          return reply(502);
-        }
-        if (task.status !== "backlog" || task.userId !== null || task.assigneeId !== null) return reply(502);
-        db.prepare("UPDATE created_tasks SET task=?, phase='created' WHERE idempotency=? AND phase='creating'")
-          .run(task.id, idempotency);
-        return reply(200, task);
-      }
-
+      // Match the raw origin-form target, before URL parsing can normalise a different path.
+      const id = /^\/task\/([A-Za-z0-9][A-Za-z0-9_-]{0,95})$/.exec(req.url ?? "")?.[1];
+      if (!id) return reply(404);
       if (req.method === "GET") {
-        const id = decodeURIComponent(parts[1]!);
-        if (!opaque(id)) return reply(404);
-        const known = db.prepare("SELECT task FROM created_tasks WHERE task=? AND phase='created'").get(id);
-        if (!known) return reply(404); // only tasks this gateway created, even after they move
-        const task = normalize(await upstreamCall(tools.get, { taskId: id }), project);
-        if (task.id !== id) return reply(502);
-        return reply(200, task);
+        if (req.headers["transfer-encoding"] || Number(req.headers["content-length"] ?? 0) !== 0) return reply(400);
+        const row = known.get(id);
+        if (typeof row?.idempotency !== "string") return reply(404);
+        return reply(200, await readBack(id, row.idempotency));
       }
-      return reply(404);
-    } catch {
-      return reply(502);
-    }
+      if (req.method !== "POST") return reply(405);
+      if (!isBoard || id !== project) return reply(403);
+      const incident = req.headers["idempotency-key"];
+      if (typeof incident !== "string" || !/^[a-f0-9]{64}$/.test(incident)) return reply(400);
+      const input = await localJson(req);
+      if ("error" in input) return reply(input.error);
+      const body = createBody(input.value, incident);
+      if (!body) return reply(400);
+
+      const previous = prior.get(incident);
+      if (previous) {
+        if (previous.phase !== "created" || typeof previous.task !== "string") return reply(409);
+        return reply(200, await readBack(previous.task, incident));
+      }
+      // Reserve before the write. A crash, ambiguous reply or unexpected automation leaves
+      // 'creating': not readable, not retryable, operator reconciliation required.
+      db.prepare("INSERT INTO created_tasks(idempotency, phase) VALUES (?, 'creating')").run(incident);
+      const task = normalize(await upstreamCall(tools.create, { projectId: project, ...body }), project, incident);
+      if (task.status !== "backlog" || task.userId !== null || task.assigneeId !== null) return reply(502);
+      const saved = db.prepare("UPDATE created_tasks SET task=?, phase='created' WHERE idempotency=? AND phase='creating'")
+        .run(task.id, incident);
+      return saved.changes === 1 ? reply(200, task) : reply(502);
+    } catch { return reply(502); }
   });
 }
 
@@ -147,9 +131,9 @@ export function gatewaySettings(env: Record<string, string | undefined>,
     KANEO_GATEWAY_BOARD_FILE: board, KANEO_GATEWAY_VERIFY_FILE: verify,
     KANEO_GATEWAY_UPSTREAM_FILE: upstreamFile, KANEO_GATEWAY_STORE: store } = env;
   const port = Number(env.KANEO_GATEWAY_PORT ?? 8792);
-  if (host !== "127.0.0.1" || !Number.isInteger(port) || port < 1 || port > 65535 ||
-      !url || !board || !verify || !upstreamFile || !store?.startsWith("/"))
-    throw Error("Loopback gateway with separate credential files required");
+  if (host !== "127.0.0.1" || port !== 8792 || !url || !board?.startsWith("/") || !verify?.startsWith("/") ||
+      !upstreamFile?.startsWith("/") || !store?.startsWith("/") || store !== `${env.STATE_DIRECTORY}/created.db`)
+    throw Error("Loopback gateway with private storage and separate credential files required");
   return { host, port, store, cfg: {
     boardKey: read(board), verifyKey: read(verify),
     upstream: { url, key: read(upstreamFile) },

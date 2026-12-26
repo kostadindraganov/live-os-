@@ -8,6 +8,7 @@ import { isPrivateHost } from "../collector/config.mts";
 import { FACTORY_OPS_PROJECT } from "../collector/work.mts";
 import { PROBLEM_KINDS, REPAIR_LABEL, type Receipt } from "../src/lib/repair.ts";
 import { type Board, type Order, type Service, checkService, exchange, KaneoBoard, NotConnected } from "./repair-board.mts";
+import { BOARD_API, DISPATCH_URL } from "./repair-scope.mts";
 
 type Job = Omit<Order, "mode" | "recipe" | "reportRequired"> & { approval: boolean };
 interface Rule { node: string; reason: string; owner: string; recipe: string; safe: boolean; reversible: boolean; confidence: number }
@@ -89,8 +90,8 @@ export function relaySettings(env: Record<string, string | undefined>, factory: 
   const port = Number(env.REPAIR_PORT ?? 8789);
   if (!incoming || !outgoing || !isPrivateHost(host) || !Number.isInteger(port) || port < 1 || port > 65535 || !!api === !!url)
     throw Error("Private listener and one board route required");
-  if (factory && (!api || project !== FACTORY_OPS_PROJECT || !taskLink?.endsWith(`/project/${project}/task/{id}`) ||
-      !route?.endsWith("/repair-dispatch") || list || !env.STATE_DIRECTORY || path !== `${env.STATE_DIRECTORY}/deliveries.db`))
+  if (factory && (api !== BOARD_API || project !== FACTORY_OPS_PROJECT || !taskLink?.endsWith(`/project/${project}/task/{id}`) ||
+      route !== DISPATCH_URL || list || !env.STATE_DIRECTORY || path !== `${env.STATE_DIRECTORY}/deliveries.db`))
     throw Error("Factory Ops requires a pinned project, state directory and review-only Jarvis dispatch");
   if (!!route !== !!agent || (url && route)) throw Error("Incomplete or unused dispatcher route");
   const receive = read(incoming), send = read(outgoing), rules = list ? JSON.parse(read(list)) as Rule[] : [];

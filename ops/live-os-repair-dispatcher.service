@@ -1,10 +1,11 @@
 [Unit]
 Description=Live OS local repair dispatcher and report checks
-Requires=live-os-repair-keys.service
+Requires=live-os-repair-keys.service live-os-kaneo-gateway.service live-os-a2a-proxy.service
 Wants=network-online.target
-After=network-online.target live-os-repair-keys.service
+After=network-online.target live-os-repair-keys.service live-os-kaneo-gateway.service live-os-a2a-proxy.service
 
 [Service]
+Type=exec
 User=live-os-dispatch
 Group=live-os-dispatch
 ExecStart=/usr/bin/node /opt/live-os/ops/repair-dispatcher.mts

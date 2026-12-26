@@ -1,10 +1,13 @@
 [Unit]
 Description=Initialize Live OS repair transport keys on first start only
+Before=live-os-kaneo-gateway.service live-os-a2a-proxy.service
 # Never replace a credential or initialize over an existing ledger.
 ConditionPathExists=!/etc/live-os-repair-relay/read-key
 ConditionPathExists=!/etc/live-os-repair-relay/dispatch-key
 ConditionPathExists=!/var/lib/live-os-repair-relay/deliveries.db
 ConditionPathExists=!/var/lib/live-os-dispatch/dispatch.sqlite
+ConditionPathExists=!/var/lib/live-os-kaneo-gateway/created.db
+ConditionPathExists=!/var/lib/live-os-a2a-proxy/reviews.db
 
 [Service]
 Type=oneshot

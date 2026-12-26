@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -9,6 +10,9 @@ import { openDb } from "@/server/db";
 import { nodeIncident, requestRepair } from "@/server/repairs";
 import { FACTORY_OPS_PROJECT as project } from "../../collector/work.mts";
 import { confirmedDispatch, jarvisDispatch, type JarvisIntake } from "../../ops/jarvis-dispatch.mts";
+import { a2aProxy, a2aSettings } from "../../ops/a2a-proxy.mts";
+import { gatewaySettings } from "../../ops/kaneo-gateway.mts";
+import { checkRoutes, readRoutes } from "../../ops/repair-archestra.mts";
 import { KaneoBoard, NotConnected, type Order } from "../../ops/repair-board.mts";
 import { relaySettings, repairServer } from "../../ops/repair-relay.mts";
 
@@ -28,8 +32,9 @@ afterEach(() => {
   for (const d of databases.splice(0)) if (d.isOpen) d.close();
 });
 
+const ops = (file: string) => readFileSync(new URL(`../../ops/${file}`, import.meta.url), "utf8");
+
 it("ships a private, single-project systemd profile; incomplete or conflicting settings cannot start it", () => {
-  const ops = (file: string) => readFileSync(new URL(`../../ops/${file}`, import.meta.url), "utf8");
   const unit = ops("live-os-repair-relay.service");
   const example = Object.fromEntries(ops("settings.example.env").split("\n").filter(s => s.startsWith("REPAIR_")).map(s => s.split("=")));
   expect(unit).toContain("ops/repair-relay.mts --factory");
@@ -43,15 +48,78 @@ it("ships a private, single-project systemd profile; incomplete or conflicting s
   }
   const read = (path: string) => ({ "%d/board-key": boardKey, "%d/dispatch-key": worker, "%d/read-key": reader })[path]!;
   expect(() => relaySettings(env, true, read)).toThrow();
-  Object.assign(env, { REPAIR_KANEO_API: "https://scoped.invalid/api", REPAIR_TASK_LINK: taskLink,
-    REPAIR_DISPATCH_URL: "https://jarvis.invalid/repair-dispatch" });
+  env.REPAIR_TASK_LINK = taskLink;
   expect(relaySettings(env, true, read)).toMatchObject({ host: "127.0.0.1", port: 8789, rules: [], kaneo: { project, taskLink } });
   for (const override of [{ REPAIR_PROJECT: "other" }, { REPAIR_TASK_LINK: "https://board.invalid/{id}" }, { REPAIR_HOST: "0.0.0.0" },
     { REPAIR_PORT: "0" }, { REPAIR_STORE: "/tmp/new" }, { REPAIR_DISPATCH_URL: "" }, { REPAIR_DISPATCH_FILE: "" },
     { REPAIR_DISPATCH_FILE: env.REPAIR_BOARD_FILE }, { REPAIR_BOARD_FILE: env.REPAIR_READ_FILE },
+    { REPAIR_KANEO_API: "https://board.invalid/api" }, { REPAIR_DISPATCH_URL: "https://other.invalid/repair-dispatch" },
     { REPAIR_BOARD_URL: "https://other.invalid" }, { REPAIR_RULES_FILE: "recipes" }]) {
     expect(() => relaySettings({ ...env, ...override }, true, read)).toThrow();
   }
+});
+
+it("wires dedicated systemd identities and refuses direct board, direct A2A and non-publisher routes", () => {
+  // Emulate systemd's %d and %S from the shipped units. No credentials or services on the host.
+  const material = new Map<string, string>();
+  function profile(unit: string, template: string) {
+    const service = ops(`live-os-${unit}.service`);
+    const env: Record<string, string> = Object.fromEntries(ops(template).split("\n").filter(l => /^[A-Z]/.test(l)).map(l => l.split("=")));
+    const dir = service.match(/^StateDirectory=(.+)$/m)![1];
+    expect(service).toContain(`User=${dir}`);
+    expect(service).toContain("StateDirectoryMode=0700");
+    env.STATE_DIRECTORY = `/var/lib/${dir}`;
+    const files = new Map<string, string>();
+    for (const [, name, source] of service.matchAll(/^LoadCredential=([^:]+):(.+)$/gm)) {
+      if (!material.has(source!)) material.set(source!, randomUUID());
+      files.set(`/credentials/${name}`, material.get(source!)!);
+    }
+    for (const [, name, value] of service.matchAll(/([A-Z0-9_]+_(?:FILE|STORE))=(\S+)/g)) {
+      env[name!] = value!.replace("%S", "/var/lib").replace("%d", "/credentials");
+    }
+    return { env, service, read(path: string) { if (!files.has(path)) throw Error("Missing credential"); return files.get(path)!; } };
+  }
+  const gate = profile("kaneo-gateway", "kaneo-gateway.example.env");
+  const proxy = profile("a2a-proxy", "a2a-proxy.example.env");
+  const worker = profile("repair-dispatcher", "repair-dispatcher.example.env");
+  const relay = profile("repair-relay", "settings.example.env");
+  expect(worker.service).not.toMatch(/archestra-key|board-key|read-key/);
+  expect(worker.service).toMatch(/^Requires=.*live-os-kaneo-gateway.service.*live-os-a2a-proxy.service/m);
+  expect(relay.service).not.toMatch(/archestra-key|verify-key|notify-key/);
+  relay.env.REPAIR_TASK_LINK = taskLink;
+  gate.env.KANEO_GATEWAY_UPSTREAM_URL = "https://archestra.invalid/v1/mcp/board";
+  proxy.env.A2A_PROXY_UPSTREAM_URL = "https://archestra.invalid";
+  worker.env.REPAIR_NOTIFY_URL = "https://archestra.invalid/v1/mcp/notify";
+  for (const role of ["DEVOPS", "WATCHER", "JARVIS"]) {
+    const id = randomUUID();
+    proxy.env[`A2A_PROXY_${role}_AGENT`] = id;
+    worker.env[`REPAIR_${role}_URL`] += id;
+  }
+  const routes = readRoutes(worker.env, worker.read);
+  const dispatchKey = worker.read(worker.env.REPAIR_DISPATCH_FILE!);
+  checkRoutes(routes, dispatchKey);
+  const { cfg } = gatewaySettings(gate.env, gate.read);
+  const settings = relaySettings(relay.env, true, relay.read);
+  if (!("kaneo" in settings)) throw Error("Missing factory gateway");
+  const a2a = a2aSettings(proxy.env, proxy.read);
+  expect(settings.kaneo.api.key).toBe(cfg.boardKey);
+  expect(settings.kaneo.dispatch!.key).toBe(dispatchKey);
+  expect(routes.verify.key).toBe(cfg.verifyKey);
+  expect(a2a.upstream.key).not.toBe(cfg.upstream.key);
+  for (const route of a2a.routes) {
+    expect(routes.review[route.owner].url).toBe(`http://127.0.0.1:8791/v2/a2a/${route.agent}`);
+    expect(routes.review[route.owner].key).toBe(route.key);
+  }
+  const start = (overrides: object) => checkRoutes(readRoutes({ ...worker.env, ...overrides }, worker.read), dispatchKey);
+  for (const bad of [{ REPAIR_NOTIFY_TOOL: "notify__list_events" }, { REPAIR_NOTIFY_TOOL: "other__publish_event" },
+    { REPAIR_NOTIFY_URL: "https://archestra.invalid/api" }, { REPAIR_KANEO_API: "https://board.invalid/api" },
+    { REPAIR_DEVOPS_URL: `https://archestra.invalid/v2/a2a/${randomUUID()}` }, { REPAIR_JARVIS_URL: worker.env.REPAIR_WATCHER_URL },
+    { REPAIR_VERIFY_FILE: worker.env.REPAIR_NOTIFY_FILE }, { REPAIR_JARVIS_FILE: worker.env.REPAIR_DEVOPS_FILE }]) {
+    expect(() => start(bad)).toThrow();
+  }
+  expect(() => gatewaySettings({ ...gate.env, KANEO_GATEWAY_HOST: "0.0.0.0" }, gate.read)).toThrow();
+  expect(() => a2aSettings({ ...proxy.env, A2A_PROXY_STORE: "/tmp/other" }, proxy.read)).toThrow();
+  expect(() => a2aProxy(database(), a2a.upstream, a2a.routes.map(r => ({ ...r, key: a2a.upstream.key })))).toThrow();
 });
 
 it("routes review only, pins the task through parallel clicks, and holds security separately", async () => {

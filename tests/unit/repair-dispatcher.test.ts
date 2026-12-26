@@ -9,6 +9,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { openDb } from "@/server/db";
 import { nodeIncident, requestRepair } from "@/server/repairs";
 import { KaneoBoard } from "../../ops/repair-board.mts";
+import { kaneoGateway } from "../../ops/kaneo-gateway.mts";
+import { a2aProxy } from "../../ops/a2a-proxy.mts";
 import { repairServer } from "../../ops/repair-relay.mts";
 import { dispatcher } from "../../ops/repair-dispatcher.mts";
 import { AGENTS, type Routes } from "../../ops/repair-archestra.mts";
@@ -37,30 +39,44 @@ async function lab() {
   const seed = (j: Review, change: object = {}) => tickets.set(j.taskId, { id: j.taskId, projectId: project, number: j.number,
     userId: null, description: `Live OS: ${j.incident}\nМаршрут: ${j.owner}. Test`, ...change });
   seed(job);
-  const roles = AGENTS.map(() => ({ path: `/v2/a2a/${randomUUID()}`, key: randomUUID() }));
+  const boardUpstream = randomUUID(), agentUpstream = randomUUID();
+  const roles = AGENTS.map(owner => {
+    const agent = randomUUID();
+    return { owner, agent, path: `/v2/a2a/${agent}`, key: randomUUID() };
+  });
   const upstream = await listen(createServer(async (req, res) => {
     let raw = ""; for await (const chunk of req) raw += chunk;
     const input = raw && JSON.parse(raw);
     const send = (obj: object) => res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(obj));
     const rpc = (result: object) => send({ jsonrpc: "2.0", id: input.id, result });
     const auth = (key: string) => req.headers.authorization === `Bearer ${key}`;
-    if (auth(board) && req.url === `/api/task/${project}` && req.method === "POST") {
-      fake.tasks++;
-      const task = { ...input, id: job.taskId, projectId: project, number: job.number, userId: null };
-      tickets.set(job.taskId, task); return send(task);
+    if (auth(boardUpstream) && req.url === "/v1/mcp/board" && req.method === "POST") {
+      if (input.method === "initialize" || input.method === "notifications/initialized") return rpc({});
+      const result = (task: object) => rpc({ content: [{ type: "text", text: JSON.stringify(task) }] });
+      const args = input.params.arguments;
+      if (input.method === "tools/call" && input.params.name === "kaneo__create_task" && args.projectId === project &&
+          Object.keys(args).sort().join() === "description,priority,projectId,status,title" && args.status === "backlog") {
+        fake.tasks++;
+        const task = { ...args, id: job.taskId, number: job.number, userId: null };
+        tickets.set(job.taskId, task); return result(task);
+      }
+      const task = tickets.get(args.taskId);
+      if (input.method === "tools/call" && input.params.name === "kaneo__get_task" && task)
+        return result({ ...task, workspaceId: fake.workspace, status: fake.status });
     }
+    // Independent dispatcher checks below also use intentionally incomplete, pre-seeded tasks.
     const task = tickets.get(req.url?.split("/").at(-1) ?? "");
-    if ((auth(board) || auth(verify)) && req.url?.startsWith("/api/task/") && task && req.method === "GET") {
+    if (auth(verify) && req.url?.startsWith("/api/task/") && task && req.method === "GET") {
       return send({ ...task, workspaceId: fake.workspace, status: fake.status });
     }
     if (auth(notify) && req.url === "/notify") {
       if (input.method === "initialize" || input.method === "notifications/initialized") return rpc({});
-      if (input.method === "tools/call" && input.params.name === "notify__publish") {
+      if (input.method === "tools/call" && input.params.name === "notify__publish_event") {
         alerts.push(input.params.arguments); return rpc({ structuredContent: fake.confirm
           ? { published: true, event: { id: "notice-1", ref_id: input.params.arguments.ref_id } } : { ok: false } });
       }
     }
-    if (roles.some(r => r.path === req.url && auth(r.key)) && req.headers["a2a-version"] === "1.0") {
+    if (auth(agentUpstream) && roles.some(r => r.path === req.url) && req.headers["a2a-version"] === "1.0") {
       if (input.method === "SendMessage" && input.id === input.params.message.messageId) {
         starts.push({ path: req.url!, text: input.params.message.parts[0].text, immediate: input.params.configuration.returnImmediately });
         if (fake.lost) return res.destroy();
@@ -73,9 +89,16 @@ async function lab() {
     }
     res.writeHead(403).end();
   }));
-  const role = (i: number) => ({ url: upstream + roles[i]!.path, key: roles[i]!.key });
+  const proxy = await listen(a2aProxy(store(), { url: upstream, key: agentUpstream }, roles));
+  const role = (i: number) => ({ url: proxy + roles[i]!.path, key: roles[i]!.key });
   const routes: Routes = { review: { DevOps: role(0), "Ops Watcher": role(1), Jarvis: role(2) },
-    notify: { url: `${upstream}/notify`, key: notify, tool: "notify__publish" }, verify: { url: `${upstream}/api`, key: verify } };
+    notify: { url: `${upstream}/notify`, key: notify, tool: "notify__publish_event" }, verify: { url: `${upstream}/api`, key: verify } };
+  async function connectBoard() {
+    const url = await listen(kaneoGateway(store(), { project, boardKey: board, verifyKey: verify,
+      upstream: { url: `${upstream}/v1/mcp/board`, key: boardUpstream }, tools: { create: "kaneo__create_task", get: "kaneo__get_task" } }));
+    routes.verify.url = url;
+    return { url, key: board };
+  }
   async function start(db = store()) {
     const { server, inspect } = dispatcher(db, receive, routes);
     const url = `${await listen(server)}/repair-dispatch`;
@@ -84,12 +107,12 @@ async function lab() {
     const get = () => fetch(`${url}?incident=${job.incident}`, { headers: { Authorization: `Bearer ${receive}` } });
     return { url, post, get, server, db, inspect };
   }
-  return { fake, start, roles, routes, receive, starts, alerts, upstream, board, seed };
+  return { fake, start, roles, routes, receive, starts, alerts, connectBoard, board, seed };
 }
 
 it("later → fix → repeat: one ticket, one Ops Watcher review, one report and the actual Kaneo detail link", async () => {
-  const l = await lab(), d = await l.start();
-  const board = new KaneoBoard(store(), { api: { url: `${l.upstream}/api`, key: l.board }, project,
+  const l = await lab(), api = await l.connectBoard(), d = await l.start();
+  const board = new KaneoBoard(store(), { api, project,
     taskLink: `https://board.invalid/dashboard/workspace/{workspaceId}/project/${project}/task/{id}`, dispatch: { url: d.url, key: l.receive } });
   const read = randomUUID(), app = openDb(":memory:"); databases.push(app);
   const relay = { url: `${await listen(repairServer(board, read, []))}/repairs`, key: read, origin: "https://board.invalid" };

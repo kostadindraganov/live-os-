@@ -69,7 +69,8 @@ export function dispatcher(db: DatabaseSync, receive: string, routes: Routes) {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const { REPAIR_DISPATCH_STORE: store, REPAIR_DISPATCH_FILE: incoming, REPAIR_DISPATCH_PORT: port = "8790" } = process.env;
-  if (!store?.startsWith("/") || !incoming?.startsWith("/")) throw Error("Private database and credential required");
+  if (port !== "8790" || !store?.startsWith("/") || store !== `${process.env.STATE_DIRECTORY}/dispatch.sqlite` || !incoming?.startsWith("/"))
+    throw Error("Private dispatcher port, database and credential required");
   process.umask(0o077);
   const { server, inspect } = dispatcher(new DatabaseSync(store), readFileSync(incoming, "utf8").trim(), readRoutes(process.env));
   server.listen(Number(port), "127.0.0.1");

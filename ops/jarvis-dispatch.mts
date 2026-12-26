@@ -28,9 +28,10 @@ export function confirmedDispatch(ref: Reference, value: unknown) {
 }
 
 const digest = (text: string) => createHash("sha256").update(text).digest();
-function isReview(job: unknown, incident: string): job is Review {
+export function isReview(job: unknown): job is Review {
   const r = job as Review | null;
-  return !!r && Object.keys(r).length === 7 && r.incident === incident && r.projectId === FACTORY_OPS_PROJECT &&
+  return !!r && Object.keys(r).length === 7 && typeof r.incident === "string" && /^[a-f0-9]{64}$/.test(r.incident) &&
+    r.projectId === FACTORY_OPS_PROJECT &&
     typeof r.taskId === "string" && /^[a-z0-9][a-z0-9_-]{0,95}$/i.test(r.taskId) && Number.isSafeInteger(r.number) && r.number > 0 &&
     ["Ops Watcher", "DevOps", "Jarvis", "Kostadin"].includes(r.owner) && r.mode === "approval_required" && r.reportRequired === true;
 }
@@ -63,7 +64,7 @@ export function jarvisDispatch(db: DatabaseSync, key: string, intake: JarvisInta
         try { job = JSON.parse(Buffer.concat(parts).toString("utf8")); } catch { return reply(400); }
         // Older relays omitted projectId. Only the service that re-reads the pinned Kaneo task opts in.
         if (allowLegacy && job && typeof job === "object" && !("projectId" in job)) job = { ...job, projectId: FACTORY_OPS_PROJECT };
-        if (!isReview(job, id)) return reply(400);
+        if (!isReview(job) || job.incident !== id) return reply(400);
         // Reserve BEFORE the first call. A crash never authorizes a second assignment.
         const first = claim.run(id, job.taskId, job.number, job.owner).changes === 1;
         const original = lookup.get(id);
