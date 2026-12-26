@@ -1,5 +1,5 @@
 import { Color } from "three";
-import { glazeOf } from "../building";
+import { glazeOf } from "../miniature";
 import type { Site } from "./plan";
 
 const PORCELAIN = 0xffffff, STEEL = 0x7186a8, COBALT = 0x0047ab, BLOCKED = 0xd92d20;
@@ -110,6 +110,25 @@ export function building(site: Site, stamp: Stamp) {
         box(glaze, 18 * side, 0, 17, 39, 57, 11, 0, side * 0.35);
         box(light, 17 * side, 0, 27, 35, 53, 4, 0, side * 0.35);
         for (const z of [-10, 2, 14]) box(glaze, 17 * side, z, 31, 23, 4, 2, 0, side * 0.35);
+      }
+      break;
+    case "factory/codeden": // Three coding bays under stepped skylights.
+      for (const i of [-1, 0, 1]) {
+        const h = 32 - 8 * i;
+        box(glaze, 23 * i, 0, 1, 22, 58, h);
+        box(light, 23 * i, 0, h + 1, 19, 52, 5);
+        box(ink, 23 * i, 29, 8, 14, 2, h - 15);
+        for (const z of [-18, 0, 18]) box(ink, 23 * i + 11, z, h - 9, 2, 12, 6);
+      }
+      break;
+    case "factory/marshal": // Round control tower over two workshops.
+      drum(ink, -16, -16, 1, 16, 51);
+      drum(glaze, -16, -16, 52, 21, 9);
+      drum(light, -16, -16, 61, 15, 4);
+      for (const x of [-17, 17]) {
+        box(glaze, x, 9, 1, 32, 40, 24);
+        stamp("slope", light, x, 32, 9, 32, 14, 40);
+        box(ink, x, 29, 1, 18, 2, 16);
       }
       break;
     case "trueforge":

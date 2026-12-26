@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { useRef, useState } from "react";
 import { ageText, sourceProblem } from "@/lib/state";
 import { ApprovalsBell } from "./approvals";
-import { BuildingDefs } from "./building";
 import { CHANNEL } from "./channel-level";
 import { ChatDock } from "./chat/chat-dock";
 import { useLive } from "./live-store";
@@ -78,7 +77,6 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const mode = useLive((s) => s.status.mode);
   return (
     <>
-      <BuildingDefs />
       <a href="#main" className="sr-only focus:not-sr-only focus:absolute focus:z-30 focus:bg-white focus:p-3">Към съдържанието</a>
       <header className="relative z-20">
       {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}

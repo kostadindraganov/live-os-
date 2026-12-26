@@ -3,12 +3,14 @@
 import { Building2, User, Users, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import type { NodeView } from "@/lib/contract";
+import { factoryView } from "@/lib/coding";
+import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
 import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
 import {
   ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, isActive, isUnit, scopeText, stateOf,
 } from "@/lib/state";
-import { Building, type Peg, glazeOf } from "./building";
+import { Building, type Peg, glazeOf } from "./miniature";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
 const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
@@ -171,11 +173,12 @@ function UnitFacts({ node }: { node: NodeView }) {
 
 const WAVE = { affected: "#78869d", snoozed: "#78869d", blocked: "var(--color-blocked)", stopped: "#78869d", unknown: "#78869d", not_connected: "#78869d" } as const;
 
-function MapNode({ node, narrow, wide, pressed, pulse, receives, isNew, onSelect }: {
+function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, onSelect }: {
   node: NodeView;
   narrow: { x: number; y: number } | undefined;
   wide: { x: number; y: number } | undefined;
   pressed: boolean;
+  coding?: boolean;
   /** A stream ends here, so it moves when the first packet arrives. */
   receives: boolean;
   /** The snapshot whose traffic is being shown right now, if any. */
@@ -186,7 +189,8 @@ function MapNode({ node, narrow, wide, pressed, pulse, receives, isNew, onSelect
 }) {
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const state = stateOf(node, now);
+  const factory = factoryView(tree, node, now);
+  const state = factory?.state ?? stateOf(node, now);
   const unit = isUnit(node);
   const active = isActive(node, now);
   const moving = pulse !== null && (active || receives) && state === "ok";
@@ -196,11 +200,12 @@ function MapNode({ node, narrow, wide, pressed, pulse, receives, isNew, onSelect
   if (shown.state !== state) setShown({ state, changes: shown.changes + 1 });
   const [arriving, setArriving] = useState(isNew);
   // MCP servers stand on the map themselves, so Archestra does not count them a second time.
-  const below = descendants(tree, node.id).filter((n) => !isUnit(n) && stateOf(n, now) !== "stopped");
-  const pegs: Peg[] = below
+  const below = factory ? [] : descendants(tree, node.id).filter((n) => !isUnit(n) && stateOf(n, now) !== "stopped");
+  const pegs: Peg[] = factory ? (pressed || coding ? factory.members : [])
+    .map((m) => ({ id: m.node.id, state: m.state, active: m.working })) : below
     .map((n) => ({ id: n.id, state: stateOf(n, now), active: isActive(n, now) }))
     .sort((a, b) => RANK[a.state] - RANK[b.state]);
-  const blocked = [node, ...below].filter((n) => stateOf(n, now) === "blocked").length;
+  const blocked = factory?.problems ?? [node, ...below].filter((n) => stateOf(n, now) === "blocked").length;
   const issues = [node, ...below].reduce((sum, n) => sum + (stateOf(n, now) === "ok" ? n.issues : 0), 0);
 
   const line =
@@ -216,6 +221,7 @@ function MapNode({ node, narrow, wide, pressed, pulse, receives, isNew, onSelect
       className={`map-node flex flex-col items-center text-center ${unit ? "map-unit" : ""} ${narrow ? "" : "only-wide"} ${wide ? "" : "only-narrow"}`}
       style={{ "--nx": `${narrow?.x}%`, "--ny": `${narrow?.y}%`, "--wx": `${wide?.x}%`, "--wy": `${wide?.y}%` } as CSSProperties}
       data-core={node.id === "archestra"}
+      data-factory={node.factory}
       data-node={node.id}
       data-state={state}
       data-root={state === "affected" ? node.cause?.root : undefined}
@@ -243,14 +249,14 @@ function MapNode({ node, narrow, wide, pressed, pulse, receives, isNew, onSelect
         ) : null}
       </span>
       <span className={`map-label halo mt-0.5 leading-tight font-bold ${unit ? "text-base" : "text-base sm:text-[1.05rem]"}`}>{node.label}</span>
-      <span className={`map-label halo leading-tight text-base ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
+      {factory ? <FactoryCaption view={factory} /> : <span className={`map-label halo leading-tight text-base ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
-      </span>
+      </span>}
     </button>
   );
 }
 
-export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefined; onSelect: (id: string) => void }) {
+export function LiveMap({ selectedId, onSelect, coding }: { selectedId: string | undefined; onSelect: (id: string) => void; coding?: boolean }) {
   const tree = useTree();
   const now = useLive((s) => s.now);
   const ids = tree.top.filter((n) => stateOf(n, now) !== "stopped").map((n) => n.id);
@@ -285,7 +291,7 @@ export function LiveMap({ selectedId, onSelect }: { selectedId: string | undefin
           if (!n && !w) return null;
           return (
             <MapNode
-              key={node.id} node={node} narrow={n} wide={w} pressed={node.id === selectedId}
+              key={node.id} node={node} narrow={n} wide={w} pressed={node.id === selectedId} coding={coding}
               pulse={pulse} receives={received.has(node.id)} isNew={!known.has(node.id)} onSelect={onSelect}
             />
           );

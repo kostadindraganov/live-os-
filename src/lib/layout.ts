@@ -83,14 +83,22 @@ export interface Placed {
 }
 
 export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false): Placed {
-  const extras = ids.filter((id) => !plan.spots[id]).slice(0, MAX_EXTRA);
   const spots = new Map<string, Spot>();
+  const factories = ["factory/codeden", "factory/marshal"].filter((id) => ids.includes(id));
+  let next = 0;
   for (const id of ids) {
-    const spot = plan.spots[id] ?? plan.extra[extras.indexOf(id)];
+    if (factories.includes(id) || id === "factory/unassigned") continue;
+    const spot = plan.spots[id] ?? (next < MAX_EXTRA ? plan.extra[next++] : undefined);
     if (spot) spots.set(id, spot);
   }
   const lowest = Math.max(plan.rows, ...[...spots.values()].map((s) => Math.ceil(s.y + 0.5)));
-  const main = Math.min(lowest, plan.rows + plan.extraRows);
+  let main = Math.min(lowest, plan.rows + plan.extraRows);
+  // Either side of the hub on a wide map. On a phone they share one row, even if one is parked.
+  for (const id of factories) {
+    const left = id === "factory/codeden";
+    spots.set(id, plan === WIDE ? { x: left ? 27 : 73, y: 2 } : { x: left ? 25 : 75, y: main + 0.5 });
+  }
+  if (plan === NARROW && factories.length) main++;
   const { cols, shown, head, row, tail } = plan.dock;
   const docked = showAll ? units : units.slice(0, shown);
   docked.forEach((id, i) => spots.set(id, {

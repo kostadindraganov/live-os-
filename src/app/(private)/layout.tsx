@@ -1,3 +1,4 @@
+import { BuildingDefs } from "@/components/building";
 import { ApprovalsProvider } from "@/components/approvals";
 import { ChatProvider } from "@/components/chat/chat-store";
 import { LiveProvider } from "@/components/live-store";
@@ -15,7 +16,7 @@ export default async function PrivateLayout({ children }: { children: React.Reac
   return (
     <LiveProvider initial={status} csrfToken={session.csrfToken}>
       <ApprovalsProvider initial={approvals}>
-        <ChatProvider ready={configuredChat() !== null}><Shell>{children}</Shell></ChatProvider>
+        <ChatProvider ready={configuredChat() !== null}><BuildingDefs><Shell>{children}</Shell></BuildingDefs></ChatProvider>
       </ApprovalsProvider>
     </LiveProvider>
   );

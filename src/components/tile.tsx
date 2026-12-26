@@ -4,7 +4,7 @@ import {
 import type { CSSProperties } from "react";
 import type { NodeKind, NodeView } from "@/lib/contract";
 import type { NodeState } from "@/lib/state";
-import { Building } from "./building";
+import { Building } from "./miniature";
 import { SIGN } from "./channel-level";
 import { ICONS, StateMark } from "./state-mark";
 

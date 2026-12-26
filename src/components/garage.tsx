@@ -4,10 +4,14 @@ import { X } from "lucide-react";
 import type { NodeView } from "@/lib/contract";
 import { KIND_LABEL } from "@/lib/state";
 import { NodeRow } from "./node-row";
+import { factoryView } from "@/lib/coding";
+import { useLive, useTree } from "./live-store";
 
 const format = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 export function Garage({ rows, select, close }: { rows: NodeView[]; select: (id: string) => void; close: () => void }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const now = useLive((s) => s.now);
+  const tree = useTree();
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
@@ -18,7 +22,11 @@ export function Garage({ rows, select, close }: { rows: NodeView[]; select: (id:
       <button className="grid size-12 place-items-center rounded-full hover:bg-white" type="button" aria-label="Затвори" onClick={close}><X aria-hidden="true" /></button>
     </div>
     <p className="text-soft">{rows.length ? "Изключени възли. Първо наблюдение на спирането, час в София." : "Няма потвърдени спрени възли."}</p>
-    <ul className="mt-4 divide-y divide-edge">{rows.map((n) => <NodeRow key={n.id} node={n} onSelect={select}
-      note={`${KIND_LABEL[n.kind][0]} · ${n.stoppedSince ? `от ${format.format(Date.parse(n.stoppedSince))}` : "началото не се чете"}`} />)}</ul>
+    <ul className="mt-4 divide-y divide-edge">{rows.toSorted((a, b) => (b.stoppedSince ?? "").localeCompare(a.stoppedSince ?? "")).map((n) => {
+      const factory = factoryView(tree, n, now);
+      const name = factory ? `Спряна · Агенти: ${factory.total}` : KIND_LABEL[n.kind][0];
+      return <NodeRow key={n.id} node={n} onSelect={select}
+        note={`${name} · ${n.stoppedSince ? `от ${format.format(Date.parse(n.stoppedSince))}` : "началото не се чете"}`} />;
+    })}</ul>
   </section>;
 }

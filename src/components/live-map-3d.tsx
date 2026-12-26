@@ -18,7 +18,7 @@ type Mode = "flat" | "loading" | "ready" | "fallback";
 
 // A server-painted control is not clickable until React has installed the handlers.
 const noSubscription = () => () => {};
-export function LiveMap({ garage, ...props }: MapProps & { garage?: React.ReactNode }) {
+export function LiveMap({ controls, ...props }: MapProps & { controls?: React.ReactNode }) {
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   // Server output and the first paint are always 2D. The profile menu says what comes next.
   const preferred = usePref("map");
@@ -67,15 +67,16 @@ export function LiveMap({ garage, ...props }: MapProps & { garage?: React.ReactN
   return (
     <>
       <div className="over-map mb-2 flex flex-wrap items-center justify-end gap-2 sm:gap-4">
-        {garage}
-        <span role="status" className="font-medium text-soft">
+        {controls}
+        <span role="status" className="font-medium text-soft empty:hidden">
           {mode === "fallback" ? "Картата остава в 2D за по-лек изглед." : loading ? "Зареждам 3D…" : null}
         </span>
         <button ref={switcher} type="button" data-map-switch="" disabled={!interactive}
           className="inline-flex min-h-12 shrink-0 items-center gap-2 rounded-full border border-edge bg-white px-4 font-bold hover:border-ink"
           onClick={mounted ? () => setMode("flat") : start}>
           <Icon aria-hidden="true" className="size-5" />
-          {loading ? "Отказ" : ready ? "Към 2D карта" : mode === "fallback" ? "Повтори 3D" : "Към 3D карта"}
+          {loading ? "Отказ" : mode === "fallback" ? "Повтори 3D" :
+            <span><span className="mode-long">Към </span>{ready ? "2D" : "3D"}<span className="mode-long"> карта</span></span>}
         </button>
       </div>
       <div ref={host} className="relative">

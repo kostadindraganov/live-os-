@@ -1,0 +1,37 @@
+import type { NodeView } from "./contract";
+import { ACTIVE_LABEL, STATE_LABEL, stateOf, type NodeState, type Tree } from "./state";
+
+/** A reported busy worker is not a pulse. Only a measured change of lastUsedAt drives the roads. */
+export function codingStatus(node: NodeView, now: number) {
+  const seen = stateOf(node, now);
+  const state: NodeState = seen === "not_connected" ? "unknown" : seen === "ok" && node.issues ? "blocked" : seen;
+  const working = state === "ok" && (node.active || !!node.busy);
+  const label = state === "blocked" ? "Грешка" : state === "stopped" ? "Спрян" : state !== "ok" ? STATE_LABEL[state]
+    : working ? ACTIVE_LABEL : "Свободен";
+  const rank = state === "blocked" ? 0 : state === "affected" || state === "snoozed" ? 1 : working ? 2 : 3;
+  const at = node.problemSince ?? node.stoppedSince ?? node.lastUsedAt;
+  return { node, state, working, label, rank, priority: rank < 3, at: at ? Date.parse(at) : 0 };
+}
+
+/** The only roll-up, shared by both maps, the garage and the searchable roster. Never create a second incident. */
+export function factoryView(tree: Tree, node: NodeView, now: number) {
+  if (!node.factory || node.kind !== "system") return;
+  const members = (tree.children.get(node.id) ?? []).filter((n) => n.kind === "agent")
+    .map((n) => codingStatus(n, now))
+    .sort((a, b) => a.rank - b.rank || b.at - a.at || a.node.label.localeCompare(b.node.label, "bg", { numeric: true }) || a.node.id.localeCompare(b.node.id));
+  const total = members.length;
+  const count = (state: NodeState) => members.filter((m) => m.state === state).length;
+  const problems = count("blocked");
+  const own = stateOf(node, now);
+  const worst = (["blocked", "affected", "snoozed", "unknown"] as const).find((s) => count(s));
+  const state: NodeState = own !== "ok" ? own : worst ?? (total ? "ok" : "unknown");
+  const stopped = count("stopped");
+  // A stopped worker deserves a pause mark but must not park its entire building.
+  const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
+  const working = mark === "ok" && members.some((m) => m.working);
+  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна" : state !== "ok" ? STATE_LABEL[state]
+    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : total === 1 ? "Свободен" : "Свободни";
+  return { node, members, total, problems, state, mark, working, label };
+}
+
+export type FactoryView = NonNullable<ReturnType<typeof factoryView>>;

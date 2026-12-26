@@ -9,7 +9,11 @@ import { type Config, isPrivateHost, readConfig } from "../../collector/config.m
 import { outline, readEvents } from "../../collector/readers.mts";
 import { serve } from "../../collector/server.mts";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
-import { stateOf } from "@/lib/state";
+import { buildTree, STALE_AFTER_MS, stateOf, summarize } from "@/lib/state";
+import { Poller } from "@/server/poller";
+import { factoryView } from "@/lib/coding";
+import { plan3D } from "@/components/map3d/plan";
+import { NARROW, place, WIDE } from "@/lib/layout";
 
 const READ_KEY = "r".repeat(40);
 const T0 = Date.parse("2026-12-25T10:00:00Z");
@@ -714,6 +718,93 @@ describe("collector: what counts as traffic", () => {
     later(3);
     await c.cycle();
     expect(find(c, github)).toMatchObject({ active: false });
+  });
+
+  it("joins a coding gateway across pages, keeps both callers and never guesses ownership from sf-", async () => {
+    const { c } = start();
+    const snapshot = new SnapshotKeeper();
+    const gateway = (i: number, slug: string, more: object = {}) => agent(i, slug, { agentType: "mcp_gateway", slug, ...more });
+    const rows = [gateway(10, "sf-claude"), gateway(11, "sf-codex", { status: "idle" }), gateway(12, "sf-opencode"),
+      gateway(13, "sf-cursor"), gateway(14, "sf-agy"), gateway(15, "sf-unlisted"), gateway(16, "qm"),
+      ...Array.from({ length: 93 }, (_, i) => agent(i + 100, `Ordinary ${i}`))];
+    routes["/arch/api/agents"] = (req) => {
+      const start = Number(new URL(req.url!, base).searchParams.get("offset"));
+      return { body: { data: rows.slice(start, start + 100), pagination: { hasNext: start + 100 < rows.length } } };
+    };
+    allow([call(1, -10, { agentId: uuid(10) }), call(2, -15, { agentId: uuid(20) })]);
+    const read = async () => {
+      await c.cycle();
+      snapshot.ingest(status(c));
+      expect(snapshot.rejected).toBe(0);
+      expect(c.documents!.status).not.toMatch(/gatewayKey|LEAK-CANARY|codingAgentId/);
+      return buildTree(snapshot.view().nodes);
+    };
+    const initial = await read();
+    const id = "factory/codeden";
+    expect(initial.children.get(id)?.map((n) => n.codingType)).toEqual(["Claude Code", "Codex", "OpenCode", "Cursor", "agy"]);
+    expect(initial.byId.get("client/sf-unlisted")).toMatchObject({ factory: "unassigned", parentId: "factory/unassigned" });
+    expect(initial.byId.get("client/qm")).toMatchObject({ parentId: null, kind: "client" });
+    expect(stateOf(initial.byId.get("client/sf-claude")!, T0)).toBe("unknown");
+    expect(stateOf(initial.byId.get("client/sf-codex")!, T0)).toBe("ok");
+    expect(line(c, id)).toMatchObject({ active: false });
+
+    rows.push(agent(20, "Claude A", { gatewayId: uuid(10), status: "error", lastUsedAt: ago(9) }),
+      agent(21, "Codex B", { labels: [{ key: "factory", value: "CODE-FACTORY" }], codingType: "Codex", status: "ready" }),
+      agent(22, "Runner", { factory: "new factory", codingType: "Rust" }));
+    rows[0] = gateway(10, "sf-claude", { lastUsedAt: ago(-0.5) });
+    rows[4] = gateway(14, "sf-agy", { factory: "Kokimoto Factory" }); // declaration wins over exact alias
+    later(1);
+    const tree = await read();
+    const real = `archestra/agent/${uuid(20)}`;
+    expect(tree.byId.has("client/sf-claude")).toBe(false);
+    expect(tree.byId.get(real)).toMatchObject({ parentId: id, factory: "codeden", codingType: "Claude Code", lastUsedAt: ago(-0.5) });
+    expect(snapshot.activity.events.filter((e) => e.from === "actions").map((e) => e.nodeId)).toEqual([real, real]);
+    expect(snapshot.view().links.filter((l) => l.to === id)).toEqual([{ from: "archestra", to: id, active: true }]);
+    expect(tree.children.get("factory/unassigned")).toHaveLength(2);
+    expect(tree.byId.get("factory/marshal")?.state).toBe("stopped");
+    expect(tree.children.get("factory/marshal")?.map((n) => n.id)).toEqual(["client/sf-agy"]);
+    expect(factoryView(tree, tree.byId.get(id)!, Date.now())).toMatchObject({ label: "1 от 5 с грешка", state: "blocked" });
+    expect(factoryView(tree, tree.byId.get(id)!, Date.now() + STALE_AFTER_MS + 1)).toMatchObject({ label: "Неизвестно", problems: 0 });
+    expect(summarize(snapshot.view().nodes, Date.now()).blocked.filter((n) => n.factory).map((n) => n.id)).toEqual([real]);
+  });
+
+  it("50 → 51: two fixed stations, one problem, 12 priority pins and discovery within two minutes including a cached poll", async () => {
+    const { c } = start();
+    const snapshot = new SnapshotKeeper();
+    const poller = new Poller("coding", async () => status(c), snapshot);
+    const worker = (i: number) => agent(i, `Worker ${i}`, { factory: i <= 20 ? "marshal" : "codeden", factoryStatus: "running",
+      codingType: "Codex", status: i === 50 ? "error" : i === 49 ? "busy" : "idle" });
+    const data = Array.from({ length: 50 }, (_, i) => worker(i + 1));
+    routes["/arch/api/agents"] = () => ({ body: { data, pagination: { hasNext: false } } });
+    const plan = () => {
+      const { nodes, links } = snapshot.view();
+      const tree = buildTree(nodes);
+      const sites = plan3D(tree, links, Date.now(), true, 928, 0, 0, "coding").sites;
+      const ids = tree.top.map((n) => n.id);
+      const flat = [WIDE, NARROW].map((screen) => place(screen, ids, ["dock"]).spots);
+      return { sites, tree, positions: { flat, scene: sites.map(({ node, x, y }) => [node.id, x, y]) } };
+    };
+    await c.cycle();
+    await poller.refresh();
+    const before = plan();
+    expect(before.sites.filter((s) => s.factory)).toHaveLength(2);
+    expect(before.sites.find((s) => s.node.id === "factory/codeden")).toMatchObject({ blocked: 1, factory: { total: 30 } });
+    expect(before.sites.find((s) => s.node.id === "factory/codeden")?.pegs).toEqual(["blocked", "active", ...Array(10).fill("ok")]);
+    expect(before.sites.find((s) => s.node.id === "archestra")?.blocked).toBe(0);
+    const next = `archestra/agent/${uuid(51)}`;
+    data.push(worker(51)); // arrived just after the previous look
+    vi.setSystemTime(T0 + POLL_MS - 1);
+    await poller.refresh(); // another tab has cached the previous document just before publication
+    vi.setSystemTime(T0 + POLL_MS);
+    await c.cycle();
+    await poller.refresh();
+    expect(plan().tree.byId.has(next)).toBe(false);
+    vi.setSystemTime(T0 + POLL_MS + 30_000);
+    await poller.refresh();
+    const after = plan();
+    expect(after.tree.byId.get(next)?.parentId).toBe("factory/codeden");
+    expect(Date.now() - T0).toBeLessThanOrEqual(120_000);
+    expect(after.positions).toEqual(before.positions);
   });
 
   it("a client that used its gateway gets the stream, and 9Router never has a line", async () => {

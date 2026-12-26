@@ -2,6 +2,7 @@ import { Building2, ChevronLeft, ChevronRight, User, Users, Wrench } from "lucid
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, doubtAbout, scopeText } from "@/lib/state";
 import { useLive, useTree } from "../live-store";
+import { FactoryCaption } from "../factory-caption";
 import { Num } from "../num";
 import { StateMark } from "../state-mark";
 import type { MapProps, PreviewProps } from "../live-map-3d";
@@ -43,7 +44,7 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
   const Scope = node.scope === "org" ? Building2 : node.scope === "personal" ? User : Users;
   return (
     <button
-      type="button" data-node={node.id} data-state={state} data-root={state === "affected" ? node.cause?.root : undefined} aria-pressed={node.id === selectedId}
+      type="button" data-node={node.id} data-factory={node.factory} data-state={state} data-root={state === "affected" ? node.cause?.root : undefined} aria-pressed={node.id === selectedId}
       onClick={() => onSelect(node.id)}
       className="group absolute flex min-h-11 scroll-mb-20 flex-col items-center text-center"
       style={{ left: x - width / 2, top, width }}
@@ -59,7 +60,7 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
       <span className="halo line-clamp-2 max-w-full rounded bg-white/85 text-base leading-4.5 font-bold tracking-tight wrap-anywhere underline-offset-3 group-hover:underline group-aria-pressed:text-ink group-aria-pressed:underline">
         {node.label}
       </span>
-      <span className={`halo mt-1 max-w-full rounded bg-white/90 text-base leading-4.5 font-medium tracking-tight ${
+      {site.factory ? <FactoryCaption view={site.factory} /> : <span className={`halo mt-1 max-w-full rounded bg-white/90 text-base leading-4.5 font-medium tracking-tight ${
         blocked ? "text-[#d92d20]" : active ? "text-[#0047ab]" : "text-soft"}`}>
         {facts ? (
           <span className="flex items-center gap-0.5">
@@ -80,7 +81,7 @@ function Station({ site, now, selectedId, onSelect }: MapProps & { site: Site; n
             )}
           </span>
         ) : <span className="line-clamp-2 wrap-anywhere"><Num>{note}</Num></span>}
-      </span>
+      </span>}
       {blocked > 0 && state !== "ok" && <span className="sr-only">С проблем общо: {blocked}</span>}
       {!blocked && issues > 0 && <span className="sr-only">Дребни грешки: {issues}</span>}
     </button>
@@ -119,8 +120,9 @@ export function FactoryMap({ onFailure, onReady, ...props }: PreviewProps) {
   const [reports, setReports] = useState({ previous: 0, current: at });
   if (at > reports.current) setReports({ previous: reports.current, current: at });
   const fresh = at > 0 && at === reports.current && source.state === "ok" && !doubtAbout(source, now, online);
-  const plan = useMemo(() => width ? plan3D(tree, links, now, fresh, width, page, reports.previous) : null,
-    [tree, links, now, fresh, width, page, reports.previous]);
+  const open = props.coding ? "coding" : props.selectedId;
+  const plan = useMemo(() => width ? plan3D(tree, links, now, fresh, width, page, reports.previous, open) : null,
+    [tree, links, now, fresh, width, page, reports.previous, open]);
   useLayoutEffect(() => {
     const container = host.current!;
     const measure = () => setWidth(container.clientWidth);
