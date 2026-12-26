@@ -5,6 +5,7 @@ import { type ReactNode, useState } from "react";
 import { sizeText } from "@/lib/backups";
 import { ageText } from "@/lib/state";
 import { STORAGE_ROOTS, type StorageItem, type StorageView } from "@/lib/storage";
+import { type Shelf, counted, shelves } from "@/lib/store-tree";
 import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
 
@@ -39,9 +40,36 @@ function Item({ item, now, onSelect }: { item: StorageItem; now: number; onSelec
     : <div className="flex min-h-12 items-center py-2">{body}</div>}</li>;
 }
 
-function Inside({ group, now, open, told, onSelect }: { group: Group; now: number; open: boolean; told: string | null; onSelect: (id: string) => void }) {
+/** Categories first. What is in one of them opens under it, and one with nothing below opens its own detail. */
+function Shelves({ list, onSelect }: { list: Shelf[]; onSelect: (id: string) => void }) {
+  return <ul className="divide-y divide-edge">{list.map(({ node, own, total, inside }) => {
+    const empty = total === 0;
+    const row = <>
+      <span className={`min-w-0 flex-1 wrap-anywhere ${empty ? "text-soft" : "font-semibold"}`}>{node.label}</span>
+      <span className={`shrink-0 rounded-full px-3 py-0.5 ${empty ? "text-soft" : "bg-hollow font-semibold"}`}>
+        {total === null ? "не се чете" : <><span className="num">{count.format(total)}</span><span className="sr-only"> {total === 1 ? "бележка" : "бележки"}</span></>}
+      </span>
+    </>;
+    return <li key={node.id} data-shelf={node.label}>{inside.length > 0
+      ? <details className="group/shelf">
+        <summary className="flex min-h-12 list-none items-center gap-3 py-2 [&::-webkit-details-marker]:hidden">{row}
+          <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open/shelf:rotate-180" /></summary>
+        <div className="mb-3 border-l-2 border-edge pl-4">
+          {!!own && <p className="flex min-h-12 items-center gap-3 py-2 text-soft"><span className="flex-1">Пряко тук</span><span className="num px-3">{count.format(own)}</span><span className="size-5" /></p>}
+          <Shelves list={inside} onSelect={onSelect} />
+        </div>
+      </details>
+      : <button type="button" onClick={() => onSelect(node.id)} className="-mx-2 flex min-h-12 w-[calc(100%+1rem)] items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-hollow">{row}
+        <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" /></button>}</li>;
+  })}</ul>;
+}
+
+function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: number; open: boolean; own: boolean; told: string | null; onSelect: (id: string) => void }) {
   const [all, setAll] = useState(false);
-  const known = useTree().byId.get(open ? "" : group.nodeId ?? "");
+  const tree = useTree();
+  const known = tree.byId.get(own ? "" : group.nodeId ?? "");
+  const shelf = group.nodeId ? shelves(tree, group.nodeId, now) : [];
+  const nested = counted(shelf);
   const total = group.count === null ? null : count.format(group.count);
   // For folders the categories are the items themselves.
   const categories = group.categories.length > 1 && group.categories.some((c) => !group.items.some((i) => i.name === c.name)) ? group.categories : [];
@@ -58,11 +86,11 @@ function Inside({ group, now, open, told, onSelect }: { group: Group; now: numbe
           {head}<ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
         </summary>
         {reason}
-        {categories.length > 0 && <ul aria-label="Категории" className="flex flex-wrap gap-2 pb-3">
+        {!nested && categories.length > 0 && <ul aria-label="Категории" className="flex flex-wrap gap-2 pb-3">
           {categories.map((c) => <li key={c.name} className="rounded-full bg-hollow px-3 py-1 wrap-anywhere">{c.name} <span className="num font-semibold">{count.format(c.count)}</span></li>)}
         </ul>}
-        <ul className="divide-y divide-edge">{(all ? group.items : group.items.slice(0, FIRST)).map((item, i) => <Item key={`${i} ${item.name}`} item={item} now={now} onSelect={onSelect} />)}</ul>
-        {!all && group.items.length > FIRST && <button type="button" onClick={() => setAll(true)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Покажи още {group.items.length - FIRST}</button>}
+        {nested ? <Shelves list={shelf} onSelect={onSelect} /> : <ul className="divide-y divide-edge">{(all ? group.items : group.items.slice(0, FIRST)).map((item, i) => <Item key={`${i} ${item.name}`} item={item} now={now} onSelect={onSelect} />)}</ul>}
+        {!nested && !all && group.items.length > FIRST && <button type="button" onClick={() => setAll(true)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Покажи още {group.items.length - FIRST}</button>}
         {known && <button type="button" onClick={() => onSelect(known.id)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Отвори {known.label}</button>}
       </details>
     </li>
@@ -77,7 +105,9 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
   const now = useLive((s) => s.now);
   const [view, setView] = useState<StorageView | null>();
   usePolling<StorageView>(`/api/storage?nodeId=${encodeURIComponent(id)}`, setView, true);
-  if (!view) return <><p role="status" className="mt-6 text-soft">{view === null ? "Подробностите за хранилището не се заредиха. Опитваме пак сами." : "Чета какво има вътре…"}</p>{rest}</>;
+  const shelf = shelves(useTree(), id, now);
+  const plain = counted(shelf) ? <div data-shelves className="mt-6"><h3 className="text-xl font-bold">Какво има вътре</h3><div className="mt-2 border-y border-edge"><Shelves list={shelf} onSelect={onSelect} /></div></div> : rest;
+  if (!view) return <><p role="status" className="mt-6 text-soft">{view === null ? "Подробностите за хранилището не се заредиха. Опитваме пак сами." : "Чета какво има вътре…"}</p>{plain}</>;
 
   const { summary: s, mode } = view;
   // A folder or a table without parts of its own is told by the summary alone.
@@ -114,9 +144,9 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
       {groups.length > 0 ? <>
         <h3 className="mt-6 text-xl font-bold">Какво има вътре</h3>
         <ul className="mt-2 divide-y divide-edge border-y border-edge">
-          {groups.map((g) => <Inside key={`${g.nodeId} ${g.name}`} group={g} now={now} open={g.nodeId === id} told={s.reason} onSelect={onSelect} />)}
+          {groups.map((g) => <Inside key={`${g.nodeId} ${g.name}`} group={g} now={now} open={g.nodeId === id || (id === "baalda" && groups.length === 1)} own={g.nodeId === id} told={s.reason} onSelect={onSelect} />)}
         </ul>
-      </> : rest}
+      </> : plain}
     </section>
   );
 }

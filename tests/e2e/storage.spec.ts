@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
+import type { StatusView } from "@/lib/contract";
 import type { StorageView } from "@/lib/storage";
 import { login } from "./helpers";
 
@@ -105,4 +106,57 @@ test("asks the real address, and a part that holds nothing does not ask at all",
   await expect(panel(page)).toBeVisible();
   await page.waitForTimeout(500);
   expect(asked).toEqual([]);
+});
+
+/** The real shape of `collector/baalda.mts`: a folder says only what is directly in it. */
+const TOP: [string, number, [string, number][]?][] = [["Factory", 2, [["Research", 17], ["Prompting", 6], ["00-System", 4], ["Templates", 4], ["YouTube", 2],
+  ["Image", 1], ["Inbox", 1], ["Runbooks", 1], ["SEO", 1], ["Archive", 0], ["Decisions-Drafts", 0], ["Handoffs", 0], ["Projects", 0]]], ["Templates", 18], ["Dashboards", 6], ["Personal", 6], ["В корена", 2]];
+const VAULT = "baalda/vault/v1";
+async function baalda(page: Page, broken = false) {
+  await page.route("**/api/status", async (route) => {
+    const response = await route.fetch();
+    const status = await response.json() as StatusView;
+    const pillar = status.nodes.find((n) => n.id === "baalda")!;
+    const store = (id: string, parentId: string, label: string, notes?: number) => ({ ...pillar, id, parentId, label, kind: "store" as const, about: undefined, stats: [{ label: "Бележки", value: notes === undefined ? "Не се чете" : String(notes) }] });
+    const nodes = [store(VAULT, "baalda", "kokikillara", 71), ...TOP.flatMap(([name, notes, inside], i) => [store(`baalda/folder/${i}`, VAULT, name, notes),
+      ...(inside ?? []).map(([label, n], k) => store(`baalda/folder/${i}-${k}`, `baalda/folder/${i}`, label, broken && !k ? undefined : n))])];
+    await route.fulfill({ response, json: { ...status, nodes: [...status.nodes.filter((n) => n.parentId !== "baalda"), ...nodes] } });
+  });
+  const items = TOP.flatMap(([name, n, inside]) => [{ name, count: n, countUnit: "notes" as const }, ...(inside ?? []).map(([label, k]) => ({ name: `${name}/${label}`, count: k, countUnit: "notes" as const }))]);
+  await answer(page, [view("baalda", { count: 71, unit: "бележки" }, [list("kokikillara", items, { nodeId: VAULT, count: 71 })]), view(VAULT, { count: 71, unit: "бележки" }, [list("kokikillara", items, { nodeId: VAULT, count: 71 })])]);
+}
+/** The page comes with the status of the server. Ask again, as "Обнови сега" does, until the one above is in. */
+const showFresh = (page: Page) => expect(async () => {
+  await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+  await expect(page.locator("[data-shelf]").first()).toBeVisible({ timeout: 1000 });
+}).toPass();
+const rows = (page: Page, inside: string) => page.locator(`${inside} > ul > li`).evaluateAll((all) => all.map((li) => `${li.getAttribute("data-shelf")} ${li.querySelector(".num")?.textContent ?? "?"}`));
+
+for (const width of [375, 1440]) test(`${width}px: Baalda opens on its categories with counts, and folders open one level at a time`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await baalda(page);
+  await login(page);
+  await page.goto("/?node=baalda");
+  await showFresh(page);
+  const factory = panel(page).locator('[data-shelf="Factory"]');
+  await expect(factory).toBeVisible();
+  expect(await rows(page, '[data-store="kokikillara"]')).toEqual(["Factory 39", "Templates 18", "Dashboards 6", "Personal 6", "В корена 2"]);
+  await expect(panel(page).locator('[data-shelf="Research"]')).toBeHidden();
+  await expect(panel(page)).not.toContainText("Factory/Research");
+  await factory.locator("summary").click();
+  await expect(factory.getByText("Пряко тук")).toBeVisible();
+  expect((await rows(page, '[data-shelf="Factory"] details > div')).slice(0, 3)).toEqual(["Research 17", "Prompting 6", "00-System 4"]);
+  expect((await rows(page, '[data-shelf="Factory"] details > div')).slice(-4)).toEqual(["Archive 0", "Decisions-Drafts 0", "Handoffs 0", "Projects 0"]);
+  await healthy(page, `baalda-${width}`);
+  await factory.getByRole("button", { name: /^Research/ }).click();
+  await expect(panel(page).getByRole("heading", { level: 2, name: "Research" })).toBeVisible();
+});
+
+test("a folder that was not counted makes its sum unknown, not smaller", async ({ page }) => {
+  await baalda(page, true);
+  await login(page);
+  await page.goto("/?node=baalda");
+  await showFresh(page);
+  await expect(panel(page).locator('[data-shelf="Factory"] summary')).toContainText("не се чете");
+  await expect(panel(page).locator('[data-shelf="Templates"]').first()).toBeVisible();
 });
