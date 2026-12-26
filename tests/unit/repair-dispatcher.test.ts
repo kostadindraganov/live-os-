@@ -56,7 +56,8 @@ async function lab() {
     if (auth(notify) && req.url === "/notify") {
       if (input.method === "initialize" || input.method === "notifications/initialized") return rpc({});
       if (input.method === "tools/call" && input.params.name === "notify__publish") {
-        alerts.push(input.params.arguments); return rpc({ structuredContent: { ok: fake.confirm, id: "notice-1" } });
+        alerts.push(input.params.arguments); return rpc({ structuredContent: fake.confirm
+          ? { published: true, event: { id: "notice-1", ref_id: input.params.arguments.ref_id } } : { ok: false } });
       }
     }
     if (roles.some(r => r.path === req.url && auth(r.key)) && req.headers["a2a-version"] === "1.0") {

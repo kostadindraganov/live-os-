@@ -62,8 +62,12 @@ export async function notifyOperator({ notify }: Routes, job: Review, kind: "app
   const [ack] = await callEach(notify, [{ name: notify.tool, args: {
     type: "alarm", source: "live-os", title: `Задача #${job.number} · ${job.owner}`, body: message, ref_id: ref,
   } }]);
+  // The installed Notify publisher answers {published:true, event:{id, ref_id}}.
+  const event = object(ack) && object(ack.event) ? ack.event : null;
   if (!object(ack) || ack instanceof Error || ack.error || ack.ok === false || ack.accepted === false ||
-      (ack.ref_id !== undefined && ack.ref_id !== ref) || !(eventId(ack) || ack.ok === true || ack.accepted === true)) throw Error("Unconfirmed alert");
+      (ack.ref_id !== undefined && ack.ref_id !== ref) ||
+      !(eventId(ack) || ack.ok === true || ack.accepted === true ||
+        (ack.published === true && event && eventId(event) && event.ref_id === ref))) throw Error("Unconfirmed alert");
 }
 
 /** The only write is SendMessage. GetTask cannot start a run or answer an approval. */
