@@ -3,6 +3,10 @@ import { eventId, eventTime, readRequests, time, withoutRequest } from "./approv
 import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
 import { ReadError, getJson, parse, request } from "./http.mts";
+import type { StorageReading, StorageRoot } from "../src/lib/storage.ts";
+import { brainInventory, catalogue, coolifyInventory, corpusInventory, graphInventory,
+  proxmoxInventory, registerInventory, total, vaultInventory } from "./storage.mts";
+import { storageName } from "../src/server/storage-name.ts";
 
 /** One row of the status document, see docs/DATA-CONTRACT.md. The poller adds observedAt. */
 export interface Row {
@@ -63,6 +67,7 @@ export interface Item {
 }
 export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
   work?: WorkSource;
+  storage?: Partial<Record<StorageRoot, StorageReading>>;
   acts?: Act[];
   /** Plain numbers about this part of Archestra. With `agent` they are of that agent only, "" is for the agents that did nothing. */
   facts?: { label: string; value: string; agent?: string }[];
@@ -587,7 +592,7 @@ export function coolifyDeploys(now = Date.now) {
   };
 }
 
-export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDeploys>): Promise<Reading> {
+export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDeploys>, volumeReader?: Target): Promise<Reading> {
   const headers = { Authorization: `Bearer ${t.key}` };
   const [answer, serversAnswer, vulnAnswer] = await Promise.all([
     getJson(`${t.url}/api/v1/resources`, headers),
@@ -595,7 +600,10 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     getJson(`${t.url}/api/v1/vulnerabilities`, headers).catch(() => null),
   ]);
   const resources = list(answer, "resources");
-  const deployed = await deploys?.(t, resources.filter((r) => r.type === "application").flatMap((r) => idPart(r.uuid) ?? []));
+  const [deployed, inventory] = await Promise.all([
+    deploys?.(t, resources.filter((r) => r.type === "application").flatMap((r) => idPart(r.uuid) ?? [])),
+    coolifyInventory(resources, volumeReader),
+  ]);
   const rows = resources.flatMap((r) => {
     const [status = "", health = ""] = String(r.status ?? "").split(":");
     const known = Object.hasOwn(COOLIFY, status) ? COOLIFY[status] : undefined;
@@ -644,7 +652,7 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     unproven: !vulnRows || !Array.isArray(serversAnswer),
     stats,
   });
-  return { rows };
+  return { rows, storage: { coolify: inventory } };
 }
 
 /* ---------- TrueForge ---------- */
@@ -671,7 +679,7 @@ export async function trueforge(t: Target): Promise<Reading> {
  * Calls one tool of an MCP server. Only the two names in the settings are ever called.
  * Answers come as JSON or as one server-sent event.
  */
-export interface ToolCall { name: string; args?: Json }
+export interface ToolCall { name: string; args?: Json; onlyIfListed?: boolean }
 
 /** One MCP session, many tool calls. A failed call is returned as its error, the rest still run. */
 export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown | Error)[]> {
@@ -692,8 +700,12 @@ export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown |
   if (typeof hello?.protocolVersion === "string") headers["MCP-Protocol-Version"] = hello.protocolVersion;
   await send(null, "notifications/initialized", {});
   const results: (unknown | Error)[] = [];
+  const tools = calls.some(c => c.onlyIfListed) ? (await send(-1, "tools/list", {}).catch(() => undefined))?.tools : undefined;
   for (const [i, call] of calls.entries()) {
     try {
+      if (call.onlyIfListed && (!Array.isArray(tools) || !tools.some(x => isObject(x) && x.name === call.name))) {
+        throw new ReadError("denied", "Metadata catalogue not exposed");
+      }
       const result = await send(i + 2, "tools/call", { name: call.name, arguments: call.args ?? {} });
       if (result?.isError === true) throw new ReadError("unreadable", `tool ${call.name} answered with an error`);
       if (isObject(result?.structuredContent)) {
@@ -870,9 +882,16 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     { name: "nod_control__health" },
     { name: "nod_control__list_bots" },
     { name: "archestra__list_runtime_credentials" },
+    { name: "hindsight__list_banks", onlyIfListed: true },
+    { name: "duckdb_corpus_read__list_collections", onlyIfListed: true },
   ];
-  const [docs, tags, workspaces, tables, graphs, vaults, nodHealth, bots, credentials] = await callEach(gateway, calls);
-  const ok = (v: unknown): v is Json => isObject(v);
+  const [docs, tags, workspaces, tables, graphs, vaults, nodHealth, bots, credentials, banks, collections] = await callEach(gateway, calls);
+  const storage: Reading["storage"] = {
+    brain: brainInventory(banks), omnigraph: graphInventory(graphs), vault: vaultInventory(credentials),
+    corpus: corpusInventory(tables, isObject(tables) && Array.isArray(tables.collections) ? tables.collections : collections),
+    register: { groups: [], gap: "unreadable" },
+  };
+  const ok = (v: unknown): v is Json => isObject(v) && !(v instanceof Error);
   const failed = (what: string): PillarReading => ({
     state: "blocked",
     blockedBy: "archestra",
@@ -884,43 +903,45 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     : failed("Brain");
 
   let register: PillarReading = failed("Register");
-  if (ok(workspaces) && Array.isArray(workspaces.list) && isObject(workspaces.list[0])) {
-    const workspaceId = workspaces.list[0].id;
-    const [bases] = typeof workspaceId === "string"
-      ? await callEach(gateway, [{ name: "nocodb__listbases", args: { workspaceId } }])
-      : [new Error("no workspace")];
-    if (Array.isArray(bases)) {
-      const baseRows = list(bases, "bases");
-      const tableCounts = await callEach(gateway, baseRows.slice(0, 5).map((b) => ({
-        name: "nocodb__gettableslist", args: { baseId: String(b.id) },
-      })));
-      const tableTotal = tableCounts.reduce((sum: number, tc) => sum + (ok(tc) && Array.isArray(tc.list) ? tc.list.length : 0), 0);
+  const spaces = catalogue(workspaces, "list");
+  if (spaces?.rows.length) {
+    const ids = spaces.rows.slice(0, 5).flatMap(s => idPart(s.id) ?? []);
+    const bases = ids.length ? await callEach(gateway, ids.map(workspaceId => ({ name: "nocodb__listbases", args: { workspaceId } })))
+      .catch(() => []) : [];
+    const pages = bases.map(b => catalogue(b, "list"));
+    if (pages.some(Boolean)) {
+      const more = spaces.more || spaces.rows.length !== pages.length || pages.some(p => !p || p.more);
+      const allBases = pages.flatMap(p => p?.rows ?? []);
+      const baseRows = allBases.filter(b => idPart(b.id));
+      const tableLists = baseRows.length ? await callEach(gateway, baseRows.slice(0, 5).map(b => ({
+        name: "nocodb__gettableslist", args: { baseId: b.id },
+      }))).catch(() => []) : [];
+      storage.register = registerInventory(baseRows, tableLists, more || baseRows.length !== allBases.length);
       register = {
-        state: "ok",
-        stats: [{ label: "Бази", value: String(baseRows.length) }, { label: "Таблици", value: String(tableTotal) }],
-        children: baseRows.flatMap((b) => row("register", "base", b.id, b.title, { kind: "store", state: "ok" })),
+        state: "ok", stats: [...stat("Бази", more ? undefined : allBases.length), ...stat("Таблици", total(storage.register))],
+        children: baseRows.flatMap(b => row("register", "base", b.id, storageName(b.title), { kind: "store", state: "ok" })),
       };
     }
   }
 
-  const corpusTables = ok(tables) && tables.success === true && Array.isArray(tables.tables) ? list(tables.tables, "tables") : null;
+  const corpusTables = ok(tables) && tables.success === true ? catalogue(tables, "tables") : undefined;
   const corpus: PillarReading = corpusTables
     ? {
         state: "ok",
-        stats: [{ label: "Таблици", value: String(corpusTables.length) }],
-        children: corpusTables.slice(0, 30).flatMap((tb) =>
-          row("corpus", "table", `${String(tb.schema ?? "main")}.${String(tb.name ?? "")}`, tb.name, { kind: "store", state: "ok" })),
+        stats: stat("Таблици", corpusTables.count),
+        children: corpusTables.rows.slice(0, 30).flatMap((tb) =>
+          row("corpus", "table", `${String(tb.schema ?? "main")}.${String(tb.name ?? "")}`, storageName(tb.name), { kind: "store", state: "ok" })),
       }
     : ok(tables)
-      ? { state: "ok", issues: 1, about: "Базата е заключена от друг процес в момента, таблиците не се четат." }
+      ? { state: "ok", issues: 1, about: "Списъкът с таблиците не се чете в момента." }
       : failed("Corpus");
 
-  const graphRows = ok(graphs) && Array.isArray(graphs.graphs) ? list(graphs.graphs, "graphs") : null;
+  const graphRows = catalogue(graphs, "graphs");
   const omnigraph: PillarReading = graphRows
     ? {
         state: "ok",
-        stats: [{ label: "Графи", value: String(graphRows.length) }],
-        children: graphRows.flatMap((g) => row("omnigraph", "graph", g.graph_id, g.display_name ?? g.graph_id, { kind: "store", state: "ok" })),
+        stats: stat("Графи", graphRows.count),
+        children: graphRows.rows.flatMap((g) => row("omnigraph", "graph", g.graph_id, storageName(g.display_name ?? g.graph_id), { kind: "store", state: "ok" })),
       }
     : failed("OmniGraph");
 
@@ -954,8 +975,9 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
       }
     : failed("OpenMausBot");
 
-  const vault: PillarReading = ok(credentials) && Array.isArray(credentials.credentials)
-    ? { state: "ok", stats: [{ label: "Ключове в сейфа", value: String(credentials.credentials.length) }] }
+  const definitions = catalogue(credentials, "credentials");
+  const vault: PillarReading = definitions
+    ? { state: "ok", stats: stat("Ключове в сейфа", definitions.count) }
     : failed("Сейфът");
 
   const byPillar: Record<string, PillarReading> = {
@@ -971,7 +993,7 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     rows.push(...(reading.children ?? []));
     links.push({ from: "archestra", to: id, active: false });
   }
-  return { rows, links };
+  return { rows, links, storage };
 }
 
 /* ---------- Proxmox, direct read-only API token ---------- */
@@ -1023,5 +1045,5 @@ export async function proxmox(t: Target): Promise<Reading> {
       ...guestStats(guests),
     ],
   });
-  return { rows, links: [{ from: "archestra", to: "proxmox", active: false }] };
+  return { rows, links: [{ from: "archestra", to: "proxmox", active: false }], storage: { proxmox: proxmoxInventory(resources) } };
 }

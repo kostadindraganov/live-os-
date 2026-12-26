@@ -9,6 +9,7 @@ import { FeedKeeper, SnapshotKeeper } from "./keepers";
 import { Poller } from "./poller";
 import { fetchJson } from "./sources/http";
 import { mockFeed, mockSnapshot } from "./sources/mock";
+import { storageView } from "./storage";
 
 function createStore() {
   const settings = env();
@@ -53,6 +54,12 @@ export async function getHistory() {
   const { snapshot, statusPoller } = store();
   await statusPoller.refresh();
   return snapshot.history;
+}
+
+export async function getStorage(nodeId: string) {
+  const { snapshot, statusPoller, mode } = store();
+  await statusPoller.refresh();
+  return storageView(snapshot.storage, nodeId, mode, statusPoller.health, Date.now());
 }
 
 export async function getBackups() {

@@ -18,6 +18,7 @@ import { readRatings } from "./audit";
 import { readBackups } from "./backups";
 import { readHistory } from "./history";
 import { readSupplies } from "./supplies";
+import { readStorage } from "./storage";
 import { readWork, type Work } from "./work";
 
 /** A missing system is dropped only after this many good snapshots in a row without it. */
@@ -91,6 +92,7 @@ export class SnapshotKeeper extends Keeper {
   supplies: ReturnType<typeof readSupplies>;
   history: ReturnType<typeof readHistory> = null;
   backups: ReturnType<typeof readBackups> = null;
+  storage: ReturnType<typeof readStorage> = {};
   weekly: ReturnType<typeof readWeek>;
   private lastAudit = -Infinity;
   private retired = new Set<string>();
@@ -166,6 +168,7 @@ export class SnapshotKeeper extends Keeper {
       else rejected++;
     }
     this.backups = readBackups(envelope.backups, latest);
+    this.storage = readStorage(envelope.storage, latest, valid);
     this.history = readHistory(envelope.history, latest);
     this.supplies = readSupplies(envelope.supplies, latest);
     this.weekly = readWeek(envelope.weekly, latest);
@@ -205,7 +208,7 @@ export class SnapshotKeeper extends Keeper {
       const parent = parentOf.get(id);
       return parent ? parent === "vault" || underVault(parent) : false;
     };
-    // The vault shows health only. Not even the names of its entries leave the server.
+    // The map and chat never receive vault entries. The authenticated storage detail has its own allowlist.
     const nodes = all.filter((n) => !underVault(n.id)).map((n) => (n.id === "vault" ? vaultView(n) : n));
     const ids = new Set(nodes.map((n) => n.id));
     return { nodes, links: this.links.filter((l) => ids.has(l.from) && ids.has(l.to) && l.from !== l.to) };
@@ -261,7 +264,8 @@ function readActivity(sights: unknown[] | undefined, rows: unknown[], latest: nu
 function vaultView(node: NodeView): NodeView {
   return {
     id: node.id, parentId: null, kind: node.kind, label: node.label, about: node.about,
-    state: node.state, observedAt: node.observedAt, active: false, issues: 0, stats: node.stats,
+    state: node.state, observedAt: node.observedAt, active: false, issues: 0,
+    stats: node.stats?.filter(s => s.label === "Ключове в сейфа" && /^\d{1,10}$/.test(s.value)).slice(0, 1),
     problemSince: node.problemSince,
     // Health metadata only. Never disclose an entry name or an arbitrary identifier from the vault.
     blockedBy: node.blockedBy && isPillar(node.blockedBy) ? node.blockedBy : undefined,

@@ -76,6 +76,7 @@ export const SnapshotEnvelope = z.object({
   supplies: z.unknown().optional(),
   history: z.unknown().optional(),
   backups: z.unknown().optional(),
+  storage: z.unknown().optional(),
   weekly: z.unknown().optional(),
   removed: z.array(Id).max(3000).optional(),
   links: z.array(z.unknown()).max(6000).default([]),
