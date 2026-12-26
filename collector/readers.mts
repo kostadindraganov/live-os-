@@ -1,4 +1,6 @@
 import { baaldaSummary } from "./baalda.mts";
+import { groupProfiles, type Member, profile } from "./coding.mts";
+import type { Factory } from "../src/lib/contract.ts";
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
@@ -27,6 +29,9 @@ export interface Row {
   role?: string;
   modelName?: string;
   catalogOnly?: boolean;
+  factory?: Factory;
+  codingType?: string;
+  busy?: true;
   answerCheck?: import("./answers.mts").Answer;
   toolsCount?: number;
   scope?: string;
@@ -38,6 +43,8 @@ export interface Row {
   marks?: { version?: string; deployedAt?: string; config?: string; startedAt?: string };
   /** The id Archestra uses for it, to find who made a call. Not sent. */
   key?: string;
+  /** A second caller id when a gateway and a coding profile are one agent. Not sent. */
+  gatewayKey?: string;
 }
 /** One thing done in Archestra. `agentKey` is replaced by the name of the row before it is sent. */
 export interface Act {
@@ -125,6 +132,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
   const rows: Row[] = [];
   const links: Link[] = [];
   const removed: string[] = [];
+  const profiles: Member[] = [];
   for (let offset = 0; offset < 2000; offset += 100) {
     // includeBuiltIn: ids assigned elsewhere still resolve for agent admins; ignored otherwise, never an error.
     const query = `agentTypes=agent,mcp_gateway&includeBuiltIn=true&includeTools=false&limit=100&offset=${offset}&sortBy=name&sortDirection=asc`;
@@ -145,18 +153,13 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         continue;
       }
       if (gateway && name && !known) {
-        // A new bot/client gateway stands on the map by itself, with a line to Archestra.
-        // No manual list: whatever gateway the collector can see appears here.
-        // A gateway it cannot see (personal scope, no grant) cannot be invented.
         const part = idPart(a.slug) ?? idPart(a.id);
         if (!part) continue;
-        const id = `client/${part}`;
-        rows.push({
-          id, label: name, kind: "client", state: "ok",
+        profiles.push(profile({
+          id: `client/${part}`, label: name, kind: "client", state: "ok",
           about: "Бот или клиент, свързан с Archestra през MCP gateway.",
-          toolsCount: count(a.toolsCount), scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt), key: idPart(a.id),
-        });
-        links.push({ from: "archestra", to: id, active: false });
+          toolsCount: count(a.toolsCount), scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt ?? a.lastActivityAt), key: idPart(a.id),
+        }, a));
         continue;
       }
       const made = row("archestra", gateway ? "gateway" : "agent", a.id, a.name, {
@@ -170,14 +173,16 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         key: idPart(a.id),
         marks: count(a.latestVersion) ? { config: String(a.latestVersion) } : undefined,
       });
-      rows.push(...made);
+      if (!gateway && made[0]) profiles.push(profile(made[0], a));
+      else rows.push(...made);
       if (gateway && known && made[0] && !links.some((l) => l.to === known)) {
         links.push({ from: made[0].id, to: known, active: false });
       }
     }
     if (page.pagination.hasNext !== true) break;
   }
-  return { rows, links, removed };
+  const inventory = groupProfiles(profiles);
+  return { rows: [...rows, ...inventory.rows], links: [...links, ...inventory.links], removed: [...removed, ...inventory.removed] };
 }
 
 /** A tool server named after a known system is the real connection to it. Not 9Router: Archestra does not reach it through MCP. */

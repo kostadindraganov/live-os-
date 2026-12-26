@@ -39,6 +39,9 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (stopped, neutral statistic, never red). Never send "unknown": Live OS works it out from `observedAt`. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
+| `factory` | no | Coding building or worker: `codeden`, `marshal` or `unassigned`. See [collector mapping](../collector/README.md#coding-agents). |
+| `codingType` | no | A coding worker's group inside its factory, e.g. `Claude Code` or `Codex`, up to 40 characters. Not a second monitored node. |
+| `busy`, `catalogOnly` | no | A coding profile may explicitly report `busy: true` without a traffic event. A listing alone (`catalogOnly: true`) proves neither idle nor stopped. |
 | `failed` | no | With `active`: at least one of those uses ended in an error. Its stream is red. Also allowed in `links`. |
 | `issues` | no | Number of small errors that did not stop it. Grey count. |
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
@@ -51,7 +54,8 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 `corpus` is the factory's database and is shown as "База DuckDB / Corpus". `baalda` holds the shared notes and dashboards.
 
 - **MCP servers** (`kind: "mcp"`, `parentId: "archestra"`) stand on the map, on a road from Archestra. Stopped ones come first.
-- **New items appear by themselves.** Send them once and they are on the map. The map has 2 free places for new top-level systems. Any others are in the list, with a link under the map.
+- **New items appear by themselves.** Send them once and they are on the map. The map has 12 free places for new top-level systems. Any others are in the list, with a link under the map.
+- **Coding agents** are `kind: "agent"` with `parentId: "factory/codeden"`, `"factory/marshal"` or `"factory/unassigned"`. Their `kind: "system"` parent has the same `factory` tag. Only the first two have physical places, separate from those 12. The last is a filter group. A factory has one link from Archestra, never a second agent under Archestra. Count its worst state on the map, not as another incident. `lastUsedAt` here measures activity **through Archestra** only.
 - **`generatedAt` must grow** with every snapshot. An equal or older one is ignored, and does not count as fresh data.
 - **Times ahead of the server clock** by more than 2 minutes are refused: the whole document for `generatedAt`,
   one row for `observedAt`. The same goes for an `observedAt` more than 2 minutes after its own `generatedAt`. What was

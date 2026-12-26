@@ -21,6 +21,9 @@ export const NODE_KINDS = [
 export const NodeKind = z.enum(NODE_KINDS);
 export type NodeKind = z.output<typeof NodeKind>;
 
+export const Factory = z.enum(["codeden", "marshal", "unassigned"]);
+export type Factory = z.output<typeof Factory>;
+
 const SourceNodeShape = z.object({
   id: Id,
   parentId: Id.nullable().default(null),
@@ -42,6 +45,10 @@ const SourceNodeShape = z.object({
   role: Text(60).optional(),
   modelName: Text(96).optional(),
   catalogOnly: z.boolean().optional(),
+  /** Coding clients have a home, not a second node for the gateway. The type is a grouping, not another service. */
+  factory: Factory.optional(),
+  codingType: Text(40).optional(),
+  busy: z.literal(true).optional(),
   answerCheck: z.object({ outcome: z.enum(["answered", "empty", "wrong", "transport", "unavailable", "pending"]), at: Time.optional() }).optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
   scope: Text(80).optional(),

@@ -5,11 +5,12 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
+import { codingStatus } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
 import { isStorageNode } from "@/lib/storage";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
-import { Building, glazeOf } from "./building";
+import { Building, glazeOf } from "./miniature";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark, StatePill } from "./state-mark";
@@ -63,6 +64,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const children = tree.children.get(node.id) ?? [];
   const hub = node.id === "archestra";
   const agent = node.kind === "agent";
+  const coding = agent && node.factory ? codingStatus(node, now) : undefined;
   const agents = hub ? children.filter((c) => c.kind === "agent") : [];
   const troubled = children.filter((c) => stateOf(c, now) === "blocked" && !(hub && c.kind === "agent"));
   const groups = Map.groupBy(
@@ -99,6 +101,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const troubledNow = state === "blocked" || state === "snoozed" || state === "unknown" || (state === "ok" && node.issues > 0) || blockedInside > 0;
 
   const facts: [string, string | undefined, LucideIcon?][] = [
+    ["Последна активност през Archestra", coding ? node.lastUsedAt ? ageText(node.lastUsedAt, now) : "Неизвестно" : undefined, History],
     ["Скилове", skills?.toString(), WandSparkles],
     ["Роля", agent ? node.role : undefined, Users],
     ["Модел / combo", agent ? node.modelName ?? "Не се чете" : undefined, Layers],
@@ -107,7 +110,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       : node.answerCheck.outcome === "answered" ? "Отговаря" : "Без потвърден отговор" : undefined, Clock],
     ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
     ["Последни данни", !stored && node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
-    [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
+    [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", coding ? undefined : node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
     ["Код от последното пускане", node.exitCode?.toString(), Hash],
     ["Инструменти", node.toolsCount?.toString() ?? (agent ? "Не се чете" : undefined), Wrench],
@@ -135,13 +138,15 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
           <h2 id="node-title" ref={title} tabIndex={-1} className="scroll-mt-24 text-3xl leading-tight font-bold break-words outline-none">
             {node.label}
           </h2>
-          <p className="text-soft">{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</p>
+          <p className="text-soft wrap-anywhere">{coding ? `${parent?.label ?? "Неразпределени"} · ${node.codingType ?? "Други"}` :
+            <>{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</>}</p>
           {agent && <AgentScore id={node.id} />}
         </div>
       </div>
 
       <div className="px-6 pt-4 pb-6">
-      <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>
+      {coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
+        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
@@ -150,6 +155,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {(state === "blocked" || state === "affected" || state === "snoozed") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
+          : coding ? "Няма потвърдено състояние. Връзката с Archestra не показва дали агентът е свободен."
           : node.answerCheck ? "Няма потвърден скорошен отговор. Наличието в каталога не е проверка."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}

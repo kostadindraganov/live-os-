@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { summarize } from "@/lib/state";
+import { factoryView } from "@/lib/coding";
 import { useLive, useTree } from "./live-store";
 import { Loading } from "./loading";
 import { NodeRow } from "./node-row";
@@ -11,6 +12,7 @@ import { useSeen } from "./use-seen";
 
 const loadActions = () => import("./problem-actions").then((m) => m.ProblemActions);
 const loadDetails = () => import("./node-details").then((m) => m.Details);
+const loadCoding = () => import("./coding-panel").then((m) => m.CodingPanel);
 
 type Select = (id: string | null) => void;
 
@@ -25,6 +27,8 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const tree = useTree();
   const { blocked, snoozed, unknown, withIssues, notConnected } = summarize(nodes, now);
   const rest = snoozed.length + unknown.length + withIssues.length;
+  // Keep the actual incident count, but do not spill individual workers onto the main screen.
+  const rows = [...new Set(blocked.map((n) => n.factory && n.parentId ? tree.byId.get(n.parentId) ?? n : n))];
 
   return (
     <section ref={ref} aria-labelledby="attention-title" data-critical={blocked.length} className="sheet p-6">
@@ -41,8 +45,12 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
         </p>
       ) : (
         <ul className="mt-2 divide-y divide-edge">
-          {blocked.slice(0, SHOWN).map((n) => <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n, now)}>
-            {Actions ? <Actions kind="node" id={n.id} label={n.label} row /> : <div className="h-15" />}</NodeRow>)}
+          {rows.slice(0, SHOWN).map((n) => {
+            const factory = factoryView(tree, n, now);
+            return factory ? <NodeRow key={n.id} node={{ ...n, state: "blocked" }} opener onSelect={onOpen} note={factory.label} />
+              : <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n, now)}>
+                {Actions ? <Actions kind="node" id={n.id} label={n.label} row /> : <div className="h-15" />}</NodeRow>;
+          })}
         </ul>
       )}
       <Link href="/channels/diagnostics" className="btn btn-plain mt-4 w-full">
@@ -52,15 +60,20 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   );
 }
 
-export function NodePanel({ doubt, selectedId, onSelect, onOpen }: {
+export function NodePanel({ doubt, selectedId, coding, onSelect, onOpen }: {
   doubt: string | null;
+  coding: boolean;
   selectedId: string | null;
   onSelect: Select;
   onOpen: (id: string) => void;
 }) {
   const tree = useTree();
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
-  const { part: Details, failed, retry } = useChunk(loadDetails, !!node);
+  const list = coding || (node?.factory && node.kind === "system");
+  const roster = useChunk(loadCoding, !!list);
+  const { part: Details, failed, retry } = useChunk(loadDetails, !!node && !list);
+  if (list) return roster.part ? <roster.part key={node?.id ?? "all"} node={node} select={onSelect} />
+    : <Loading failed={roster.failed} retry={roster.retry} close={() => onSelect(null)} />;
   if (node && Details) return <Details node={node} onSelect={onSelect} />;
   if (node) return <Loading failed={failed} retry={retry} close={() => onSelect(null)} />;
   return (

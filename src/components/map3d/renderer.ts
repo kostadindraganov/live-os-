@@ -45,7 +45,8 @@ export function makeRenderer(host: HTMLDivElement, onFailure: () => void) {
   }
 
   // Collect identical primitives across all the buildings: a single InstancedMesh for ALL pegs, six other shapes at most.
-  function compose({ sites, width, height }: Plan3D) {
+  function compose({ sites, width, height, coding }: Plan3D) {
+    const porcelain = new Color(0xf8fafc);
     const instances = new Map<Shape, { transform: Matrix4; tint: number }[]>();
     const root = new Object3D();
     const part = new Object3D();
@@ -60,7 +61,8 @@ export function makeRenderer(host: HTMLDivElement, onFailure: () => void) {
         part.rotation.set(rx, ry, rz);
         part.updateMatrix();
         if (!instances.has(shape)) instances.set(shape, []);
-        instances.get(shape)!.push({ transform: new Matrix4().multiplyMatrices(root.matrix, part.matrix), tint });
+        const paint = coding && !site.factory ? new Color(tint).lerp(porcelain, 0.78).getHex() : tint;
+        instances.get(shape)!.push({ transform: new Matrix4().multiplyMatrices(root.matrix, part.matrix), tint: paint });
       });
     }
     for (const [shape, parts] of instances) {
@@ -81,7 +83,7 @@ export function makeRenderer(host: HTMLDivElement, onFailure: () => void) {
       const { width, height, sites } = plan;
       const ratio = pixelRatio(width, height, window.devicePixelRatio);
       // Age labels, selection, polling the same snapshot and route motion cost no GPU redraws.
-      const key = JSON.stringify([width, height, ratio, sites.map((s) =>
+      const key = JSON.stringify([width, height, ratio, plan.coding, sites.map((s) =>
         [s.node.id, s.unit, s.x, s.y, s.diameter, s.active, s.state, s.pegs])]);
       if (previous === key) return;
       clear();

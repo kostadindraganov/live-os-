@@ -1,6 +1,6 @@
 "use client";
 
-import { Warehouse } from "lucide-react";
+import { CodeXml, Warehouse } from "lucide-react";
 import Link from "next/link";
 import { useChunk } from "./use-chunk";
 const loadGarage = () => import("./garage").then((m) => m.Garage);
@@ -56,13 +56,14 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   };
   const openOnMapId = selectedId ? mapAncestor(tree, selectedId)?.id : undefined;
   const parking = !selectedId && params.get("view") === "garage";
+  const coding = !selectedId && params.get("view") === "coding";
   const { part: Garage, failed: garageFailed, retry: retryGarage } = useChunk(loadGarage, parking);
   const stock = !selectedId && params.get("view") === "supplies";
   const scores = visibleScores(usePref("bots"));
-  const score = !selectedId && !away && !parking && !stock ? scores.find((id) => id === params.get("score")) : undefined;
+  const score = !selectedId && !away && !parking && !stock && !coding ? scores.find((id) => id === params.get("score")) : undefined;
   const { part: ScorePanel, failed: scoreFailed, retry: retryScore } = useChunk(loadScore, !!score);
   const { part: BriefPanel, failed: briefFailed, retry: retryBrief } = useChunk(loadBrief, away);
-  const panelKey = score ? `@${score}` : stock ? "@supplies" : parking ? "@garage" : away ? "@brief" : openOnMapId;
+  const panelKey = score ? `@${score}` : stock ? "@supplies" : parking ? "@garage" : coding ? "@coding" : away ? "@brief" : openOnMapId;
   const wasOpen = useRef<string | undefined>(undefined);
   useEffect(() => {
     const closed = wasOpen.current;
@@ -84,20 +85,22 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   }, [panelKey, selectedId]);
 
   // Esc closes the open panel, wherever the keyboard is.
-  const close = useEffectEvent(() => { if (selectedId !== null || away || parking || stock || score) select(null); });
+  const close = useEffectEvent(() => { if (selectedId !== null || away || parking || stock || score || coding) select(null); });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape" && !document.querySelector("dialog[open]")) close(); }; // a card above the panel closes first
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const { unknown, notConnected, blocked, stopped } = summarize(nodes, now);
+  const { unknown, notConnected, blocked, stopped: allStopped } = summarize(nodes, now);
+  // Workers stay inside their building, including when the whole factory is parked.
+  const stopped = allStopped.filter((n) => !n.factory || n.kind !== "agent");
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
-  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id]).length - MAX_EXTRA);
+  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !stopped.includes(n)).length - MAX_EXTRA);
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
   const open = panelKey !== undefined;
@@ -121,10 +124,11 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
           window.history.pushState(null, "", "/?view=brief");
         }} />}
         {/* Folded, not removed: a map that is drawn again would replay its last movements. */}
-        <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open}>
+        <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open} data-coding={coding}>
         <div className="mt-2">
-          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} garage={stopped.length > 0 && (
-            <button type="button" id="garage-open" aria-expanded={parking} title="Гараж" className="btn btn-plain mr-auto !px-3"
+          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} coding={coding} controls={<>
+          {stopped.length > 0 && (
+            <button type="button" id="garage-open" aria-expanded={parking} title="Гараж" className="btn btn-plain mr-auto px-3"
               onClick={() => {
                 if (parking) return select(null);
                 opener.current = "#garage-open";
@@ -133,7 +137,14 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
               <Warehouse aria-hidden="true" className="size-5 text-soft" /><span className="sr-only">Гараж, спрени: </span>
               <span key={stopped.length} className="num reveal font-bold">{stopped.length}</span>
             </button>
-          )} />
+          )}
+          {tree.top.some((n) => n.factory) && <button type="button" id="coding-open" aria-pressed={coding}
+            className="btn btn-plain px-3 !text-base tracking-tight aria-pressed:bg-ink! aria-pressed:text-white!" onClick={() => {
+              if (coding) return select(null);
+              opener.current = "#coding-open";
+              window.history.pushState(null, "", "/?view=coding");
+            }}><CodeXml className="size-5" aria-hidden="true" />Кодиращи агенти</button>}
+          </>} />
         </div>
         {hidden > 0 && (
           <p className="over-map mt-4">
@@ -157,7 +168,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
           : <Loading failed={garageFailed} retry={retryGarage} close={() => select(null)} />
           : away && report ? BriefPanel ? <BriefPanel report={report} offline={offline} select={select} close={() => select(null)} />
           : <Loading failed={briefFailed} retry={retryBrief} close={() => select(null)} />
-          : <NodePanel doubt={doubt} selectedId={selectedId} onSelect={select} onOpen={openFrom("row")} />}
+          : <NodePanel doubt={doubt} selectedId={selectedId} coding={coding} onSelect={select} onOpen={openFrom("row")} />}
         {/* Stays mounted behind an open part, so that it never comes back with old messages. */}
         <div hidden={open}><BelowMap latest={latest} report={report} offline={offline} onSupplies={() => {
           opener.current = "#supplies-open";

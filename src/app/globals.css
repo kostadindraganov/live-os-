@@ -158,6 +158,21 @@
 .map > svg { pointer-events: none; }
 .map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
 .map-node[data-core="true"] { --w: 37cqw; }
+.map-node[data-factory] { --cell: 46cqw; width: var(--cell); }
+[data-factory] { overflow-wrap: anywhere; }
+@media (max-width: 39.99rem) {
+  /* One row on a phone; retain the full switch name for assistive technology. */
+  #coding-open ~ [data-map-switch] { padding-inline: .75rem; }
+  #coding-open ~ [data-map-switch] svg { display: none; }
+  #coding-open ~ [data-map-switch] .mode-long { @apply sr-only; }
+}
+@media (max-width: 26rem) {
+  #coding-open svg { display: none; }
+  #coding-open, #garage-open:has(~ #coding-open) { padding-inline: .5rem; }
+}
+/* Keep the labels readable. The WebGL layer fades the same models in its instance colours. */
+.map-stage[data-coding="true"] [data-node]:not([data-factory]) { filter: grayscale(1); opacity: .82; }
+.map-stage[data-coding="true"] :is(.map-node:not([data-factory]) .bld, .map > svg, [data-testid="map3d"] > svg) { opacity: .28; }
 .map-unit { --w: 17cqw; --cell: 31cqw; }
 .map-node .bld { width: var(--w); height: auto; margin-top: calc(var(--w) * -110 / 180); }
 /* Names come from outside. Two lines at most, inside the building's own cell. The panel shows the rest. */
@@ -185,6 +200,7 @@
   .map-layer-narrow { display: none; }
   .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
   .map-node[data-core="true"] { --w: 25cqw; }
+  .map-node[data-factory] { --cell: 14cqw; }
   .map-unit { --w: 7.6cqw; --cell: 11.8cqw; }
   .map-sign { top: var(--wy); }
 }

@@ -145,6 +145,8 @@ export class Collector {
     if (node.kind !== "agent" || !node.key || !memory || memory.trouble) return node;
     const of = (agent: string) => (memory.facts ?? []).filter((f) => f.agent === agent).map(({ label, value }) => ({ label, value }));
     const [own, none] = [of(node.key), of("")];
+    // The usage endpoint need not cover external coding clients. Missing metrics are not measured zeroes.
+    if (node.factory && !own.length) return node;
     return none.length ? { ...node, stats: own.length ? own : none } : node;
   }
 
@@ -233,6 +235,17 @@ export class Collector {
 
   private digest(before: Memory, reading: Reading, observedAt: string): Omit<Memory, "readAt" | "fails" | "trouble" | "failingSince"> {
     const usedBefore = new Map(before.rows.map((r) => [r.id, r.lastUsedAt]));
+    const removed = new Set(reading.removed);
+    // A gateway can acquire or lose a matching profile. Transfer the baseline, not a second map entry.
+    const clients = new Map(before.rows.map((r) => [r.gatewayKey ?? r.key, r]));
+    for (const row of reading.rows) {
+      const caller = row.gatewayKey ?? row.key;
+      const prior = row.factory && caller && clients.get(caller);
+      if (prior && prior.id !== row.id) {
+        removed.add(prior.id);
+        if (!usedBefore.has(row.id)) usedBefore.set(row.id, prior.lastUsedAt);
+      }
+    }
     const hasProblem = (r: Row) => r.state === "blocked" || (r.state === "ok" && (r.issues ?? 0) > 0);
     const problems = new Map(before.rows.filter(hasProblem).map((r) => [`${r.state}:${r.id}`, r.problemSince ?? r.observedAt]));
     const stopped = new Map(before.rows.filter((r) => r.state === "stopped").map((r) => [r.id, r.stoppedSince ?? r.observedAt]));
@@ -251,7 +264,7 @@ export class Collector {
     const newest = (before.acts ?? []).map((a) => a.at).sort().at(-1);
     const news = before.readAt === null ? [] : fresh.filter((a) => a.server && (!newest || a.at > newest));
     const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
-    return { rows, removed: reading.removed, links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
+    return { rows, removed: [...removed], links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
   }
 
   /** The gateway of this program is used by nobody else. A server it calls was used by us if the time fits. */
@@ -340,7 +353,7 @@ export class Collector {
 
   /** Calls carry only the number of the agent. The name and the place on the map come from the list of agents. */
   private acts(nodes: Seen[]) {
-    const byKey = new Map(nodes.flatMap((n) => (n.key ? [[n.key, n] as const] : [])));
+    const byKey = new Map(nodes.flatMap((n) => [n.key, n.gatewayKey].flatMap((k) => k ? [[k, n] as const] : [])));
     const ownKey = nodes.find(this.isOwnGateway)?.key;
     // Our own reading, many times a minute, would bury what the others do.
     return this.sources.flatMap((s) => this.of(s).acts ?? []).filter((a) => !(a.agentKey && a.agentKey === ownKey)).map(({ agentKey, ...act }) => {
@@ -379,7 +392,7 @@ export class Collector {
     this.history.note(nodes.filter((n) => n.observedAt === startedAt), startedAt);
     const used = this.traffic(nodes, startedAt);
     const shown = nodes.map((n) => ({
-      ...n, unproven: undefined, key: undefined, marks: undefined, ...(used.has(n.id) ? { active: true, ...(used.get(n.id) ? { failed: true } : {}) } : {}),
+      ...n, unproven: undefined, key: undefined, gatewayKey: undefined, marks: undefined, ...(used.has(n.id) ? { active: true, ...(used.get(n.id) ? { failed: true } : {}) } : {}),
     }));
     // The rest is what we last knew, kept for the map to age. It is no news.
     this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);

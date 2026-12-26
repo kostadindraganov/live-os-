@@ -3,22 +3,26 @@
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
+import { codingStatus, factoryView, type FactoryView } from "@/lib/coding";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, isActive, stateOf } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark } from "./state-mark";
 
-function Line({ node, blockedInside = 0 }: { node: NodeView; blockedInside?: number }) {
+function Line({ node, blockedInside = 0, factory }: { node: NodeView; blockedInside?: number; factory?: FactoryView }) {
   const now = useLive((s) => s.now);
-  const state = stateOf(node, now);
-  const active = isActive(node, now);
+  const coding = factory ?? (node.factory && node.kind === "agent" ? codingStatus(node, now) : undefined);
+  const state = coding?.state ?? stateOf(node, now);
+  const active = coding?.working ?? isActive(node, now);
   return (
     <>
-      <StateMark state={state} active={active} />
-      <span className="min-w-0 flex-1 text-lg font-semibold break-words">{node.label}</span>
+      <StateMark state={factory?.mark ?? state} active={active} />
+      <span className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{node.label}
+        {node.codingType && <span className="block text-base font-normal text-soft">{node.codingType}</span>}
+      </span>
       <span className="text-right text-soft">
-        {blockedInside > 0 && <span className="block font-semibold text-blocked">{blockedInsideText(blockedInside)}</span>}
-        <span className="block">{active ? ACTIVE_LABEL : STATE_LABEL[state]}</span>
+        {blockedInside > 0 && !factory && <span className="block font-semibold text-blocked">{blockedInsideText(blockedInside)}</span>}
+        <span className="block">{coding?.label ?? (active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
         {node.observedAt && <span className="block"><Num>{`${state === "unknown" ? "Последно" : "Проверено"} ${ageText(node.observedAt, now)}`}</Num></span>}
       </span>
     </>
@@ -33,13 +37,14 @@ export function SystemsList() {
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">Всички системи</h1>
       <ul className="mt-6 divide-y divide-edge border-y border-edge">
         {tree.top.map((node) => {
-          const inside = descendants(tree, node.id);
+          const factory = factoryView(tree, node, now);
+          const inside = factory?.members.map((m) => m.node) ?? descendants(tree, node.id);
           const blocked = inside.filter((n) => stateOf(n, now) === "blocked").length;
           return (
             <li key={node.id}>
               <details name="system" className="group">
                 <summary className="flex min-h-16 list-none items-center gap-4 py-2 [&::-webkit-details-marker]:hidden">
-                  <Line node={node} blockedInside={blocked} />
+                  <Line node={node} factory={factory} blockedInside={blocked} />
                   <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="pb-6 pl-8">
@@ -54,7 +59,7 @@ export function SystemsList() {
                     ))}
                   </ul>
                   <Link href={`/?node=${encodeURIComponent(node.id)}`} className="mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
-                    Покажи {node.label} на картата
+                    {factory ? `Агенти: ${node.label}` : `Покажи ${node.label} на картата`}
                   </Link>
                 </div>
               </details>

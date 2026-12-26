@@ -1,11 +1,13 @@
 import type { NodeView, SourceLink } from "@/lib/contract";
+import { factoryView, type FactoryView } from "@/lib/coding";
 import { NARROW, WIDE, place } from "@/lib/layout";
 import { type NodeState, type Tree, dockOrder, isActive, mapAncestor, stateOf } from "@/lib/state";
-import { MAX_PEGS } from "../building";
+import { MAX_PEGS } from "../miniature";
 
 export type Peg = NodeState | "active";
 export interface Site {
   node: NodeView;
+  factory?: FactoryView;
   unit: boolean;
   state: NodeState;
   active: boolean;
@@ -26,7 +28,7 @@ export type Plan3D = ReturnType<typeof plan3D>;
 const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, active: 3, ok: 4, not_connected: 5 };
 
 /** A unit stands on its own. Neither its faults nor those of its children also belong on the hub. */
-function contents(tree: Tree, now: number, fresh: boolean, after: number) {
+function contents(tree: Tree, now: number, fresh: boolean, after: number, open?: string) {
   const inside = new Map<string, NodeView[]>();
   for (const child of tree.byId.values()) {
     const parent = mapAncestor(tree, child.id);
@@ -38,6 +40,12 @@ function contents(tree: Tree, now: number, fresh: boolean, after: number) {
   const signal = (node: NodeView): Peg => fresh && isActive(node, now) && node.observedAt && Date.parse(node.observedAt) > after
     ? "active" : stateOf(node, now);
   return (node: NodeView) => {
+    const factory = factoryView(tree, node, now);
+    if (factory) {
+      const pins = open === node.id || open === "coding" ? factory.members.slice(0, MAX_PEGS) : [];
+      return { node, factory, state: factory.state, active: false, blocked: factory.problems, issues: 0,
+        pegs: pins.map((m): Peg => m.working ? "active" : m.state) };
+    }
     const children = inside.get(node.id) ?? [];
     const all = [node, ...children];
     return {
@@ -68,7 +76,7 @@ function routes(sites: Site[], links: SourceLink[], fresh: boolean) {
 }
 
 /** Keep the familiar positions. Page the dock instead of allocating a phone-sized GPU surface per row. */
-export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: boolean, width: number, page: number, after = 0) {
+export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: boolean, width: number, page: number, after = 0, open?: string) {
   const narrow = width < 560;
   const layout = narrow ? NARROW : WIDE;
   const placed = place(layout, tree.top.filter((n) => stateOf(n, now) !== "stopped").map((node) => node.id));
@@ -78,7 +86,7 @@ export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: bool
   const pages = Math.max(1, Math.ceil(units.length / perPage));
   const index = Math.min(page, pages - 1);
   const group = units.slice(index * perPage, (index + 1) * perPage);
-  const content = contents(tree, now, fresh, after);
+  const content = contents(tree, now, fresh, after, open);
   const cell = width / (narrow ? 3 : 5);
   const diameter = Math.round(Math.min(cell * 0.81, 122));
   // Two lines each for a name and a stale/blocked status, plus a gap between touch targets.
@@ -90,11 +98,13 @@ export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: bool
     const at = placed.spots.get(node.id);
     if (!at) continue;
     const core = node.id === "archestra";
-    const d = core ? Math.round(Math.min(width * 0.32, diameter * 1.82)) : diameter;
+    // The clear aisle between a station and the larger hub is narrower than a normal cell.
+    const room = node.factory ? Math.floor(width * (narrow ? 0.46 : 0.134)) : Math.floor(cell * 0.96);
+    const d = core ? Math.round(Math.min(width * 0.32, diameter * 1.82)) : Math.min(diameter, room);
     const artHeight = Math.ceil(d * 0.94);
     const top = Math.round(ground * at.y / 100 - (artHeight + caption) / 2);
     sites.push({ ...content(node), unit: false, diameter: d, artHeight, top,
-      width: core ? d + 2 : Math.floor(cell * 0.96),
+      width: core ? d + 2 : room,
       x: width * at.x / 100, y: top + artHeight - d * 0.36 });
   }
   const dockTop = ground + 80;
@@ -107,7 +117,7 @@ export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: bool
       x: width * ((i % cols) + 0.5) / cols, y: top + plug * 0.64 });
   });
   const height = units.length ? dockTop + Math.ceil(group.length / cols) * row : ground;
-  return { width, height, ground, sites, narrow, roads: routes(sites, links, fresh),
+  return { width, height, ground, sites, narrow, coding: open === "coding", roads: routes(sites, links, fresh),
     trunk: width * (narrow ? 1 / 3 : 0.4), dockTrunk: width * Math.round(cols * 0.36) / cols,
     index, pages, total: units.length,
     problems: units.filter((node) => stateOf(node, now) === "blocked").length,

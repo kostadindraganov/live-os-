@@ -22,13 +22,23 @@ Deployed on ops-scripts 2026-12-25.
 | Backup file | `backups.json` in `COLLECTOR_FACTS_DIR`, see [`docs/BACKUPS.md`](../docs/BACKUPS.md) | None |
 | Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
 
-A new bot/client MCP gateway the collector can see stands on the map by itself, with a line to
+Except for [coding agents](#coding-agents), a new bot/client MCP gateway the collector can see stands on the map by itself, with a line to
 Archestra: no manual list. A gateway in personal scope without a read grant for the collector's
 account is not visible to it and cannot be invented: create new gateways with organization
 read/use grants (or grant the collector account read) and they appear within a minute.
 
 What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
 Archestra, 9Router and TrueForge do not report whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
+
+## Coding agents
+
+`/api/agents` is read on the existing one-minute cycle. No new endpoint, grant, probe or write.
+`coding.mts` reads these optional fields directly, from metadata or from key/value labels:
+
+- Set `factory` on the gateway or agent: `codeden` (also `kokimoto-SF`, `CODE-FACTORY`) or `marshal` (`Kokimoto Factory`). `codingType` is the display group, e.g. `Claude Code`. Explicit ownership beats the fallback.
+- The five exact legacy aliases `sf-claude`, `sf-codex`, `sf-opencode`, `sf-cursor`, `sf-agy` belong to CodeDen. Any other `sf-` name only suggests coding. Unrecognised ownership and coding workers without a home go to **Неразпределени**, never another building. Ordinary clients still stand on their own.
+- If both records exist, use the same `codingAgentId` or an explicit `gatewayId` / `gatewaySlug` on the agent or `agentId` on the gateway. An exact shared ID or slug also works. A type alone never merges two workers. Both callers resolve to the agent in the log; only one row and the later `lastUsedAt` are shown.
+- The operator has parked **Kokimoto Factory**. Set `factoryStatus: running` on a member to report the factory's return, or `stopped` to park either building. An explicit stop takes priority. The garage shows one building, not one entry per worker. Individual `idle` / `ready` is free, not stopped. Missing or old runtime evidence is unknown. Only measured traffic can animate a link.
 
 ## Archestra: reads and coverage
 
@@ -123,7 +133,7 @@ A line is active for one snapshot, about a minute, and its stream plays once, fo
 - Archestra writes `lastUsedAt` at most every 30 seconds, so several calls are one stream.
 - An approval has no signal of its own: a request that only waits moves no data. The call to Notify that carries it counts if it goes through Archestra.
 - 9Router has no line: Archestra does not reach it through MCP.
-- Agents have no line. They work inside Archestra.
+- Internal agents have no line. Coding agents share their factory's single line to Archestra.
 
 ## Scripts
 

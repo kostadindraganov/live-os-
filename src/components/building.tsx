@@ -1,5 +1,5 @@
-import type { CSSProperties, ReactNode } from "react";
-import type { NodeState } from "@/lib/state";
+import type { ReactNode } from "react";
+import { BuildingArt } from "./miniature";
 
 /**
  * Isometric porcelain buildings drawn as plain SVG. Every pillar has its own
@@ -231,6 +231,24 @@ const SHAPES: Record<string, ReactNode> = {
       </g>
     </>
   ),
+  "factory/codeden": [-1, 0, 1].map((i) => {
+    const x = 23 * i - 11, h = 32 - 8 * i;
+    return <g key={i}>
+      <Box x={x} y={-29} w={22} d={58} h={h} />
+      <Box x={x + 1} y={-26} z={h} w={19} d={52} h={5} />
+      <OnLeft x={x + 4} w={14} y={29} z={7} h={h - 14} />
+      {[-24, -6, 12].map((y) => <OnRight key={y} y={y} d={12} x={x + 22} z={h - 10} h={6} />)}
+    </g>;
+  }),
+  "factory/marshal": <>
+    <Drum x={-16} y={-16} r={16} h={51} />
+    <Drum x={-16} y={-16} z={51} r={21} h={9} />
+    {[-33, 1].map((x) => <g key={x}>
+      <Box x={x} y={-11} w={32} d={40} h={24} />
+      <Gable x={x} y={-11} z={24} w={32} d={40} h={14} />
+      <OnLeft x={x + 7} w={18} y={29} z={0} h={16} />
+    </g>)}
+  </>,
   // A plug: something connected to Archestra.
   mcp: (
     <>
@@ -251,54 +269,17 @@ const SHAPES: Record<string, ReactNode> = {
   ),
 };
 
-export interface Peg { id: string; state: NodeState; active: boolean }
-export const MAX_PEGS = 12;
+const plate = (
+  <>
+    <polygon className="ground-shadow" points={poly(P(-46, -40, -14), P(60, -40, -14), P(60, 62, -14), P(-46, 62, -14))} />
+    <g className="base"><Box x={-50} y={-50} z={-9} w={100} d={100} h={9} plate /></g>
+  </>
+);
 
-/** One peg per child along the front edges. Stopped ones come first so they are never cut off. */
-function Pegs({ pegs }: { pegs: Peg[] }) {
-  return pegs.slice(0, MAX_PEGS).map((peg, i) => {
-    const [x, y] = i < 6 ? [-40 + i * 13, 40] : [40, 27 - (i - 6) * 13];
-    const [cx, cy] = [R((x - y) * COS), R((x + y) * 0.5)];
-    return (
-      <g key={peg.id} className="peg" data-state={peg.state} data-active={peg.active}>
-        <path className="ps" d={`M${cx - 5},${cy - 6} L${cx - 5},${cy} A5,2.9 0 0 0 ${cx + 5},${cy} L${cx + 5},${cy - 6} Z`} />
-        <ellipse className="pt" cx={cx} cy={cy - 6} rx={5} ry={2.9} />
-      </g>
-    );
-  });
-}
-
-/** A glaze of its own for every connected system. No reds: red means stopped. No cobalt: that means working now. No brown or amber. */
-const GLAZE: Record<string, string> = {
-  archestra: "#c05bd0", brain: "#8b66d8", register: "#43a35f", corpus: "#17a2b8", omnigraph: "#8fae2b",
-  ninerouter: "#4ba3dd", baalda: "#e07fb8", trueforge: "#64b98f", nod: "#4f94a3", openmausbot: "#7b83cf",
-  "ops-scripts": "#279c80", coolify: "#9a78d4", proxmox: "#5f7ea6", vault: "#77839a",
-};
-const SPARE = ["#2fa9a0", "#7f6fd6", "#5aa845", "#c77ad8", "#a95fc4", "#3b93b5", "#5f8fc4", "#6d9a7f"];
-/** The same name always gets the same colour. */
-export const glazeOf = (id: string) =>
-  GLAZE[id] ?? SPARE[[...id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) >>> 0, 7) % SPARE.length]!;
-
-export function Building({ id, shape = id, state, active, pegs = [] }: {
-  id: string;
-  shape?: string;
-  state: NodeState;
-  active: boolean;
-  pegs?: Peg[];
-}) {
-  return (
-    <svg className="bld" style={{ "--glaze": glazeOf(id) } as CSSProperties} data-state={state} data-active={active} viewBox="-90 -110 180 170" aria-hidden="true" focusable="false">
-      <polygon className="ground-shadow" points={poly(P(-46, -40, -14), P(60, -40, -14), P(60, 62, -14), P(-46, 62, -14))} />
-      <g className="base"><Box x={-50} y={-50} z={-9} w={100} d={100} h={9} plate /></g>
-      {SHAPES[shape] ?? SHAPES.other}
-      <Pegs pegs={pegs} />
-    </svg>
-  );
-}
-
-/** Shared gradients. Rendered once per page. */
-export function BuildingDefs() {
-  return (
+/** Keep the fixed geometry out of the map's JS. The sign-in screen only needs the central hall. */
+export function BuildingDefs({ children, login = false }: { children: ReactNode; login?: boolean }) {
+  const forms = login ? { plate, archestra: SHAPES.archestra } : { plate, ...SHAPES };
+  return <>
     <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
       <defs>
         {/* Light and shadow only, laid over the glaze. */}
@@ -320,5 +301,6 @@ export function BuildingDefs() {
         </radialGradient>
       </defs>
     </svg>
-  );
+    <BuildingArt forms={forms}>{children}</BuildingArt>
+  </>;
 }
