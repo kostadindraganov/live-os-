@@ -42,6 +42,8 @@ export async function request(url: string, headers: Record<string, string>, body
   }
   const { status } = response;
   if (status === 401 || status === 403) throw new ReadError("denied", `answered ${status}`);
+  // Our probe proxy heard a "no" from 9Router. A refusal is not a route that is down.
+  if (status === 502 && response.headers.get("x-liveos-upstream") === "refused") throw new ReadError("denied", "refused behind the probe proxy");
   if (status >= 500) throw new ReadError("unreachable", `answered ${status}`, status);
   if (!response.ok) throw new ReadError("unreadable", `answered ${status}`);
   return { text: Buffer.concat(chunks).toString("utf8"), headers: response.headers };

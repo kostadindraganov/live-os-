@@ -250,8 +250,41 @@ export async function archestraSkills(t: Target): Promise<Reading> {
 
 export type LogScope = "own" | "admin" | "unknown";
 
-/** Only grants for this caller in this poll. Account lists and scoped resource permissions do not prove log access. */
-async function logGrants(t: Target): Promise<Json[]> {
+/** Which role the operator says our key has. `account` lets the key prove it. */
+export interface RoleClaim { id: string; name: string; account?: string }
+
+/** Archestra makes the fixed `role` of a custom role from its first name: "live-os-collector" is stored as "live_os_collector". */
+const roleKey = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+
+/** The role of the service account that owns our key, told by the key itself: Archestra shows the first 16 characters of each of its keys. */
+async function ownRole(t: Target, account: string): Promise<string | undefined> {
+  const found = await getJson(`${t.url}/api/service-accounts/${encodeURIComponent(account)}`, archestraHeaders(t));
+  if (!isObject(found) || found.id !== account || found.disabled !== false || typeof found.role !== "string" || !Array.isArray(found.tokens)) return undefined;
+  const start = t.key.slice(0, 16);
+  const ours = start.length === 16 && found.tokens.some((k) => isObject(k) && k.disabled === false && k.tokenStart === start);
+  return ours ? found.role : undefined;
+}
+
+/**
+ * What the role of our key grants, from GET /api/roles/:roleId (needs ac:read): `{ id, role, permission: { log: [...] }, ... }`.
+ * The path takes the id of the role. Its fixed name must be the expected one as well, so an id that was
+ * copied from another role proves nothing. A role without ac:read cannot be the one our key has just read it with.
+ * With `account` the key must also be shown to have this very role. If that fails, the word of the operator is not used instead.
+ */
+async function roleRights(t: Target, { id, name, account }: RoleClaim): Promise<Json | undefined> {
+  const found = await getJson(`${t.url}/api/roles/${encodeURIComponent(id)}`, archestraHeaders(t));
+  if (!isObject(found) || found.id !== id || !isObject(found.permission)) return undefined;
+  if (found.role !== name && found.role !== roleKey(name)) return undefined;
+  if (account && await ownRole(t, account) !== found.role) return undefined;
+  const { ac } = found.permission;
+  return Array.isArray(ac) && ac.includes("read") ? found.permission : undefined;
+}
+
+/**
+ * Only grants for this caller in this poll. Account lists and scoped resource permissions do not prove log access.
+ * What Archestra says about the caller itself always comes first. The role the operator names is read only when it says nothing.
+ */
+async function logGrants(t: Target, claim?: RoleClaim): Promise<Json[]> {
   const headers = archestraHeaders(t);
   try {
     const rights = await getJson(`${t.url}/api/user/permissions`, headers);
@@ -260,8 +293,12 @@ async function logGrants(t: Target): Promise<Json[]> {
     // http.mts reports a missing member (404) as unreadable. Do not retry a denied or unreachable source.
     if (!(error instanceof ReadError) || error.trouble !== "unreadable") return [];
     // Empty sources are not proof of either admin or own-only.
-    const sources = await getJson(`${t.url}/api/user/permission-sources`, headers, AbortSignal.timeout(2_000)).catch(() => null);
+    const sources = await getJson(`${t.url}/api/user/permission-sources`, headers, AbortSignal.timeout(2_000)).catch(() => []);
     if (!Array.isArray(sources)) return [];
+    if (!sources.length) {
+      const named = claim && await roleRights(t, claim).catch(() => undefined);
+      return named ? [named] : [];
+    }
     const grants: Json[] = [];
     for (const source of sources) {
       if (!isObject(source) || typeof source.role !== "string" || !source.role.trim() || !isObject(source.permissions)) return [];
@@ -271,8 +308,8 @@ async function logGrants(t: Target): Promise<Json[]> {
   }
 }
 
-export async function archestraLogScopes(t: Target): Promise<Record<Act["from"], LogScope>> {
-  const grants = await logGrants(t);
+export async function archestraLogScopes(t: Target, claim?: RoleClaim): Promise<Record<Act["from"], LogScope>> {
+  const grants = await logGrants(t, claim);
   const scopeFor = (resource: "log" | "guardrailsLog"): LogScope => {
     const actions = new Set<string>();
     for (const rights of grants) {
