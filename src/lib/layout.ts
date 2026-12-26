@@ -39,8 +39,13 @@ export const WIDE: Plan = {
     trueforge: { x: 10, y: 2.5 }, baalda: { x: 90, y: 2.5 },
     "ops-scripts": { x: 30, y: 3.5 }, coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 }, vault: { x: 90, y: 3.5 },
   },
-  extra: [{ x: 10, y: 3.5 }, { x: 50, y: 4.5 }],
-  extraRows: 1,
+  extra: [
+    { x: 10, y: 3.5 },
+    { x: 10, y: 4.5 }, { x: 30, y: 4.5 }, { x: 50, y: 4.5 }, { x: 70, y: 4.5 }, { x: 90, y: 4.5 },
+    { x: 10, y: 5.5 }, { x: 30, y: 5.5 }, { x: 50, y: 5.5 }, { x: 70, y: 5.5 }, { x: 90, y: 5.5 },
+    { x: 10, y: 6.5 },
+  ],
+  extraRows: 3,
   dock: { cols: 8, shown: 16, head: 0.75, row: 0.85, tail: 0.4, trunk: 37.5 },
 };
 
@@ -55,12 +60,17 @@ export const NARROW: Plan = {
     "ops-scripts": { x: 17, y: 3.5 }, vault: { x: 50, y: 3.5 }, ninerouter: { x: 83, y: 3.5 },
     coolify: { x: 17, y: 4.5 }, proxmox: { x: 50, y: 4.5 }, baalda: { x: 83, y: 4.5 },
   },
-  extra: [{ x: 17, y: 5.5 }, { x: 50, y: 5.5 }],
-  extraRows: 1,
+  extra: [
+    { x: 17, y: 5.5 }, { x: 50, y: 5.5 }, { x: 83, y: 5.5 },
+    { x: 17, y: 6.5 }, { x: 50, y: 6.5 }, { x: 83, y: 6.5 },
+    { x: 17, y: 7.5 }, { x: 50, y: 7.5 }, { x: 83, y: 7.5 },
+    { x: 17, y: 8.5 }, { x: 50, y: 8.5 }, { x: 83, y: 8.5 },
+  ],
+  extraRows: 4,
   dock: { cols: 3, shown: 9, head: 0.6, row: 0.72, tail: 0.35, trunk: 33.3 },
 };
 
-export const MAX_EXTRA = 2;
+export const MAX_EXTRA = 12;
 /** Between the last row of systems and the sign of the dock, in rows. */
 const SIGN_GAP = 0.25;
 
@@ -79,7 +89,8 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
     const spot = plan.spots[id] ?? plan.extra[extras.indexOf(id)];
     if (spot) spots.set(id, spot);
   }
-  const main = [...spots.values()].some((s) => s.y > plan.rows) ? plan.rows + plan.extraRows : plan.rows;
+  const lowest = Math.max(plan.rows, ...[...spots.values()].map((s) => Math.ceil(s.y + 0.5)));
+  const main = Math.min(lowest, plan.rows + plan.extraRows);
   const { cols, shown, head, row, tail } = plan.dock;
   const docked = showAll ? units : units.slice(0, shown);
   docked.forEach((id, i) => spots.set(id, {
