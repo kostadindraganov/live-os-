@@ -36,7 +36,8 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `parentId` | no | The item it sits under. Missing or unknown puts it at the top level of the map. |
 | `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 14 known systems: they keep their own names. |
 | `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store` `skill`. Anything else shows as "Друго". |
-| `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (stopped, neutral statistic, never red). Never send "unknown": Live OS works it out from `observedAt`. |
+| `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (off, not a failure for optional systems). CORE stops become blocked except for Nod and OpenMausBot; explicit CORE removal is a failure. |
+| `power`, `garageId` | no | `running`, `stopped` or `unknown` from the [VM checks](../collector/README.md#2d-garage). Unknown power does not move a node. Only the linked stopped representative with `garageId === id` counts. Companions use its ID. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
 | `factory` | no | Coding building or worker: `codeden`, `marshal` or `unassigned`. See [collector mapping](../collector/README.md#coding-agents). |
@@ -61,7 +62,7 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
   one row for `observedAt`. The same goes for an `observedAt` more than 2 minutes after its own `generatedAt`. What was
   refused stays refused, however often it is sent again: send a new check with a correct time. The last good state stays
   and ages. Keep NTP running on ops-scripts.
-- **Removed items** disappear after 3 newer snapshots without them.
+- **Removed items** disappear immediately on an explicit removal or after 3 newer clean snapshots without them (one for stopped items). CORE stays visible.
 - **One bad row** is refused, and the site says how many. The rest is used. If the row has a usable `id`, that item
   keeps its last good state and ages. A bad row never counts as a removal. Send no `null`: leave the field out.
 - **Nothing readable**, or a bad envelope, keeps the previous state and shows "Данните от източника не се четат".

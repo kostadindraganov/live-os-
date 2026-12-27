@@ -219,6 +219,16 @@ const SHAPES: Record<string, ReactNode> = {
       {[10, 22, 33].map((z) => <OnLeft key={z} x={6} w={16} y={14} z={z} h={4} />)}
     </>
   ),
+  // A low double bay and two ribbed shutters. Like the other landmarks, sent as static artwork.
+  garage: <>
+    <Box x={-35} y={-31} w={66} d={62} h={30} />
+    <Gable x={-35} y={-31} z={30} w={66} d={62} h={16} />
+    {[-26, 2].map((y) => <g key={y}>
+      <OnRight y={y} d={24} x={31} z={0} h={24} />
+      {[6, 12, 18].map((z) => <path key={z} stroke="white" strokeWidth={1.6} d={`M${P(31, y, z)} L${P(31, y + 24, z)}`} />)}
+    </g>)}
+    <OnLeft x={-29} y={31} w={53} z={15} h={8} />
+  </>,
   // Thick walls, one round door.
   vault: (
     <>

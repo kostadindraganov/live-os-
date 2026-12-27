@@ -24,6 +24,8 @@ export interface Row {
   blockedBy?: string;
   independentFault?: true;
   stoppedSince?: string;
+  garageId?: string;
+  power?: "running" | "stopped" | "unknown";
   problemSince?: string;
   about?: string;
   role?: string;
@@ -75,6 +77,8 @@ export interface Item {
 export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
   work?: WorkSource;
   storage?: Partial<Record<StorageRoot, StorageReading>>;
+  /** Used within this cycle only. Not included in the snapshot or the saved inventory. */
+  guests?: import("./garage.mts").Guest[];
   acts?: Act[];
   /** Plain numbers about this part of Archestra. With `agent` they are of that agent only, "" is for the agents that did nothing. */
   facts?: { label: string; value: string; agent?: string }[];
@@ -1057,5 +1061,12 @@ export async function proxmox(t: Target): Promise<Reading> {
       ...guestStats(guests),
     ],
   });
-  return { rows, links: [{ from: "archestra", to: "proxmox", active: false }], storage: { proxmox: proxmoxInventory(resources) } };
+  const online = new Set(nodes.filter((n) => n.status === "online").map((n) => n.node));
+  return { rows, links: [{ from: "archestra", to: "proxmox", active: false }], storage: { proxmox: proxmoxInventory(resources) },
+    guests: guests.flatMap((g) => {
+      const id = count(g.vmid);
+      if (!id || g.template === 1 || g.template === true) return [];
+      const state = online.has(g.node) && (g.status === "running" || g.status === "stopped") ? g.status : undefined;
+      return [{ id, name: typeof g.name === "string" ? g.name : "", state }];
+    }) };
 }

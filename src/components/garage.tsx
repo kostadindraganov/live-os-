@@ -2,7 +2,7 @@
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import type { NodeView } from "@/lib/contract";
-import { KIND_LABEL } from "@/lib/state";
+import { KIND_LABEL, stateOf } from "@/lib/state";
 import { NodeRow } from "./node-row";
 import { factoryView } from "@/lib/coding";
 import { useLive, useTree } from "./live-store";
@@ -21,10 +21,11 @@ export function Garage({ rows, select, close }: { rows: NodeView[]; select: (id:
       <h2 ref={heading} tabIndex={-1} id="garage-title" className="text-2xl font-bold outline-none">Гараж <span className="num">{rows.length}</span></h2>
       <button className="grid size-12 place-items-center rounded-full hover:bg-white" type="button" aria-label="Затвори" onClick={close}><X aria-hidden="true" /></button>
     </div>
-    <p className="text-soft">{rows.length ? "Изключени възли. Първо наблюдение на спирането, час в София." : "Няма потвърдени спрени възли."}</p>
+    <p className="text-soft">{rows.length ? "Свързани с Archestra. Начало на спирането по софийско време." : "Няма потвърдени спрени възли."}</p>
     <ul className="mt-4 divide-y divide-edge">{rows.toSorted((a, b) => (b.stoppedSince ?? "").localeCompare(a.stoppedSince ?? "")).map((n) => {
       const factory = factoryView(tree, n, now);
-      const name = factory ? `Спряна · Агенти: ${factory.total}` : KIND_LABEL[n.kind][0];
+      const name = stateOf(n, now) === "unknown" ? "Неизвестно · последно спряно"
+        : factory ? `Спряна · Агенти: ${factory.total}` : KIND_LABEL[n.kind][0];
       return <NodeRow key={n.id} node={n} onSelect={select}
         note={`${name} · ${n.stoppedSince ? `от ${format.format(Date.parse(n.stoppedSince))}` : "началото не се чете"}`} />;
     })}</ul>

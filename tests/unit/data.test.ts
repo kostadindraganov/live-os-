@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { logProblems, visibility } from "@/components/archestra-log";
 import type { ActionEvent, NodeView, Sight } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
-import { PILLAR_IDS } from "@/lib/pillars";
+import { CORE_IDS, PILLAR_IDS } from "@/lib/pillars";
 import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, verdict } from "@/lib/state";
 import { headline as brief } from "@/lib/state";
 import { scrub } from "@/server/scrub";
@@ -34,6 +34,33 @@ describe("snapshot keeper", () => {
     expect(nodes.map((n) => n.id)).toEqual([...PILLAR_IDS]);
     expect(nodes.every((n) => stateOf(n, T0) === "not_connected")).toBe(true);
     expect(verdict(nodes, T0, null)).toBe("Още няма свързани системи");
+  });
+
+  it("protects every CORE on stopped, fault and removal; only the two switched-off operators are grey", () => {
+    expect([...CORE_IDS].sort()).toEqual(PILLAR_IDS.filter((id) => id !== "trueforge" && id !== "vault").sort());
+    const k = new SnapshotKeeper();
+    for (const [m, state] of ["stopped", "blocked", "removed"].entries()) {
+      const now = T0 + m * 60_000;
+      const doc = state === "removed" ? { ...snap(m, []), removed: CORE_IDS } : snap(m,
+        CORE_IDS.map((id) => node(id, { observedAt: iso(now), state, active: state === "stopped", parentId: "archestra", garageId: id })));
+      put(k, doc);
+      for (const id of CORE_IDS) {
+        const n = get(k, id)!;
+        expect(n.parentId).toBeNull();
+        expect(n.garageId).toBeUndefined();
+        expect(n.active).toBe(false);
+        expect(stateOf(n, now)).toBe(state === "stopped" && ["nod", "openmausbot"].includes(id) ? "stopped" : "blocked");
+      }
+    }
+  });
+
+  it("rejects garage placement for a standalone service, a child app and a coding worker", () => {
+    const k = new SnapshotKeeper();
+    const stopped = { state: "stopped", power: "stopped" };
+    put(k, snap(0, [node("app", { kind: "service", parentId: "coolify", garageId: "app", ...stopped }),
+      node("loose", { kind: "client", garageId: "loose", ...stopped }), node("worker", { factory: "codeden", garageId: "worker", ...stopped })],
+    [{ from: "archestra", to: "worker" }]));
+    expect(k.view().nodes.some((n) => n.garageId)).toBe(false);
   });
 
   it("adds a newly installed MCP server without any code change", () => {
@@ -188,6 +215,7 @@ describe("layout", () => {
       expect(spots.has("factory/codeden") && spots.has("factory/marshal")).toBe(true);
       expect([...PILLAR_IDS.filter((id) => id !== "vault"), ...fresh.slice(0, 12)].every((id) => spots.has(id))).toBe(true);
       expect(spots.has("new-13")).toBe(false);
+      expect([plan.garage, ...plan.extra, ...Object.values(plan.spots)].filter((s) => s.x === plan.garage.x && s.y === plan.garage.y)).toHaveLength(1);
       const ops = plan.spots["ops-scripts"]!, hub = plan.spots.archestra!, router = plan.spots.ninerouter!;
       expect(ops.x).toBeGreaterThan(hub.x);
       expect(Math.abs(ops.x - router.x)).toBeLessThanOrEqual(17);

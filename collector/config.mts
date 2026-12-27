@@ -149,7 +149,7 @@ export function readConfig(env: Env): Config {
   if (certificateHosts.length > 60 || certificateHosts.some((h) => !/^[a-z0-9](?:[a-z0-9.-]{0,98}[a-z0-9])?$/.test(h))) throw new Error("COLLECTOR_CERT_HOSTS must be a list of host names");
   const guests = new Map<number, string[]>();
   for (const pair of (env.COLLECTOR_GUESTS ?? "").split(",").map((p) => p.trim()).filter(Boolean)) {
-    const [, id, system] = /^(\d{2,9})=([a-z0-9][a-z0-9-]{0,59})$/.exec(pair) ?? [];
+    const [, id, system] = /^(\d{2,9})=([a-z0-9][a-z0-9._:\/-]{0,119})$/i.exec(pair) ?? [];
     if (!id || !system) throw new Error("COLLECTOR_GUESTS must be a list like 102=coolify,143=brain");
     guests.set(Number(id), [...(guests.get(Number(id)) ?? []), system]);
   }

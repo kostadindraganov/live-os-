@@ -1,6 +1,6 @@
 "use client";
 
-import { CodeXml, Warehouse } from "lucide-react";
+import { CodeXml } from "lucide-react";
 import Link from "next/link";
 import { useChunk } from "./use-chunk";
 const loadGarage = () => import("./garage").then((m) => m.Garage);
@@ -92,15 +92,14 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const { unknown, notConnected, blocked, stopped: allStopped } = summarize(nodes, now);
-  // Workers stay inside their building, including when the whole factory is parked.
-  const stopped = allStopped.filter((n) => !n.factory || n.kind !== "agent");
+  const { unknown, notConnected, blocked } = summarize(nodes, now);
+  const stopped = nodes.filter((n) => n.garageId === n.id);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
-  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !listOnly(n.id) && !stopped.includes(n)).length - MAX_EXTRA);
+  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !listOnly(n.id) && !n.garageId).length - MAX_EXTRA);
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
   const open = panelKey !== undefined;
@@ -127,17 +126,6 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
         <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open} data-coding={coding}>
         <div className="mt-2">
           <div className="over-map mb-2 flex flex-wrap items-center justify-end gap-2 empty:hidden sm:gap-4">
-          {stopped.length > 0 && (
-            <button type="button" id="garage-open" aria-expanded={parking} title="Гараж" className="btn btn-plain mr-auto px-3"
-              onClick={() => {
-                if (parking) return select(null);
-                opener.current = "#garage-open";
-                window.history.pushState(null, "", "/?view=garage");
-              }}>
-              <Warehouse aria-hidden="true" className="size-5 text-soft" /><span className="sr-only">Гараж, спрени: </span>
-              <span key={stopped.length} className="num reveal font-bold">{stopped.length}</span>
-            </button>
-          )}
           {tree.top.some((n) => n.factory) && <button type="button" id="coding-open" aria-pressed={coding}
             className="btn btn-plain px-3 !text-base tracking-tight aria-pressed:bg-ink! aria-pressed:text-white!" onClick={() => {
               if (coding) return select(null);
@@ -145,7 +133,12 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
               window.history.pushState(null, "", "/?view=coding");
             }}><CodeXml className="size-5" aria-hidden="true" />Кодиращи агенти</button>}
           </div>
-          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} coding={coding} />
+          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} coding={coding}
+            garage={{ count: stopped.length, expanded: parking, open: () => {
+              if (parking) return select(null);
+              opener.current = "#garage-open";
+              window.history.pushState(null, "", "/?view=garage");
+            } }} />
         </div>
         {hidden > 0 && (
           <p className="over-map mt-4">

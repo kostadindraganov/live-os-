@@ -31,7 +31,7 @@ function Pegs({ pegs }: { pegs: Peg[] }) {
 const GLAZE: Record<string, string> = {
   archestra: "#c05bd0", brain: "#8b66d8", register: "#43a35f", corpus: "#17a2b8", omnigraph: "#8fae2b",
   ninerouter: "#4ba3dd", baalda: "#e07fb8", trueforge: "#64b98f", nod: "#4f94a3", openmausbot: "#7b83cf",
-  "ops-scripts": "#279c80", coolify: "#9a78d4", proxmox: "#5f7ea6", vault: "#77839a",
+  "ops-scripts": "#279c80", coolify: "#9a78d4", proxmox: "#5f7ea6", vault: "#77839a", garage: "#7790aa",
   "factory/codeden": "#0ba99c", "factory/marshal": "#a669ce",
 };
 const SPARE = ["#2fa9a0", "#7f6fd6", "#5aa845", "#c77ad8", "#a95fc4", "#3b93b5", "#5f8fc4", "#6d9a7f"];

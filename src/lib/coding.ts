@@ -24,7 +24,7 @@ export function factoryView(tree: Tree, node: NodeView, now: number) {
   const problems = count("blocked");
   const own = stateOf(node, now);
   const worst = (["blocked", "affected", "snoozed", "unknown"] as const).find((s) => count(s));
-  const state: NodeState = own !== "ok" ? own : worst ?? (total ? "ok" : "unknown");
+  const state: NodeState = own === "unknown" && problems ? "blocked" : own !== "ok" ? own : worst ?? (total ? "ok" : "unknown");
   const stopped = count("stopped");
   // A stopped worker deserves a pause mark but must not park its entire building.
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;

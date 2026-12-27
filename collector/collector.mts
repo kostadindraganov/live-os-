@@ -1,3 +1,5 @@
+import { isCore } from "../src/lib/pillars.ts";
+import { GarageRouting, type GarageMemory, type Guest } from "./garage.mts";
 import { machineBackups } from "./backups.mts";
 import { STORAGE_ROOTS, type StorageSnapshot } from "../src/lib/storage.ts";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -90,6 +92,7 @@ export class Collector {
   readonly sources: Source[];
   private readonly memory = new Map<string, Memory>();
   private readonly changes = new Changes();
+  private readonly garage = new GarageRouting();
   private readonly history = new History();
   private readonly answers = new AnswerChecks();
   private lastMade = 0;
@@ -156,6 +159,7 @@ export class Collector {
     const startedAt = new Date(now).toISOString();
     // Inventories belong to this read only: not to state.json, history, feed, nodes or a future successful poll.
     const storage: StorageSnapshot = {};
+    let guests: Guest[] | undefined;
     // A failed quality report cannot turn a healthy system red. No audit data in state.json.
     const reports = this.config.reports ? readReports(this.config.reports, now).catch(() => null) : undefined;
     const target = this.config.audit;
@@ -170,6 +174,7 @@ export class Collector {
       if (measuring) this.ownCalls = [...this.ownCalls.slice(-9), measuring];
       try {
         const reading = await source.read().finally(() => { if (measuring) measuring.to = Date.now(); });
+        if (source.name === "proxmox") guests = reading.guests;
         for (const root of STORAGE_ROOTS) {
           const read = reading.storage?.[root];
           if (!read) continue;
@@ -208,7 +213,7 @@ export class Collector {
       // A read-only/--once collector can label selected rows as unproven but can never spend a slot.
       await this.answers.tick(this.config.probes, this.config.stateFile ? fresh : [], now, () => this.save());
     }
-    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies, await reports, storage);
+    this.publish(startedAt, target ? await audit : await this.gatewayAudit(), await supplies, await reports, storage, guests);
     this.save();
   }
 
@@ -250,7 +255,7 @@ export class Collector {
     const problems = new Map(before.rows.filter(hasProblem).map((r) => [`${r.state}:${r.id}`, r.problemSince ?? r.observedAt]));
     const stopped = new Map(before.rows.filter((r) => r.state === "stopped").map((r) => [r.id, r.stoppedSince ?? r.observedAt]));
     const rows = reading.rows
-      .filter((r) => !((r.state === "blocked" || r.state === "stopped") && this.config.quiet.has(r.id)))
+      .filter((r) => !((r.state === "blocked" || r.state === "stopped") && !isCore(r.id) && this.config.quiet.has(r.id)))
       .map((r) => ({
         ...r, observedAt,
         problemSince: hasProblem(r) ? problems.get(`${r.state}:${r.id}`) ?? observedAt : undefined,
@@ -373,7 +378,7 @@ export class Collector {
   }
 
   private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups }: { supplies: object; backups: object },
-    reports: Awaited<ReturnType<typeof readReports>> | null | undefined, storage: StorageSnapshot): void {
+    reports: Awaited<ReturnType<typeof readReports>> | null | undefined, storage: StorageSnapshot, guests?: Guest[]): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
     const envelope = { version: 1, generatedAt: new Date(this.madeAt).toISOString() };
@@ -386,13 +391,18 @@ export class Collector {
       // The newer report wins; on a tie the reader's own row wins over the generic one.
       if (!before || r.observedAt >= before.observedAt) byId.set(r.id, r);
     }
+    const inventory = this.sources.filter((s) => s.name === "archestra-agents" || s.name === "archestra-mcp").map(this.of);
+    const connections = inventory.flatMap((m) => m.links);
+    const freshLinks = new Set(inventory.filter((m) => m.readAt === startedAt && !m.trouble)
+      .flatMap((m) => [...m.links.map((l) => l.to), ...m.rows.filter((n) => n.kind === "mcp").map((n) => n.id)]));
+    this.garage.project(byId, connections, guests, this.config.guests, startedAt, freshLinks);
     const nodes = [...byId.values()].slice(0, 3000).map((n) => this.withUsage(this.answers.project(n, Date.parse(startedAt))));
     const removed = this.sources.flatMap((s) => this.of(s).readAt === startedAt ? this.of(s).removed ?? [] : [])
       .filter((id) => !byId.has(id)).slice(0, 3000);
     this.history.note(nodes.filter((n) => n.observedAt === startedAt), startedAt);
     const used = this.traffic(nodes, startedAt);
     const shown = nodes.map((n) => ({
-      ...n, unproven: undefined, key: undefined, gatewayKey: undefined, marks: undefined, ...(used.has(n.id) ? { active: true, ...(used.get(n.id) ? { failed: true } : {}) } : {}),
+      ...n, unproven: undefined, key: undefined, gatewayKey: undefined, marks: undefined, ...(used.has(n.id) && !n.garageId && n.state !== "stopped" ? { active: true, ...(used.get(n.id) ? { failed: true } : {}) } : {}),
     }));
     // The rest is what we last knew, kept for the map to age. It is no news.
     this.changes.note(nodes.filter((n) => n.observedAt === startedAt), (id) => SYSTEM[id] ?? id);
@@ -404,7 +414,8 @@ export class Collector {
       seenChange.add(key);
       return true;
     });
-    const own: (Item | Change)[] = [...this.notices(startedAt), ...changes];
+    const notices = this.notices(startedAt).filter((item) => !item.nodeId || !byId.get(item.nodeId)?.garageId);
+    const own: (Item | Change)[] = [...this.garage.alerts, ...notices, ...changes];
     // Absence/failure is not an empty task list. Prefer the board; the Notify fallback is explicitly partial.
     const available = (name: string) => {
       const source = this.sources.find((s) => s.name === name);
@@ -427,7 +438,7 @@ export class Collector {
     if (!this.config.stateFile) return false;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)), answers: this.answers.memory }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, garage: this.garage.saved, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)), answers: this.answers.memory }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
       return true;
     } catch {
@@ -439,12 +450,13 @@ export class Collector {
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[]; answers?: AnswerMemory };
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; garage?: GarageMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[]; answers?: AnswerMemory };
       for (const [name, memory] of saved.memory) {
         // Drop old profile lists before the first poll, including when the upstream stays offline.
         for (const row of memory.rows) if ("toolNames" in row) delete row.toolNames;
         this.memory.set(name, { ...EMPTY, ...memory });
       }
+      this.garage.restore(saved.garage);
       this.changes.restore(saved.changes);
       this.history.restore(saved.history);
       this.ownCalls = saved.ownCalls ?? [];

@@ -1,5 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { type Page, expect, test } from "@playwright/test";
+import { GarageRouting } from "../../collector/garage.mts";
 import { groupProfiles, profile } from "../../collector/coding.mts";
 import { SourceNode, type StatusView } from "@/lib/contract";
 import { login } from "./helpers";
@@ -25,8 +26,14 @@ async function factory(page: Page, width: number, running = false) {
         { slug, factory: home, factoryStatus: running ? "running" : undefined, codingType: i % 2 ? "Claude Code" : "Codex",
           status: n === 50 ? "error" : n === 49 ? "busy" : n === 48 ? undefined : "idle" });
     }));
+    const projection = new Map(rows.map((r) => [r.id, { ...r, observedAt: at }]));
+    const routing = new GarageRouting();
+    const guests = [{ id: 120, name: "CODE-FACTORY", state: "running" as const },
+      { id: 121, name: "marshal", state: running ? "running" as const : "stopped" as const }];
+    routing.project(new Map(projection), links, guests, new Map(), new Date(Date.parse(at) - 60_000).toISOString());
+    routing.project(projection, links, guests, new Map(), at);
     current = { ...initial, serverNow: at, source: { ...initial.source, generatedAt: at },
-      nodes: [...initial.nodes.map((n) => ({ ...n, active: false })), ...rows.map((r) => SourceNode.parse({ ...r, observedAt: at }))],
+      nodes: [...initial.nodes.map((n) => ({ ...n, active: false })), ...[...projection.values()].map((r) => SourceNode.parse(r))],
       links: [...new Set(links.map((l) => l.to))].map((to) => ({ from: "archestra", to, active: false })) };
     const done = page.waitForResponse("**/api/status");
     await page.clock.fastForward(30_000); // the real foreground interval, without a reload or a manual refresh
@@ -56,9 +63,8 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(house).toHaveAttribute("data-state", "blocked");
   await expect(page.getByText("Екип 50", { exact: true })).toHaveCount(0);
   if (width === 375) {
-    const controls = await page.locator("#garage-open, #coding-open").evaluateAll((buttons) =>
-      buttons.map((button) => button.getBoundingClientRect().top));
-    expect(new Set(controls).size).toBe(1);
+    await expect(scene.locator("#garage-open")).toHaveCount(1);
+    await expect(page.locator(".over-map #garage-open")).toHaveCount(0);
   }
   const before = await positions(page);
   await page.screenshot({ path: `test-results/shots/coding-map-${width}.png`, fullPage: true });

@@ -34,6 +34,9 @@ const SourceNodeShape = z.object({
   observedAt: Time,
   problemSince: Time.optional().catch(undefined),
   stoppedSince: Time.optional().catch(undefined),
+  /** Last confirmed location is independent of whether power can be measured right now. */
+  garageId: Id.optional(),
+  power: z.enum(["running", "stopped", "unknown"]).optional(),
   active: z.boolean().default(false),
   /** With `active`: at least one of those uses ended in an error. */
   failed: z.boolean().optional(),

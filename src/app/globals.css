@@ -169,7 +169,7 @@
 }
 @media (max-width: 26rem) {
   #coding-open svg { display: none; }
-  #coding-open, #garage-open:has(~ #coding-open) { padding-inline: .5rem; }
+  #coding-open { padding-inline: .5rem; }
 }
 /* Keep the labels readable. The WebGL layer fades the same models in its instance colours. */
 .map-stage[data-coding="true"] [data-node]:not([data-factory]) { filter: grayscale(1); opacity: .82; }
@@ -189,7 +189,10 @@
     2px 2px var(--h), -2px 2px var(--h), 2px -2px var(--h), -2px -2px var(--h), 0 0 6px var(--h), 0 0 6px var(--h);
 }
 .map-layer-wide { display: none; }
-.map-node { left: var(--nx); top: var(--ny); }
+.map-node, .garage-pin { left: var(--nx); top: var(--ny); }
+.garage-pin { position: absolute; transform: translate(-50%, -50%); width: clamp(4.5rem, 17cqw, 6.5rem); min-height: 3rem; }
+.garage-pin .bld { width: 100%; height: auto; transition: transform 180ms ease-out; }
+.garage-pin:is(:hover, [aria-expanded="true"]) .bld { transform: translateY(-4px); }
 .map-sign { position: absolute; left: 0; top: var(--ny); }
 @media (max-width: 39.99rem) { .only-wide { display: none !important; } }
 @media (min-width: 40rem) { .only-narrow { display: none !important; } }
@@ -199,6 +202,7 @@
   .map { aspect-ratio: 1 / var(--ratio-wide); min-height: var(--least-wide); }
   .map-layer-wide { display: block; }
   .map-layer-narrow { display: none; }
+  .garage-pin { left: var(--wx); top: var(--wy); width: clamp(4.5rem, 11cqw, 6.5rem); }
   .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
   .map-node[data-core="true"] { --w: 25cqw; }
   .map-node[data-node="ops-scripts"] { --w: 9.4cqw; --cell: 14cqw; }

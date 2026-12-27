@@ -52,7 +52,7 @@ it("garage keeps the first stop, resets on start, purges deleted items and never
   expect(step(3, "stopped")?.stoppedSince).not.toBe(stopped?.observedAt);
   expect(step(4)).toBeUndefined();
   step(5, "ok");expect(step(6, undefined, ["tool-1", "brain"])).toBeUndefined();
-  expect(k.view().nodes.some((n) => n.id === "brain")).toBe(false);
+  expect(k.view().nodes.find((n) => n.id === "brain")).toMatchObject({ state: "blocked", parentId: null });
 });
 
 it("vault health keeps the same incident and a public dependency, never private entry details", async () => {
