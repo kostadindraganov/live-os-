@@ -25,6 +25,21 @@ async function scripted(page: Page) {
   };
 }
 
+test("the MCP count explains a parked server separately from hidden settings", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page);
+  const change = await scripted(page);
+  await change((nodes) => {
+    const template = nodes.find((n) => n.kind === "mcp")!;
+    return [...nodes, ...Array.from({ length: 5 }, (_, i) => ({ ...template, id: `extra-${i}` })),
+      { ...template, id: "parked", label: "ARTEX", state: "stopped", garageId: "parked" }];
+  }, 1);
+  await expect(page.locator(".map-sign")).toContainText("на картата: 25 от 26 · в гаража: ARTEX");
+  await expect(page.locator("#garage-open")).toHaveAccessibleName("Гараж, спрени: 1");
+  await change((nodes) => nodes.map((n) => n.id === "archestra/mcp/github" ? { ...n, mapHidden: true } : n), 2);
+  await expect(page.locator(".map-sign")).toContainText("на картата: 19 от 20 · скрити: 1");
+});
+
 for (const [name, width, height, first] of [["phone", 375, 812, 9], ["desktop", 1440, 900, 16]] as const) {
   test(`${name}: MCP servers stand on the map, on a road from Archestra`, async ({ page }) => {
     await page.setViewportSize({ width, height });

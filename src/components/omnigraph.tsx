@@ -1,10 +1,10 @@
 import { ChevronDown, ExternalLink, LockKeyhole } from "lucide-react";
 import { daysBefore, graphDay, GRAPH_STALE, type GraphPoint, type GraphRow, type GraphWrites } from "@/lib/omnigraph";
 import { ageText } from "@/lib/state";
+import { bgNumber as number } from "@/lib/numbers";
 import type { StorageView } from "@/lib/storage";
 
-const number = new Intl.NumberFormat("bg-BG");
-const delta = new Intl.NumberFormat("bg-BG", { signDisplay: "exceptZero" });
+const delta = new Intl.NumberFormat("bg-BG", { signDisplay: "exceptZero", useGrouping: "always" });
 const clock = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 const dayLabel = (day: string) => day.slice(5).split("-").reverse().join(".");
 const missing = "Не се чете";

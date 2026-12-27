@@ -77,6 +77,8 @@ test("what cannot be read says why, never zero, and the parts known from the map
   ]);
   await login(page, "", "/?node=brain");
   const store = panel(page).locator("[data-storage]");
+  await expect(panel(page)).toContainText("Отговаря");
+  await expect(store).toContainText("Каталог: Не се чете");
   await expect(store).toContainText("Списъкът с банки не е достъпен");
   await expect(store.locator("dd").first()).toHaveText("Не се чете");
   await panel(page).getByRole("heading", { name: /^Хранилища/ }).click();
@@ -97,6 +99,8 @@ test("what cannot be read says why, never zero, and the parts known from the map
 
   // The answer itself failed: it is said, and the plain list is there.
   await page.goto("/?node=register");
+  await expect(panel(page)).toContainText("Отговаря");
+  await expect(panel(page)).toContainText("Списък с таблици: не се чете");
   await expect(panel(page)).toContainText("Подробностите за хранилището не се заредиха");
   await expect(panel(page).getByRole("heading", { name: /^Хранилища/ })).toBeVisible();
 });

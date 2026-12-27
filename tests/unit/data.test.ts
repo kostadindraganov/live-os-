@@ -153,6 +153,16 @@ describe("state", () => {
     expect(verdict([view({ state: "blocked" }), view({ state: "blocked" })], T0, null)).toBe("2 проблема");
   });
 
+  it("groups repeated generic errors by caller and action without collapsing a wrapper into a different call", () => {
+    const error: ActionEvent = { id: "call/new", from: "actions", result: "failed", at: iso(T0), who: "DevOps", nodeId: "agent/a",
+      what: "Ползва read от Tools", why: "Инструментът върна грешка. Подробностите са в Archestra." };
+    const wrapper = { ...error, id: "call/outer", what: "Ползва run_tool от archestra" };
+    const other = { ...error, id: "call/other", nodeId: "agent/b" };
+    const events = [error, wrapper, other, { ...error, id: "call/earlier", at: iso(T0 - 1500), what: " Ползва  read от Tools " }];
+    expect(logProblems(events, T0).recent).toEqual([{ ...error, occurrences: 2 }, wrapper, other]);
+    expect(events).toHaveLength(4);
+  });
+
   it("splits Observability problems at exactly 24 hours, keeping the order in each group", () => {
     const day = 86_400_000;
     const event = (result: ActionEvent["result"], age = 0): ActionEvent => ({ id: result, result, from: "guardrails", what: "Проверка", at: iso(T0 - age) });

@@ -34,7 +34,7 @@ const DAY = 86_400_000;
 const OLD_AFTER = DAY;
 const SOON: Record<SupplyKind, number> = { bonus: 14, credits: 14, quota: 14, subscription: 7, certificate: 14 };
 
-const number = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 1 });
+const number = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 1, useGrouping: "always" });
 export const amount = (n: number) => n >= 1_000_000 ? `${number.format(n / 1_000_000)} млн.` : number.format(n);
 const daysText = (days: number) => days === 1 ? "1 ден" : `${days} дни`;
 

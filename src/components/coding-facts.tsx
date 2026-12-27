@@ -1,9 +1,10 @@
+import { bgNumber } from "@/lib/numbers";
 import type { ReactNode } from "react";
 import type { NodeView } from "@/lib/contract";
 import { ageText, isStale, MAX_CLOCK_SKEW_MS } from "@/lib/state";
 
-const money = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 8 });
-const price = (n?: number) => n === undefined ? undefined : `${money.format(n)} USD`;
+const count = (n?: number) => n === undefined ? undefined : bgNumber.format(n);
+const price = (n?: number) => n === undefined ? undefined : `${bgNumber.format(n)} USD`;
 const reasons = {
   denied: "Archestra отказа достъп", unreachable: "няма отговор от Archestra", unreadable: "липсва очакваното поле в отговора",
   partial: "отчетът е с ограничен обхват", ambiguous: "няма еднозначна връзка с един агент",
@@ -66,9 +67,9 @@ export function CodingFacts({ node, now }: { node: NodeView; now: number }) {
 
     <h3 className="mt-4 text-lg font-bold">Работа и разход · 24 ч</h3>
     {day && Object.values(day).some((n) => n !== undefined) ? <dl>
-      {row("MCP извиквания", day.toolCalls)}{row("Сесии", day.sessions)}
-      {day.requests !== undefined && row("Заявки към модел", day.requests)}{row("Грешки на модела", day.failedRequests)}
-      {row("Токени", day.totalTokens)}{row("Платено по API", price(day.billedCost))}
+      {row("MCP извиквания", count(day.toolCalls))}{row("Сесии", count(day.sessions))}
+      {day.requests !== undefined && row("Заявки към модел", count(day.requests))}{row("Грешки на модела", count(day.failedRequests))}
+      {row("Токени", count(day.totalTokens))}{row("Платено по API", price(day.billedCost))}
       {row("Абонамент · ≈ по API цени", price(day.subscriptionCost))}
     </dl> : <p className="mt-1">{missing(dayGap)}</p>}
     <h3 className="mt-4 text-lg font-bold">Локално</h3>

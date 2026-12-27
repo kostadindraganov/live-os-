@@ -2,6 +2,7 @@
 
 import { ChevronDown, CircleCheck, CircleHelp, CircleX, Coins, OctagonX, ScrollText, ShieldBan, TriangleAlert, WandSparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { formatMetric } from "@/lib/numbers";
 import type { ActionEvent, ActivityView, Sight, SightId } from "@/lib/contract";
 import type { ProblemStatus } from "@/lib/repair";
 import { STALE_AFTER_MS, ageText, sourceProblem } from "@/lib/state";
@@ -38,10 +39,13 @@ function groupFailures(events: ActionEvent[]): LogRow[] {
     if (outer && !pair.every(wrapper)) hidden.add(outer);
   }
   const groups = Map.groupBy(events.filter((e) => !hidden.has(e)), (e) => {
-    // Also group identical named refusals. Distinct policies, subjects, outcomes and anonymous
-    // or ambiguous calls must stay separate. The full log keeps every event and action target.
-    const refusal = (e.result === "blocked" || e.result === "suspicious") && e.nodeId && e.why;
-    return known(e) || refusal ? JSON.stringify([e.from, e.result, statusOf(e), e.nodeId, e.who, e.what, e.why]) : e.id;
+    // Group identical attributed rows, not inferred causes. Distinct policies, callers and
+    // outcomes stay separate. The full log keeps every event and action target.
+    const refusal = (e.result === "blocked" || e.result === "suspicious") && (e.nodeId || e.who) && e.why;
+    // A generic failure is not sufficient to infer a wrapper pair. It can still repeat verbatim
+    // for the same attributed operation. Keep one representative and the originals in “all”.
+    const repeated = e.from === "actions" && e.result === "failed" && (e.nodeId || e.who) && e.what;
+    return repeated || refusal ? JSON.stringify([e.from, e.result, statusOf(e), e.nodeId, e.who, e.what, e.why]) : e.id;
   });
   // The feed is newest first. Explain/Fix must point to the latest actual call, not a synthetic group ID.
   return Array.from(groups.values(), (group) => group.length === 1 ? group[0]! : { ...group[0]!, occurrences: group.length });
@@ -50,11 +54,14 @@ function groupFailures(events: ActionEvent[]): LogRow[] {
 /** The badge counts exactly the first group. Unreliable times remain available in the full log. */
 export function logProblems(events: ActionEvent[], now: number) {
   const recent: ActionEvent[] = [], old: ActionEvent[] = [];
+  const compact = (value: string) => value.trim().replace(/\s+/g, " ");
   for (const event of events) {
     if (!isProblem(event)) continue;
     const age = now - Date.parse(event.at);
-    if (age >= 86_400_000) old.push(event);
-    else if (age >= 0) recent.push(event);
+    if (!(age >= 0)) continue;
+    const row = { ...event, what: compact(event.what), why: event.why && compact(event.why) };
+    if (age >= 86_400_000) old.push(row);
+    else recent.push(row);
   }
   return { recent: groupFailures(recent), old: groupFailures(old) };
 }
@@ -219,7 +226,8 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
   const { recent, old } = logProblems(events, now);
   const unclear = events.filter((e) => e.result === "unclear").length;
   const list = all ? events : recent;
-  const facts = (sights ?? []).filter((s) => s.id === "limits" || s.id === "usage").flatMap((s) => s.facts ?? []);
+  const facts = (sights ?? []).filter((s) => s.id === "limits" || s.id === "usage").flatMap((s) => s.facts ?? [])
+    .map((fact) => ({ ...fact, value: formatMetric(fact.value) }));
   const confirmed = logs.filter((id) => {
     const sight = sights?.find((s) => s.id === id);
     return sight?.scope === "admin" && visibility(sight, now, current) === "ok";
@@ -244,7 +252,7 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
           <button type="button" aria-pressed={all} onClick={() => setMode("all")}
             className="min-h-12 flex-1 rounded-lg px-3 font-semibold aria-pressed:bg-ink aria-pressed:text-white">Покажи всичко ({events.length})</button>
         </div>}
-        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите разпознаваеми проблеми са групирани. Часът е на последния случай."}</p>}
+        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите записи за един и същ извършител са групирани. Часът и действията са за последния запис."}</p>}
         {!all && recent.length > 0 && <h4 className="py-2 text-lg font-semibold">Последните 24 часа</h4>}
         <EventList key={all ? "all" : "recent"} events={list} onSelect={onSelect} />
         {list.length === 0 && !incomplete && !doubt && (

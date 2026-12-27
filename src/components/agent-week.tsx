@@ -1,9 +1,9 @@
 "use client";
 
 import type { AgentWeek, AgentWeeks } from "@/lib/agent-week";
+import { bgNumber as amount } from "@/lib/numbers";
 import { useLive } from "./live-store";
 
-const amount = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 8 });
 const clock = new Intl.DateTimeFormat("bg-BG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia" });
 const unknown = "Не се чете";
 const count = (n: number | null) => n === null ? unknown : amount.format(n);
@@ -12,7 +12,7 @@ const timely = (report: AgentWeeks, now: number) => now - Date.parse(report.asOf
 
 export function WeekLine({ row }: { row: AgentWeek }) {
   return <span className="mt-1 block text-base leading-snug text-soft tabular-nums wrap-anywhere">
-    Задачи: {count(row.tasks)} · Успехи: {row.done} · Грешки: {row.failed}<br />
+    Задачи: {count(row.tasks)} · Успехи: {count(row.done)} · Грешки: {count(row.failed)}<br />
     Токени: {count(row.tokens)} · Разход: {price(row.costUsd)}
   </span>;
 }
