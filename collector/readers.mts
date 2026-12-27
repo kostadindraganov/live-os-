@@ -1,5 +1,5 @@
 import { baaldaSummary } from "./baalda.mts";
-import { groupProfiles, type Member, profile } from "./coding.mts";
+import { archived, groupProfiles, type Member, profile } from "./coding.mts";
 import type { CodingAccess, CodingDay, CodingLog, Factory, UsageGap } from "../src/lib/contract.ts";
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import { notifyWork, type WorkSource } from "./work.mts";
@@ -128,11 +128,10 @@ const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its manag
 export function agentProfile(a: Record<string, unknown>): Partial<Row> {
   const model = isObject(a.model) ? a.model : undefined;
   const status = text(a.status, 20)?.toLowerCase();
-  const stopped = a.enabled === false || status === "disabled" || status === "stopped" || status === "archived" ||
-    a.archived === true || !!time(a.archivedAt) || /^\s*\[archived\]/i.test(String(a.name));
+  const stopped = a.enabled === false || status === "disabled" || status === "stopped" || archived(a);
   const blocked = status === "blocked" || status === "error";
   return {
-    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240) ?? (a.description === null || a.description === "" ? "Без описание в Archestra." : undefined),
+    role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 400) ?? (a.description === null || a.description === "" ? "Без описание в Archestra." : undefined),
     modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model ?? a.llmModel, 96),
     // Only how many. The names were a long list that nobody reads.
     toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.length : undefined),
@@ -174,7 +173,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         const part = idPart(a.slug) ?? idPart(a.id);
         if (!part) continue;
         profiles.push(profile({
-          id: `client/${part}`, label: name, kind: "client", state: "ok",
+          id: `client/${part}`, label: name, kind: "client", state: archived(a) ? "stopped" : "ok",
           about: "Бот или клиент, свързан с Archestra през MCP gateway.",
           toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.length : undefined),
           scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt ?? a.lastActivityAt), key: idPart(a.id),
@@ -183,7 +182,7 @@ export async function archestraAgents(t: Target): Promise<Reading> {
       }
       const made = row("archestra", gateway ? "gateway" : "agent", a.id, a.name, {
         kind: gateway ? "service" : "agent",
-        state: "ok",
+        state: archived(a) ? "stopped" : "ok",
         about: gateway ? "Врата, през която клиентите стигат до инструментите." : undefined,
         toolsCount: count(a.toolsCount),
         scope: scope(a.scope),
@@ -517,7 +516,7 @@ export async function archestraLimits(t: Target): Promise<Reading> {
   return { rows: [], facts: [{ label: "Лимити", value: String(limits.length) }, { label: "Достигнати лимити", value: String(reached) }] };
 }
 
-const AGENT_NUMBERS = [["Сесии за 24 часа", "sessions"], ["Грешки на модела за 24 часа", "failedRequests"], ["Ползвани инструменти за 24 часа", "toolCalls"], ["Разход за 24 часа", "billedCost"]] as const;
+const AGENT_NUMBERS = [["Сесии за 24 часа", "sessions"], ["Заявки за 24 часа", "requests"], ["Грешки на модела за 24 часа", "failedRequests"], ["Ползвани инструменти за 24 часа", "toolCalls"], ["Разход за 24 часа", "billedCost"]] as const;
 const numbers = (agent: string, row: Json) => AGENT_NUMBERS.map(([label, field]) => {
   const n = amount(row[field]);
   return { agent, label, value: n === undefined ? "Не се чете" : field === "billedCost" ? `$${n.toFixed(2)}` : String(n) };
@@ -870,6 +869,11 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
       ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
     if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
     const item: Item = { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
+    // Some lessons are only a long message. Never lose the rest at the 200-character title boundary.
+    if (!item.body && !item.approvalNotice && (channel === "learning" || (channel === "reports" && event.type === "info"))) {
+      const longer = text(event.title ?? event.subject ?? event.message ?? event.text, 4000);
+      if (longer && longer.length > 200) item.body = withoutRequest(longer);
+    }
     return { item, ref: refOf(event, item) };
   });
   const refs = new Set<string>();

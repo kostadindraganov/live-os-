@@ -391,8 +391,8 @@ describe("collector: skills, the log, limits and usage", () => {
     routes["/arch/api/statistics/agent-usage"] = usage(12);
     await c.cycle();
     const values = (n: number) => (find(c, `archestra/agent/${uuid(n)}`) as { stats?: { value: string }[] }).stats?.map((s) => s.value);
-    expect(values(1)).toEqual(["3", "2", "7", "$0.50"]);
-    expect(values(2)).toEqual(["0", "0", "0", "$0.00"]);
+    expect(values(1)).toEqual(["3", "12", "2", "7", "$0.50"]);
+    expect(values(2)).toEqual(["0", "0", "0", "0", "$0.00"]);
     expect(c.documents!.status).not.toContain(CANARY);
     routes["/arch/api/statistics/agent-usage"] = usage(4); // the factory made 12
     later(1); await c.cycle();
@@ -1453,4 +1453,13 @@ it("a repeated unreachable outage after recovery gets a new stable incident onse
     const r = find(c, "trueforge"); if (r?.state === "blocked") at.push(r.problemSince);
   }
   expect(at).toEqual([ago(-1), ago(-1), ago(-6)]);
+});
+
+it("keeps an untitled lesson after its heading boundary, with a finite body", () => {
+  const message = "Урок. ".repeat(70) + "Действителен край.";
+  const event = { id: "l7", ts: T0 / 1000, type: "learning", source: "QA", message };
+  const [lesson] = readEvents([event]);
+  expect(lesson!.title).toHaveLength(200);
+  expect(lesson!.body).toEqual(message);
+  expect(readEvents([{ ...event, message: message.repeat(10) }])[0]!.body).toHaveLength(4000);
 });

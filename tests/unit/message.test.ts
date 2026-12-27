@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FeedItem, NodeView } from "@/lib/contract";
-import { lookOf, opening } from "@/lib/message";
+import { lessonLink, lookOf, opening, testNotice } from "@/lib/message";
 
 const now = Date.parse("2026-12-26T12:00:00Z");
 const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
@@ -31,4 +31,30 @@ test("a long text has a beginning, a short one is shown whole", () => {
   expect(opening("Едно.\nДве.\nТри.")).toBeNull();
   expect(opening("1\n2\n3\n4")).toBe("1\n2\n3…");
   expect(opening("дума ".repeat(100))!.length).toBeLessThanOrEqual(181);
+});
+
+test("only complete public HTTPS lesson references become links", () => {
+  expect(lessonLink("Източник: https://example.org/docs/overview")).toBe("https://example.org/docs/overview");
+  for (const text of ["javascript:void(0)", "http://example.org/doc", "https://example.org/a?ref=abc", "https://example.org/…",
+    "https://localhost/", "https://127.0.0.1/", "https://service.internal/", "https://example.org/test%0A", "https://example.org/doc#one"])
+    expect(lessonLink(text)).toBeUndefined();
+});
+
+test("filtering test labels cannot hide a critical issue, an approval, a real linked failure or an ordinary word", () => {
+  const probe = item({ title: "[Test] Пробно съобщение" });
+  expect(testNotice(probe, undefined, now)).toBe(true);
+  expect(testNotice(probe, node({}), now)).toBe(false);
+  for (const change of [{ level: "blocked" as const }, { approvalNotice: true as const }, { title: "Тестовете минаха" }, { title: "Test cycle failed" }])
+    expect(testNotice({ ...probe, ...change }, undefined, now)).toBe(false);
+});
+
+test("identical attributed refusals group with the last event's identity, not across callers or categories", async () => {
+  const { logProblems } = await import("@/components/archestra-log");
+  const denial = { id: "event/a", from: "guardrails" as const, at: ago(1), nodeId: "agent/a", what: "Проверка", result: "blocked" as const, why: "Правило" };
+  const input = [denial, { ...denial, id: "event/b", at: ago(2) }, { ...denial, id: "event/c", nodeId: "agent/b" },
+    { ...denial, id: "event/d", why: "Друго правило" }];
+  const { recent } = logProblems(input, now);
+  expect(recent).toHaveLength(3);
+  expect(recent[0]).toMatchObject({ id: denial.id, occurrences: 2 });
+  expect(input).toHaveLength(4);
 });

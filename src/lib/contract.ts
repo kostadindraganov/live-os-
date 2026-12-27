@@ -249,4 +249,5 @@ export interface ChannelView {
   channel: ChannelId;
   source: SourceHealth;
   items: MessageView[];
+  limited?: true;
 }
