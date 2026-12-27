@@ -74,6 +74,22 @@ describe("what the agent is told", () => {
     expect(brief(f)!.factory).toMatchObject({ източник_за_картата: "свеж", състояния: { непотвърдени: 1, без_свежи_данни: 0 } });
   });
 
+  it("keeps the measured QM gap distinct from the router model, even when an unproven registration ages", () => {
+    const f = facts();
+    const qm = { ...f.status.nodes[0]!, kind: "client" as const, id: "client/qm", label: "QM", parentId: null,
+      state: "ok" as const, power: "unknown" as const, powerGap: "ambiguous" as const, observedAt: new Date(T0 - 41_000).toISOString() };
+    f.status.nodes = [qm];
+    const b = brief(f, qm.id)!;
+    expect(b.node).toMatchObject({ състояние: "Неизвестно", причина_според_системата: expect.stringContaining("еднозначно") });
+    expect(wrap(b, null)).toContain("модела QM в 9Router");
+    f.status.serverNow = new Date(T0 + 181_000).toISOString();
+    expect(brief(f, qm.id)!.node).not.toHaveProperty("последно_известно_състояние");
+    f.status.nodes.push({ ...qm, id: "other", label: "Прочит", power: "running", observedAt: f.status.serverNow });
+    const old = brief(f, qm.id)!;
+    expect(old.node).not.toHaveProperty("последно_известно_състояние");
+    expect(wrap(old, null)).not.toContain("еднозначно");
+  });
+
   it("old data is told as old", () => {
     const old = facts();
     old.status.serverNow = new Date(T0 + 10 * 60_000).toISOString();

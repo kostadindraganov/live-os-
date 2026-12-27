@@ -57,11 +57,14 @@ test("two visits: real changes, pending and blocked now; sidebar focus and a rea
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible(); await page.keyboard.press("Escape");
   const button = page.locator("#brief-open");
-  await expect(button).toContainText("Нови проблеми: 1");
+  await expect(button).toContainText("Нови проблеми: поне 1"); // The feed was sampled before the second visit.
   await button.click();
   await expect(button).toHaveAttribute("aria-expanded", "true");
   const sidebar = page.getByTestId("briefing");
   await expect(sidebar).toContainText("Справка към");
+  await expect(sidebar.locator("[data-brief-diagnosis]")).toContainText("Критични: 2");
+  await expect(sidebar).toContainText("края на периода");
+  await expect(sidebar.getByRole("button", { name: /Archestra/ })).toHaveCount(1);
   await expect(page.locator("#brief-title")).toBeFocused();
   for (const text of ["Нови проблеми", "Оправени проблеми", "Чакат одобрение сега", "Завършени задачи", "Блокирани агенти сега"]) {
     await expect(sidebar.getByRole("heading", { name: new RegExp(text) })).toBeVisible();
@@ -87,6 +90,7 @@ test("a missing source is not a quiet factory", async ({ page }) => {
   await page.locator("#brief-open").click();
   await expect(page.getByTestId("briefing")).toContainText("Бордът не се чете.");
   await expect(page.getByTestId("briefing")).not.toContainText("Нищо ново");
+  await expect(page.getByTestId("briefing").getByText("Непълни данни", { exact: true })).toHaveCount(0);
 });
 
 test("planted: two stalled tasks, current work excluded, Explain is an unsent support draft", async ({ page }) => {

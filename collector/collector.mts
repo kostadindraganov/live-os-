@@ -147,7 +147,7 @@ export class Collector {
     return m?.readAt ? JSON.stringify({ version: 1, generatedAt: m.readAt, requests: m.requests ?? [] }) : null;
   }
 
-  /** The numbers of each agent, only while they are fresh. An agent that is not in the answer did nothing. */
+  /** The numbers of each agent, only while they are fresh. An omitted agent has no verified numbers. */
   private withUsage(node: Seen): Seen {
     const source = this.sources.find((s) => s.sight === "usage");
     const memory = source && this.of(source);
