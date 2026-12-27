@@ -50,7 +50,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. For agents send only an explicit `toolsCount`, not a list. Zero is a measurement; omission is unknown. Node `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
-`ops-scripts` `coolify` `proxmox` `vault`. They are always on the map, and show "Не е свързано" until first reported.
+`ops-scripts` `coolify` `proxmox` `vault`. `vault` stays in the list and detail panel only. The others show "Не е свързано" on the map until first reported.
 `corpus` is the factory's database and is shown as "База DuckDB / Corpus". `baalda` holds the shared notes and dashboards.
 
 - **MCP servers** (`kind: "mcp"`, `parentId: "archestra"`) stand on the map, on a road from Archestra. Stopped ones come first.
@@ -69,7 +69,7 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
   send `state: "ok"` with `issues: 1`. Any other failure is `blocked`. Without `lastUsedAt` a script is "Неизвестно": send it only
   after a finished run.
 - **Storage details:** the separate `storage` section is read by the signed-in [storage endpoint](STORAGE.md). For Baalda, only the vault and folder tree in `nodes` and its direct counts are used. Never send note titles, filenames, document IDs, content, secret values or raw tool responses.
-- **Vault map node:** health and the numeric count only. Everything under it is dropped from the map and chat. This row is complete:
+- **Vault system row:** health and the numeric count only. Everything under it is dropped from the map and chat. This row is complete:
 
   ```json
   { "id": "vault", "state": "ok", "observedAt": "2026-12-25T09:59:52Z" }

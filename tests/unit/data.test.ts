@@ -179,12 +179,19 @@ describe("state", () => {
 });
 
 describe("layout", () => {
-  it("has a place for every pillar on both maps, with no shared spots", () => {
+  it("keeps the vault and unassigned group off both layouts without spending any of the twelve spare spots", () => {
     for (const plan of [WIDE, NARROW]) {
       const fresh = Array.from({ length: 13 }, (_, i) => `new-${i + 1}`);
-      const { spots } = place(plan, [...PILLAR_IDS, ...fresh]);
-      expect([...PILLAR_IDS, ...fresh.slice(0, 12)].every((id) => spots.has(id))).toBe(true);
+      const { spots } = place(plan, [...PILLAR_IDS, "factory/codeden", "factory/marshal", "factory/unassigned", ...fresh]);
+      expect(spots.has("vault")).toBe(false);
+      expect(spots.has("factory/unassigned")).toBe(false);
+      expect(spots.has("factory/codeden") && spots.has("factory/marshal")).toBe(true);
+      expect([...PILLAR_IDS.filter((id) => id !== "vault"), ...fresh.slice(0, 12)].every((id) => spots.has(id))).toBe(true);
       expect(spots.has("new-13")).toBe(false);
+      const ops = plan.spots["ops-scripts"]!, hub = plan.spots.archestra!, router = plan.spots.ninerouter!;
+      expect(ops.x).toBeGreaterThan(hub.x);
+      expect(Math.abs(ops.x - router.x)).toBeLessThanOrEqual(17);
+      expect(Math.abs(ops.y - router.y)).toBeLessThanOrEqual(1);
       expect(new Set([...spots.values()].map((s) => `${s.x}/${s.y}`)).size).toBe(spots.size);
     }
   });
@@ -576,16 +583,17 @@ describe("known systems", () => {
     expect(stateOf(get(k, "baalda")!, T0)).toBe("ok");
   });
 
-  it("each has its own place on both maps, with twelve more left for new systems", () => {
+  it("keeps a fixed place per visible system and twelve more for discovery", () => {
+    const visible = PILLAR_IDS.filter((id) => id !== "vault");
     for (const plan of [WIDE, NARROW]) {
-      expect(Object.keys(plan.spots).sort()).toEqual([...PILLAR_IDS].sort());
+      expect(Object.keys(plan.spots).sort()).toEqual([...visible].sort());
       const { rows, spots } = place(plan, [...PILLAR_IDS]);
       expect(rows).toBe(plan.rows); // no extra row until it is needed
       const fresh = Array.from({ length: 12 }, (_, i) => `new-${i + 1}`);
       const all = [...place(plan, [...PILLAR_IDS, ...fresh]).spots.values()];
-      expect(all).toHaveLength(PILLAR_IDS.length + 12);
+      expect(all).toHaveLength(visible.length + 12);
       expect(new Set(all.map((s) => `${s.x} ${s.y}`)).size).toBe(all.length);
-      expect(spots.size).toBe(PILLAR_IDS.length);
+      expect(spots.size).toBe(visible.length);
     }
   });
 });

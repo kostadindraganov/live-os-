@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { login } from "./helpers";
@@ -9,6 +10,27 @@ const SIZES = [
 ];
 const LIVE = "http://localhost:3102";
 const EMPTY = "http://localhost:3103";
+
+test("2D stays under 180 kB gzip without a WebGL download even with an old 3D preference", async ({ page: signIn, context }) => {
+  await login(signIn);
+  // Do not capture in-flight scripts from the sign-in navigation: a reload can invalidate their bodies.
+  const page = await context.newPage();
+  await page.route("**/*.js*", (route) => route.continue()); // Cold cache on the authenticated route.
+  const scripts: Promise<Buffer>[] = [];
+  page.on("response", (r) => { if (r.request().resourceType() === "script" && r.ok()) scripts.push(r.body()); });
+  const size = (files: Buffer[]) => files.reduce((sum, file) => sum + gzipSync(file).length, 0);
+  await page.addInitScript(() => localStorage.setItem("liveos-prefs", JSON.stringify({ map: "3d" })));
+  await page.goto("/");
+  await expect(page.locator('.map-node[data-node="archestra"]')).toBeVisible();
+  await expect(page.locator("canvas")).toHaveCount(0);
+  await page.waitForLoadState("networkidle"); // also what is asked for right after the first paint
+  const initial = await Promise.all(scripts.splice(0));
+  expect(initial.length).toBeGreaterThan(0);
+  expect(initial.some((file) => file.includes("THREE.WebGLRenderer"))).toBe(false);
+  console.info(`Map initial JS: ${size(initial)} bytes gzip`);
+  expect(size(initial)).toBeLessThanOrEqual(180_000);
+  await expect(page.locator("[data-map-switch], .map-stage canvas")).toHaveCount(0);
+});
 
 for (const size of SIZES) {
   test.describe(size.name, () => {
@@ -57,17 +79,19 @@ for (const size of SIZES) {
     test("every building opens its own details", async ({ page }) => {
       await login(page);
       const nodes = page.locator(".map-node:not(.map-unit)");
-      await expect(nodes).toHaveCount(15);
-      for (let i = 0; i < 15; i++) {
-        const label = await nodes.nth(i).locator(":scope > span").nth(1).innerText();
+      await expect(nodes).toHaveCount(14); // 13 visible pillars and Jarvis, never the vault
+      const icon = (id: string) => page.locator(`[data-node="${id}"] .bld`).evaluate((el) => el.getBoundingClientRect().width);
+      expect(await icon("ops-scripts")).toBeLessThan(await icon("ninerouter") * 0.8);
+      for (const node of await nodes.all()) {
+        const label = await node.locator(":scope > span").nth(1).innerText();
         // A real click at the building itself, so a covered building fails the test.
-        await nodes.nth(i).click();
+        await node.click();
         await expect(page.getByRole("heading", { level: 2, name: label, exact: true })).toBeFocused();
-        await expect(nodes.nth(i)).toHaveAttribute("aria-pressed", "true");
+        await expect(node).toHaveAttribute("aria-pressed", "true");
         // Below 1024 px the open part covers the map, so it has to be closed first.
         if (size.width < 1024) {
           await page.getByRole("button", { name: "Затвори" }).click();
-          await expect(nodes.nth(i)).toBeFocused();
+          await expect(node).toBeFocused();
         }
       }
     });
@@ -91,8 +115,15 @@ test("stale, unconnected and stopped look different", async ({ page }) => {
   await login(page);
   await expect(page.locator('[data-node="corpus"]')).toHaveAttribute("data-state", "unknown");
   await expect(page.locator('[data-node="corpus"]')).toContainText("Няма данни 14 мин");
-  await expect(page.locator('[data-node="vault"]')).toContainText("Не е свързано");
+  await expect(page.locator('[data-node="vault"]')).toHaveCount(0);
   await expect(page.locator('[data-node="archestra"]')).toContainText("1 проблем вътре");
+  await page.goto("/systems");
+  const vault = page.locator("summary").filter({ hasText: "Сейф" });
+  await expect(vault).toContainText("Не е свързано");
+  await vault.click();
+  await page.getByRole("link", { name: "Подробности: Сейф" }).click();
+  await expect(page.locator("#node-title")).toHaveText("Сейф");
+  await expect(page.locator('[data-node="vault"]')).toHaveCount(0);
 });
 
 test("channels: five feeds, each message leads to its place on the map", async ({ page }) => {
@@ -170,7 +201,8 @@ test("nothing connected: says so and pretends nothing", async ({ page }) => {
   await login(page, EMPTY);
   await expect(page.getByTestId("mock-notice")).toHaveCount(0);
   await expect(page.getByTestId("verdict")).toHaveText("Още няма свързани системи");
-  await expect(page.locator('.map-node[data-state="not_connected"]')).toHaveCount(14);
+  await expect(page.locator('.map-node[data-state="not_connected"]')).toHaveCount(13);
+  await expect(page.locator('[data-node="vault"]')).toHaveCount(0);
   await page.screenshot({ path: "test-results/shots/empty-map.png", fullPage: true });
   await page.goto(`${EMPTY}/channels/alerts`);
   await expect(page.getByText("Каналът още не е свързан")).toBeVisible();

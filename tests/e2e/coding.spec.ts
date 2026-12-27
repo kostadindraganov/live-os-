@@ -39,16 +39,16 @@ async function factory(page: Page, width: number, running = false) {
 
 const roster = (page: Page) => page.getByTestId("coding-panel");
 const worker = (page: Page, n: number) => roster(page).locator(`[data-coding-agent="client/sf-worker-${n}"]`);
-const positions = (page: Page) => page.locator("[data-node]").evaluateAll((buttons) => buttons.map((button) => {
+// Narrow 2D keeps the extra desktop MCPs mounted with display:none. Only drawn nodes have anchors.
+const positions = (page: Page) => page.locator(".map-node:visible").evaluateAll((buttons) => buttons.map((button) => {
   const rect = button.getBoundingClientRect(), map = button.parentElement!.getBoundingClientRect();
   return [button.getAttribute("data-node"), rect.x + rect.width / 2 - map.x, rect.y - map.y];
 }));
 
 for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked house, two clicks to the fault and no motion on arrival`, async ({ page }) => {
   const poll = await factory(page, width);
-  await page.getByRole("button", { name: "Към 3D карта" }).click();
-  const scene = page.getByTestId("map3d");
-  await expect(scene.locator("canvas")).toBeVisible();
+  const scene = page.locator(".map");
+  await expect(scene).toBeVisible();
   const house = scene.locator('[data-factory="codeden"]');
   await expect(scene.locator("[data-factory]")).toHaveCount(1);
   await expect(scene.locator('[data-node^="client/sf-"]')).toHaveCount(0);
@@ -56,7 +56,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(house).toHaveAttribute("data-state", "blocked");
   await expect(page.getByText("Екип 50", { exact: true })).toHaveCount(0);
   if (width === 375) {
-    const controls = await page.locator("#garage-open, #coding-open, [data-map-switch]").evaluateAll((buttons) =>
+    const controls = await page.locator("#garage-open, #coding-open").evaluateAll((buttons) =>
       buttons.map((button) => button.getBoundingClientRect().top));
     expect(new Set(controls).size).toBe(1);
   }
@@ -106,37 +106,31 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(page.getByTestId("garage")).not.toContainText("Екип");
 });
 
-test("two working factories in 2D and 3D: no third slot, focus filter, one building detail at a time", async ({ page }) => {
+test("two working factories in 2D: no third slot, focus filter, one building detail at a time", async ({ page }) => {
   await factory(page, 1440, true);
-  for (const mode of ["2d", "3d"]) {
-    if (mode === "3d") {
-      await page.locator("[data-map-switch]").click();
-      await expect(page.getByTestId("map3d").locator("canvas")).toBeVisible();
-    }
-    await expect(page.locator("[data-node][data-factory]")).toHaveCount(2);
-    await expect(page.locator('[data-node="factory/unassigned"]')).toHaveCount(0);
-    const collisions = await page.locator("[data-node]").evaluateAll((nodes) => {
-      const rects = nodes.map((n) => ({ box: n.getBoundingClientRect(), id: n.getAttribute("data-node") }));
-      return rects.filter((r) => r.id?.startsWith("factory/")).flatMap(({ box: a, id }) => rects.filter(({ box: b, id: other }) =>
-        other !== id && a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom).map((r) => r.id));
-    });
-    expect(collisions).toEqual([]);
-    await page.locator("#coding-open").click();
-    await expect(roster(page).locator("[data-coding-agent]")).toHaveCount(50);
-    const faded = await page.locator('[data-node="brain"]').evaluate((el) => Number(getComputedStyle(el).opacity));
-    expect(faded).toBeGreaterThan(0);
-    expect(faded).toBeLessThan(1);
-    if (mode === "2d") await expect(page.locator('[data-factory="codeden"] .peg')).toHaveCount(12);
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
-    await page.screenshot({ path: `test-results/shots/coding-filter-${mode}.png` });
-    for (const home of ["codeden", "marshal"]) {
-      await page.locator(`[data-node="factory/${home}"]`).click();
-      await expect(roster(page).locator("[data-roster]")).toHaveCount(1);
-      await expect(roster(page).locator("[data-roster]")).toHaveAttribute("data-roster", home);
-      await expect(page.locator('[data-node][aria-pressed="true"]')).toHaveCount(1);
-    }
-    await page.keyboard.press("Escape");
-    await expect(page.locator('[data-node="brain"]')).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-node][data-factory]")).toHaveCount(2);
+  await expect(page.locator('[data-node="factory/unassigned"]')).toHaveCount(0);
+  const collisions = await page.locator("[data-node]").evaluateAll((nodes) => {
+    const rects = nodes.map((n) => ({ box: n.getBoundingClientRect(), id: n.getAttribute("data-node") }));
+    return rects.filter((r) => r.id?.startsWith("factory/")).flatMap(({ box: a, id }) => rects.filter(({ box: b, id: other }) =>
+      other !== id && a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom).map((r) => r.id));
+  });
+  expect(collisions).toEqual([]);
+  await page.locator("#coding-open").click();
+  await expect(roster(page).locator("[data-coding-agent]")).toHaveCount(50);
+  const faded = await page.locator('[data-node="brain"]').evaluate((el) => Number(getComputedStyle(el).opacity));
+  expect(faded).toBeGreaterThan(0);
+  expect(faded).toBeLessThan(1);
+  await expect(page.locator('[data-factory="codeden"] .peg')).toHaveCount(12);
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);
+  await page.screenshot({ path: "test-results/shots/coding-filter-2d.png" });
+  for (const home of ["codeden", "marshal"]) {
+    await page.locator(`[data-node="factory/${home}"]`).click();
+    await expect(roster(page).locator("[data-roster]")).toHaveCount(1);
+    await expect(roster(page).locator("[data-roster]")).toHaveAttribute("data-roster", home);
+    await expect(page.locator('[data-node][aria-pressed="true"]')).toHaveCount(1);
   }
+  await page.keyboard.press("Escape");
+  await expect(page.locator('[data-node="brain"]')).toHaveCSS("opacity", "1");
 });

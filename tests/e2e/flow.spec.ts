@@ -30,8 +30,24 @@ const GITHUB = "archestra/mcp/github";
 const layer = (page: Page) => page.locator(".flow-layer:visible");
 const running = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running").length);
 
+// Native SVG motion is independent of the short CSS/GSAP pulse. Check the painted stroke, not just the markup.
+async function stillFlowing(page: Page) {
+  const currents = page.locator("svg:visible > [data-line-flow]");
+  await expect(currents.locator("animate")).toHaveCount(2);
+  await expect(page.locator('[data-line-flow$="register"]')).toHaveCount(0);
+  const brain = page.locator('svg:visible > [data-line-flow="archestra>brain"] path').last();
+  expect(await brain.evaluate((p) => [...document.querySelectorAll('path[data-link="active"], [data-link="active"] .path-live')]
+    .some((line) => line.getAttribute("d") === p.getAttribute("d")))).toBe(true);
+  const offset = () => brain.evaluate((p) => parseFloat(getComputedStyle(p).strokeDashoffset));
+  const shot = (n: number) => page.screenshot({ path: `test-results/shots/dots-2d-${page.viewportSize()!.width}-${n}.png`, fullPage: true });
+  await shot(1);
+  const start = await offset();
+  await expect.poll(async () => Math.abs(await offset() - start)).toBeGreaterThan(3);
+  await shot(2);
+}
+
 for (const [width, height] of [[375, 812], [1440, 900]] as const) {
-  test(`${width}px 2D: packets leave Archestra, the node answers when they arrive, then all is still`, async ({ page }) => {
+  test(`${width}px 2D: the node answers once, dots keep moving until traffic ends`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await login(page);
     const next = await scripted(page);
@@ -94,12 +110,16 @@ for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     await next(120, [GITHUB, "brain"]);
     await page.waitForTimeout(400);
     await expect(layer(page)).toHaveCount(0);
+    await stillFlowing(page);
     await next(180, [GITHUB], [GITHUB]);
     await expect(layer(page).locator(`[data-stream="${GITHUB}"]`)).toHaveAttribute("data-failed", "true");
+    await expect(page.locator('[data-line-flow="archestra>brain"]')).toHaveCount(0);
+    await next(240, []);
+    await expect(page.locator("[data-line-flow]")).toHaveCount(0);
   });
 }
 
-test("9Router stands without a line, in 2D and in 3D", async ({ page }) => {
+test("9Router stands without a line on the 2D map", async ({ page }) => {
   await login(page);
   await expect(page.locator('[data-link]').first()).toBeAttached();
   const status = (await (await page.request.get("/api/status")).json()) as StatusView;
@@ -114,10 +134,12 @@ test("less movement asked for: no packets at all", async ({ page }) => {
   await next(60, [GITHUB]);
   await page.waitForTimeout(300);
   expect(await running(page)).toBe(0);
+  await expect(page.locator("[data-line-flow]")).toHaveCount(0);
   expect(await page.locator(".flow path").evaluateAll((all) => all.every((p) => getComputedStyle(p).opacity === "0"))).toBe(true);
 });
 
-test("375px 3D: the same stream, once, and the buildings are not drawn again for it", async ({ page }) => {
+// 3D is parked by owner decision (2026-12-27). Keep these checks for its return.
+test.skip("375px 3D: the same stream, once, and the buildings are not drawn again for it", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await login(page);
   await page.getByRole("button", { name: "Към 3D карта" }).click();

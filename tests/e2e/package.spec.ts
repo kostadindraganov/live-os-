@@ -282,19 +282,19 @@ test("the chosen refresh time is really used, and stays after a reload", async (
   await expect(page.getByRole("radio", { name: "1 мин" })).toBeChecked();
 });
 
-test("\"3D\" in the profile opens the map in 3D now and next time, and the logo leads to the map", async ({ page }) => {
+test("the map stays flat even with an old preference, including on return via the logo", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("liveos-prefs", JSON.stringify({ map: "3d", poll: 60 })));
   await login(page);
   await openProfile(page);
-  await page.getByText("3D", { exact: true }).click();
-  const mode = page.locator("[data-map-switch]");
-  await expect(mode).toHaveText(/Към 2D карта|Повтори 3D/, { timeout: 20_000 }); // a machine without graphics falls back
+  await expect(page.getByRole("radio", { name: "1 мин" })).toBeChecked();
+  await expect(page.getByText("Картата се отваря в")).toHaveCount(0);
+  await expect(page.getByText("3D", { exact: true })).toHaveCount(0);
+  await expect(page.locator("[data-map-switch], .map-stage canvas")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.goto("/channels/alerts");
   await page.getByRole("link", { name: "Live OS, към картата" }).click();
-  await expect(page.locator("[data-map-switch]")).toHaveText(/Към 2D карта|Повтори 3D/, { timeout: 20_000 });
-  await openProfile(page);
-  await page.getByText("2D", { exact: true }).click();
-  await expect(mode).toHaveText("Към 3D карта");
+  await expect(page.locator('.map-node[data-node="archestra"]')).toBeVisible();
+  await expect(page.locator("[data-map-switch], .map-stage canvas")).toHaveCount(0);
 });
 
 test("a session outlives a restart of the server on the same volume", async ({ page }) => {

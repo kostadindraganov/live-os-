@@ -98,7 +98,6 @@ export function ProfileRows() {
   const bots = usePref("bots");
   return (
     <>
-      <Choice name="map" title="Картата се отваря в" labels={["2D", "3D"]} />
       <Choice name="poll" title="Обновява се на всеки" labels={["30 сек", "1 мин"]} />
       <fieldset className="px-4 py-3">
         <legend className="float-left w-full text-lg font-semibold">Ботове в скор таблото</legend>
