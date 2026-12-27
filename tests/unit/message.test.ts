@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import type { FeedItem, NodeView } from "@/lib/contract";
-import { lessonLink, lookOf, opening, testNotice } from "@/lib/message";
+import { lessonLink, lessonText, lookOf, opening, testNotice, unreportedAlerts } from "@/lib/message";
+import { formatMetric } from "@/lib/numbers";
 
 const now = Date.parse("2026-12-26T12:00:00Z");
 const ago = (hours: number) => new Date(now - hours * 3_600_000).toISOString();
@@ -33,7 +34,25 @@ test("a long text has a beginning, a short one is shown whole", () => {
   expect(opening("дума ".repeat(100))!.length).toBeLessThanOrEqual(181);
 });
 
+test("a live Coolify incident stays in alarms until covered by a message for this incident", () => {
+  const current = node({ id: "coolify", problemSince: ago(2) });
+  const nodes = new Map([[current.id, current]]);
+  const notice = item({ nodeId: current.id, level: "blocked" });
+  expect(unreportedAlerts(nodes, [], now)).toEqual([current]);
+  expect(unreportedAlerts(nodes, [{ ...notice, occurredAt: ago(3) }, { ...notice, transition: "recovered" }], now)).toEqual([current]);
+  expect(unreportedAlerts(nodes, [notice], now)).toEqual([]);
+  expect(unreportedAlerts(nodes, [], now + 181_000)).toEqual([]);
+});
+
+test("measurement formatting preserves exact cents, IDs and absent readings", () => {
+  expect(formatMetric("$12345.60")).toBe("$12\u00a0345,60");
+  expect(formatMetric("1234")).toBe("1\u00a0234");
+  for (const value of ["0", "Не се чете", "VM-1024", "1.2.3", "0012"]) expect(formatMetric(value)).toBe(value);
+});
+
 test("only complete public HTTPS lesson references become links", () => {
+  expect(lessonText("## Виж [примера](https://example.org/docs)")).toBe("Виж примера");
+  expect(lessonText("URL: https://example.org/guide?ref=abc")).toBe("URL: [скрит адрес]");
   expect(lessonLink("Източник: https://example.org/docs/overview")).toBe("https://example.org/docs/overview");
   for (const text of ["javascript:void(0)", "http://example.org/doc", "https://example.org/a?ref=abc", "https://example.org/…",
     "https://localhost/", "https://127.0.0.1/", "https://service.internal/", "https://example.org/test%0A", "https://example.org/doc#one"])

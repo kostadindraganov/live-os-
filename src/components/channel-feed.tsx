@@ -4,8 +4,8 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import type { ChannelId, ChannelView, MessageView } from "@/lib/contract";
-import { isOld, lessonLink, lookOf, opening, testNotice } from "@/lib/message";
-import { STATE_LABEL, ageText, doubtAbout, sourceProblem, stateOf } from "@/lib/state";
+import { isOld, lessonLink, lessonText, lookOf, opening, testNotice, unreportedAlerts } from "@/lib/message";
+import { STATE_LABEL, ageText, doubtAbout, isStale, mapAncestor, sourceProblem, stateOf } from "@/lib/state";
 import { CHANNEL, LOOK, PILL, SIGN, wordFor } from "./channel-level";
 import { ReadingList } from "./reading-list";
 import { Inbox, useApprovalNotices } from "./inbox";
@@ -17,6 +17,7 @@ import { ProblemActions } from "./problem-actions";
 import { SampleNotice } from "./sample-notice";
 import { ScriptInventory } from "./script-inventory";
 import { Tile } from "./tile";
+import { TroubleRows } from "./trouble";
 
 const COPY: Record<ChannelId, { title: string; about: string; empty: string }> = {
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
@@ -32,14 +33,22 @@ const clock = new Intl.DateTimeFormat("bg-BG", {
 function Body({ text, detail, lesson }: { text: string; detail: boolean; lesson: boolean }) {
   const [all, setAll] = useState(false);
   const start = detail ? null : opening(text);
-  const visible = all || !start ? text : start;
+  const received = all || !start ? text : start;
+  // Only an intact, allowlisted source on its own line can become a link. Mask other URLs in previews too.
+  const visible = !lesson ? received : received.split("\n").map((line) => {
+    const heading = line.match(/^#{1,6}\s+/u)?.[0] ?? "";
+    const content = line.slice(heading.length);
+    return lessonLink(content) ? line : heading + lessonText(content);
+  }).join("\n");
   return (
     <>
       <p className="mt-1 text-lg wrap-anywhere whitespace-pre-line">{!lesson ? visible : visible.split("\n").map((line, i) => {
-        const href = lessonLink(line);
-        return <Fragment key={i}>{i > 0 && "\n"}{href ? <a href={href} className="inline-block min-h-12 max-w-full py-3 align-middle underline underline-offset-4" target="_blank" rel="noopener noreferrer">{line}</a> : line}</Fragment>;
+        const heading = line.match(/^#{1,6}\s+(.+)$/u)?.[1];
+        const href = lessonLink(heading ?? line);
+        return <Fragment key={i}>{i > 0 && "\n"}{href ? <a href={href} className="inline-block min-h-12 max-w-full py-3 align-middle underline underline-offset-4" target="_blank" rel="noopener noreferrer">Източник: {new URL(href).hostname}</a>
+          : heading ? <strong>{heading}</strong> : line}</Fragment>;
       })}</p>
-      {visible === text && text.length === 4000 && text.endsWith("…") && <p className="mt-1 text-soft">Достигнат е лимитът от 4000 знака за полученото съобщение.</p>}
+      {received === text && text.length === 4000 && text.endsWith("…") && <p className="mt-1 text-soft">Достигнат е лимитът от 4000 знака за полученото съобщение.</p>}
       {start && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="min-h-11 font-semibold underline underline-offset-4">{all ? "Покажи по-малко" : "Покажи целия получен текст"}</button>}
     </>
   );
@@ -98,10 +107,14 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const [hideTests, setHideTests] = useState(false);
   const [failed, setFailed] = useState(false);
   const now = useLive((s) => s.now);
-  const { byId } = useTree();
+  const tree = useTree();
+  const { byId } = tree;
+  const snapshot = useLive((s) => s.status.source);
+  const online = useLive((s) => s.online);
   const { channel, source } = view;
   const { known, waiting } = useApprovalNotices();
-  const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : view.items;
+  const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : channel === "learning"
+    ? view.items.map((i) => ({ ...i, title: lessonText(i.title) || "Урок", source: lessonText(i.source) || "Учене" })) : view.items;
   const copy = COPY[channel];
   /** Two channels show the state of things first, and the messages under it. */
   const reading = channel === "reports" || channel === "learning";
@@ -121,6 +134,11 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const recent = looks.filter((l) => !aside(l));
   // Newest first, except that a real alarm is never under a warning.
   if (channel === "alerts") recent.sort((a, b) => Number(b.look === "alarm") - Number(a.look === "alarm"));
+  const mapAt = online && snapshot.state === "ok" && snapshot.generatedAt && !isStale(snapshot.generatedAt, now) ? snapshot.generatedAt : null;
+  const freshMap = mapAt !== null;
+  const missing = channel === "alerts" && freshMap ? unreportedAlerts(byId, items, now) : [];
+  // Hidden faults already have their own row with a Show control. Count each once.
+  const visible = missing.filter((n) => !n.mapHidden && !mapAncestor(tree, n.id)?.mapHidden);
   const alarms = channel === "alerts" ? recent.filter((l) => l.look === "alarm").length : 0;
   const marked = new Set(items.filter((item) => testNotice(item, item.nodeId ? byId.get(item.nodeId) : undefined, now)).map((item) => item.id));
   const shown = (some: typeof looks) => hideTests ? some.filter(({ item }) => !marked.has(item.id)) : some;
@@ -130,13 +148,13 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const problem = sourceProblem(source, now);
   const trouble = failed ? "Няма връзка с Live OS. Съобщенията може да са стари." : problem;
   // "No alarms" is a claim. Make it only when the whole list is fresh and readable.
-  const complete = !trouble && source.rejected === 0;
+  const complete = !trouble && source.rejected === 0 && (channel !== "alerts" || (freshMap && !snapshot.rejected && !missing.length && !waiting));
 
   return (
     <div className={reading ? "mx-auto max-w-4xl" : "max-w-3xl"}>
       {view.mode === "mock" && <SampleNotice className="mb-6 rounded-lg" />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Tile Icon={CHANNEL[channel].Icon} color={alarms ? SIGN.red : CHANNEL[channel].color} className="size-12" />
+        <Tile Icon={CHANNEL[channel].Icon} color={alarms || missing.length ? SIGN.red : CHANNEL[channel].color} className="size-12" />
         <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
         {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"}</p>}
       </div>
@@ -147,6 +165,13 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
           Скрий маркираните тестове ({marked.size})
         </label>}
         {hideTests && marked.size > 0 && <p className="text-soft" role="status">Скрити тестове: {marked.size}. Броячът на алармите не се променя.</p>}
+        {(!freshMap || snapshot.rejected > 0) && <p role="status" className="mt-4 font-semibold">{freshMap
+          ? "Част от данните за критични грешки не се четат." : "Критичните грешки от картата не са потвърдени с актуални данни."}</p>}
+        {mapAt && visible.length > 0 && <section aria-labelledby="map-alerts" className="sheet mt-4 px-4 pt-4 sm:px-6">
+          <h2 id="map-alerts" className="text-xl font-bold text-blocked">Критични грешки от картата · {visible.length}</h2>
+          <p className="mt-1 text-soft">Без отделно съобщение в списъка. Картата е обновена {ageText(mapAt, now)}.</p>
+          <TroubleRows list={visible} />
+        </section>}
       </>}
       {channel === "scripts" && <ScriptInventory />}
       {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
@@ -160,13 +185,13 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       {source.state === "not_configured" ? (
         <p className="mt-8 text-xl">Каналът още не е свързан. Съобщенията ще се появят тук сами.</p>
       ) : items.length === 0 ? (
-        complete && !(channel === "alerts" && waiting) && <p className="mt-8 text-xl">{copy.empty}</p>
+        complete && <p className="mt-8 text-xl">{copy.empty}</p>
       ) : reading ? (
         <ReadingList items={items} limited={view.limited} render={(item, open) => <Message key={item.id} item={item} Heading={Heading} open={open} />} />
       ) : (
         <>
           {recent.length > 0 ? shown(recent).length > 0 && <div className="sheet mt-6 px-4 sm:px-6">{list(shown(recent))}</div>
-            : complete && !(channel === "alerts" && waiting) && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми" : "Няма промени"} за последните 24 часа.</p>}
+            : complete && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми" : "Няма промени"} за последните 24 часа.</p>}
           {past.length > 0 && (
             <details className="group sheet mt-4 px-4 sm:px-6" data-old={past.length}>
               <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
