@@ -2,6 +2,7 @@
 
 import { ChevronDown, CircleCheck, CircleHelp, CircleX, Coins, OctagonX, ScrollText, ShieldBan, TriangleAlert, WandSparkles } from "lucide-react";
 import { type ReactNode, useState } from "react";
+import { formatMetric } from "@/lib/numbers";
 import type { ActionEvent, ActivityView, Sight, SightId } from "@/lib/contract";
 import type { ProblemStatus } from "@/lib/repair";
 import { STALE_AFTER_MS, ageText, sourceProblem } from "@/lib/state";
@@ -54,11 +55,14 @@ function groupFailures(events: ActionEvent[]): LogRow[] {
 /** The badge counts exactly the first group. Unreliable times remain available in the full log. */
 export function logProblems(events: ActionEvent[], now: number) {
   const recent: ActionEvent[] = [], old: ActionEvent[] = [];
+  const compact = (value: string) => value.trim().replace(/\s+/g, " ");
   for (const event of events) {
     if (!isProblem(event)) continue;
     const age = now - Date.parse(event.at);
-    if (age >= 86_400_000) old.push(event);
-    else if (age >= 0) recent.push(event);
+    if (!(age >= 0)) continue;
+    const row = { ...event, what: compact(event.what), why: event.why && compact(event.why) };
+    if (age >= 86_400_000) old.push(row);
+    else recent.push(row);
   }
   return { recent: groupFailures(recent), old: groupFailures(old) };
 }
@@ -225,7 +229,8 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
   const { recent, old } = logProblems(events, now);
   const unclear = events.filter((e) => e.result === "unclear").length;
   const list = all ? events : recent;
-  const facts = (sights ?? []).filter((s) => s.id === "limits" || s.id === "usage").flatMap((s) => s.facts ?? []);
+  const facts = (sights ?? []).filter((s) => s.id === "limits" || s.id === "usage").flatMap((s) => s.facts ?? [])
+    .map((fact) => ({ ...fact, value: formatMetric(fact.value) }));
   const confirmed = logs.filter((id) => {
     const sight = sights?.find((s) => s.id === id);
     return sight?.scope === "admin" && visibility(sight, now, current) === "ok";

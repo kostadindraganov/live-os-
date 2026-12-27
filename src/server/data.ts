@@ -1,6 +1,7 @@
 import "server-only";
 import type { ActivityView, ChannelId, ChannelView, FeedItem, LatestView, StatusView } from "@/lib/contract";
 import { dedupe } from "@/lib/dedupe";
+import { lessonText } from "@/lib/message";
 import { groupFailures } from "./causes";
 import { db } from "./db";
 import { env } from "./env";
@@ -112,11 +113,13 @@ export async function getLatest(): Promise<LatestView> {
   const { mode, feed, feedPoller } = store();
   await feedPoller.refresh();
   const newest = (channel: ChannelId) => dedupe(feed.items.filter((item) => item.channel === channel))[0];
+  // The dashboard shows only a title. Keep link parsing out of its initial client bundle.
+  const lesson = newest("learning");
   return {
     mode,
     serverNow: new Date().toISOString(),
     source: feedPoller.health,
-    latest: { alerts: newest("alerts"), reports: newest("reports"), learning: newest("learning") },
+    latest: { alerts: newest("alerts"), reports: newest("reports"), learning: lesson && { ...lesson, title: lessonText(lesson.title) || "Урок" } },
   };
 }
 

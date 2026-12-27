@@ -92,6 +92,8 @@
  * so such a button still works and only looks cut. Everything next to the map needs this. tests/e2e/layers.spec.ts checks it.
  */
 @utility over-map { position: relative; z-index: 10; }
+/* Keyboard focus must clear a sticky detail title. The document is still the only scroller. */
+aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6rem; }
 
 /*
  * The one place for round buttons over the page. They stand in a column, so a new one takes its own place and never

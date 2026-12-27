@@ -87,7 +87,16 @@ test("two visits: real changes, pending and blocked now; sidebar focus and a rea
 
 test("a missing source is not a quiet factory", async ({ page }) => {
   await login(page, "http://localhost:3103");
+  const brief = page.getByTestId("briefing");
+  const report = await (await page.request.get("http://localhost:3103/api/briefing")).json();
+  await page.route("**/api/briefing", (r) => r.fulfill({ json: { ...report, lead: "Непълни данни", since: report.at - 3600000 } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+  await expect(page.locator("#brief-open")).toContainText("Непълни данни");
   await page.locator("#brief-open").click();
+  await expect(brief.getByText(/^Непълни данни\.?$/)).toHaveCount(1);
+  await expect(brief.getByRole("link", { name: "Провери източниците" })).toHaveAttribute("href", "/channels/diagnostics");
+  await page.evaluate(() => scrollTo(0, 480));
+  await expect(brief.getByRole("button", { name: "Затвори" })).toBeInViewport();
   await expect(page.getByTestId("briefing")).toContainText("Бордът не се чете.");
   await expect(page.getByTestId("briefing")).not.toContainText("Нищо ново");
   await expect(page.getByTestId("briefing").getByText("Непълни данни", { exact: true })).toHaveCount(0);
@@ -154,6 +163,7 @@ test("garage: ten stopped, details, actual restart and deletion on the map", asy
   await page.locator(".map").screenshot({ path: "test-results/shots/garage-375.png" });
   await expect(page.locator('[data-node^="park-"]')).toHaveCount(0);
   await garage.click();
+  await expect(page.getByTestId("garage").getByRole("heading")).toHaveText("Гараж 10");
   await expect(page.getByTestId("garage").locator("li")).toHaveCount(10);
   await page.getByTestId("garage").getByRole("button", { name: /Машина 0.*от/ }).click();
   await expect(page.locator("#node-title")).toHaveText("Машина 0");

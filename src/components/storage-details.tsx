@@ -4,6 +4,7 @@ import { PagedList } from "./paged-list";
 import { ChevronDown, ChevronRight, Clock, Database, FolderSearch, HardDrive, History, type LucideIcon, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { sizeText } from "@/lib/backups";
+import { bgNumber as count } from "@/lib/numbers";
 import { ageText, isStale } from "@/lib/state";
 import { STORAGE_STATUS_LABEL, type StorageItem, type StorageView } from "@/lib/storage";
 import { type Shelf, counted, shelves } from "@/lib/store-tree";
@@ -13,7 +14,6 @@ import { OmniGraphDetails } from "./omnigraph";
 
 type Group = StorageView["groups"][number];
 const UNITS = { rows: "редове", nodes: "възли", facts: "факти", documents: "документи", notes: "бележки" };
-const count = new Intl.NumberFormat("bg-BG");
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 const FIRST = 12;
 
@@ -131,7 +131,10 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
   }
   const shelf = shelves(tree, id, now);
   const plain = counted(shelf) ? <div data-shelves className="mt-6"><h3 className="text-xl font-bold">Какво има вътре</h3><div className="mt-2 border-y border-edge"><Shelves list={shelf} onSelect={onSelect} /></div></div> : rest;
-  if (!view) return <><p role="status" className="mt-6 text-soft">{view === null ? "Подробностите за хранилището не се заредиха. Опитваме пак сами." : "Чета какво има вътре…"}</p>{plain}</>;
+  const inventory = id === "brain" ? "Списък с банки" : id === "register" || id.startsWith("register/base/") ? "Списък с таблици" : null;
+  if (!view) return <><p role="status" className="mt-6 text-soft">{view === null
+    ? <>{inventory && <strong>{inventory}: не се чете. </strong>}Подробностите за хранилището не се заредиха. Опитваме пак сами.</>
+    : "Чета какво има вътре…"}</p>{plain}</>;
 
   const { summary: s, mode } = view;
   if (!graph && (!online || (s.checkedAt && isStale(s.checkedAt, now) && s.status !== "stale"))) {
@@ -156,7 +159,8 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
       <p className={s.status === "unreadable" ? "mt-1 font-semibold text-blocked-deep" : "mt-1 text-soft"}>Каталог: {STORAGE_STATUS_LABEL[s.status]}</p>
       <p className="mt-1 text-lg">{s.about}</p>
       {mode === "mock" && <p className="mt-2 font-semibold">Примерни данни, не живо измерване.</p>}
-      {(unread || s.status === "partial") && <p className="mt-1 text-soft">Услугата и достъпът до данните се проверяват отделно.</p>}
+      {(unread || s.status === "partial") && <p className="mt-1 text-soft">{inventory
+        ? "Връзката с услугата не потвърждава достъп до целия списък." : "Услугата и достъпът до данните се проверяват отделно."}</p>}
       {s.reason && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
       <dl className="mt-4 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] gap-x-4 gap-y-3 text-lg">
         {main.map(([name, value, Icon]) => value && <div key={name} className="contents">

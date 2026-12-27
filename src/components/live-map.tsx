@@ -4,6 +4,7 @@ import { Building2, User, Users, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { NodeView } from "@/lib/contract";
 import { isCore } from "@/lib/pillars";
+import { bgNumber } from "@/lib/numbers";
 import { factoryView } from "@/lib/coding";
 import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
@@ -168,7 +169,7 @@ function UnitFacts({ node }: { node: NodeView }) {
       {node.toolsCount !== undefined && (
         <span className="inline-flex items-center gap-0.5" data-tools={node.toolsCount}>
           <Wrench aria-hidden="true" className="size-4" />
-          <span className="num">{node.toolsCount}</span>
+          <span className="num">{bgNumber.format(node.toolsCount)}</span>
           <span className="sr-only"> инструмента. </span>
         </span>
       )}
@@ -222,6 +223,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
     state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
     : unit && state === "ok" ? <UnitFacts node={node} />
+    : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
     : STATE_LABEL[state];
 
@@ -280,6 +282,10 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const inventory = (tree.children.get("archestra") ?? []).filter(isUnit);
   const excluded = inventory.filter(n => n.garageId || n.mapHidden);
   const unitIds = units.map((n) => n.id);
+  // Count MCPs here, not machines: a garage entry may own more than one MCP.
+  const parked = excluded.filter((n) => n.garageId && !n.mapHidden && !tree.byId.get(n.garageId)?.mapHidden);
+  const hidden = excluded.length - parked.length;
+  const garageNote = parked.length === 1 && parked[0]!.label.length <= 14 ? parked[0]!.label : parked.length;
   const [showAll, setShowAll] = useState(false);
   const [known] = useState(() => new Set([...ids, ...unitIds]));
   const [pulse, endPulse] = usePulse();
@@ -308,12 +314,12 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         <Ground plan={NARROW} placed={narrow} units={units} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
         <Ground plan={WIDE} placed={wide} units={units} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
         {showGarage && <button type="button" id="garage-open" className="garage-pin flex flex-col items-center font-bold"
-          aria-expanded={garage.expanded} onClick={garage.open}
+          aria-label={`Гараж, спрени: ${garage.count}`} aria-expanded={garage.expanded} onClick={garage.open}
           style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
           <Building id="garage" state="ok" active={false} />
-          <span className="halo">Гараж <span className="sr-only">, спрени: </span></span>
-          <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-hollow px-1 leading-7 text-ink shadow-sm"><span aria-hidden="true">Ⅱ </span>{garage.count}</span>
+          <span className="halo">Гараж </span>
+          <span className="absolute top-1 right-0 rounded-full bg-hollow px-1 leading-7 whitespace-nowrap text-ink shadow-sm">спрени: <span className="num">{garage.count}</span></span>
         </button>}
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
@@ -329,6 +335,9 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
           <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
             MCP сървъри към Archestra <span className="font-medium text-soft tabular-nums">· на картата: {units.length} от {inventory.length}
               {blocked > 0 && ` · с проблем: ${blocked}`}{stopped > 0 && ` · спрени: ${stopped}`}</span>
+            {!!excluded.length && <span className="font-medium text-soft tabular-nums">
+              {parked.length > 0 && ` · в гаража: ${garageNote}`}{hidden > 0 && ` · скрити: ${hidden}`}
+            </span>}
           </h2>
         )}
       </div>

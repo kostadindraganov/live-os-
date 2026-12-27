@@ -1,5 +1,6 @@
 "use client";
 
+import { bgNumber } from "@/lib/numbers";
 import { ChevronRight, X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
@@ -45,7 +46,7 @@ export function BriefPanel({ report, offline, close, select }: {
       {!report.groups.length && !offline && report.lead !== "Непълни данни" && <p className="mt-4 text-lg font-semibold">{report.lead}</p>}
       {report.groups.map((group) => (
         <section key={group.title} className="mt-6 border-t border-edge pt-4">
-          <h3 className="text-lg font-bold">{group.title} <span className="num">{group.limited ? "≥" : ""}{group.rows.length}</span></h3>
+          <h3 className="text-lg font-bold">{group.title} <span className="num">{group.limited ? "≥" : ""}{bgNumber.format(group.rows.length)}</span></h3>
           <ul className="divide-y divide-edge">
             {group.rows.slice(0, limits[group.title] ?? 6).map((row, i) => {
               const body = <span className="block min-w-0 py-2 wrap-anywhere">{row.label}<time className="block text-soft tabular-nums" dateTime={row.time}>{clock.format(Date.parse(row.time))}</time></span>;
@@ -59,6 +60,7 @@ export function BriefPanel({ report, offline, close, select }: {
           {group.path && <Link href={group.path} className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">{group.path === "/approvals" ? "Към одобренията" : "Към диагностиката"}</Link>}
         </section>
       ))}
+      {!d && !report.groups.length && report.missing.length > 0 && <Link href="/channels/diagnostics" className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">Провери източниците</Link>}
     </section>
   );
 }

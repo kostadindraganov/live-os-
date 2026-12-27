@@ -89,15 +89,17 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
+    // The sticky heading can be visible even when the first workers are above the viewport.
+    const panel = title.current?.closest("section");
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
-    else if (title.current && title.current.getBoundingClientRect().top < 0) title.current.scrollIntoView({ block: "nearest" });
+    else if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
   }, []);
 
   return <section aria-labelledby="node-title" className="coding-screen reveal sheet p-4 sm:p-6" data-testid="coding-panel">
     <button type="button" className="coding-back -mt-2 flex min-h-11 items-center gap-2 font-semibold lg:hidden" onClick={() => select(null)}>
       <ArrowLeft aria-hidden="true" className="size-5" />Назад
     </button>
-    <div className="flex items-start justify-between gap-2">
+    <div className="flex items-start justify-between gap-2 bg-white py-2 lg:sticky lg:top-0 lg:z-10">
       <h2 id="node-title" tabIndex={-1} ref={title} className="scroll-mt-24 text-2xl leading-tight font-bold wrap-anywhere outline-none">
         {node?.label ?? "Кодиращи агенти"}
       </h2>

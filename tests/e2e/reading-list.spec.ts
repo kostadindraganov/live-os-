@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import type { ChannelView, MessageView } from "@/lib/contract";
+import type { ChannelView, MessageView, StatusView } from "@/lib/contract";
 import { login } from "./helpers";
 
 type Channel = "reports" | "learning" | "alerts";
@@ -61,6 +61,7 @@ test("a lesson has a real end and only its explicit safe source opens in another
   await expect(row.locator("strong")).toHaveText("Проверка");
   await expect(row.locator('a[target="_blank"]')).toHaveAttribute("rel", "noopener noreferrer");
   await expect(row.locator('a[target="_blank"]')).toHaveAttribute("href", "https://example.org/guide");
+  await expect(row).not.toContainText(/##|https?:\/\//);
   await row.getByRole("button", { name: "Отвори урока" }).click();
   await expect(row).toContainText("Край.");
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
@@ -77,4 +78,21 @@ test("an explicit test may be filtered; the alarm counter and critical event rem
   await expect(page.getByRole("article")).toHaveCount(1);
   await expect(page.getByRole("article")).toContainText("Критичен");
   await expect(count).toContainText("2 аларми");
+});
+
+test("an empty alert feed does not conceal a critical Coolify node or invent a Notify message", async ({ page }) => {
+  await login(page, "", "/channels/alerts");
+  await page.waitForLoadState("networkidle");
+  const status: StatusView = await (await page.request.get("/api/status")).json();
+  const feed: ChannelView = await (await page.request.get("/api/channels/alerts")).json();
+  const coolify = { ...status.nodes.find((n) => n.id === "coolify")!, state: "blocked", blockedReason: "Няма връзка с машината." };
+  await page.route("**/api/status", (r) => r.fulfill({ json: { ...status, nodes: [coolify] } }));
+  await page.route("**/api/channels/alerts", (r) => r.fulfill({ json: { ...feed, items: [] } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+  const faults = page.getByRole("region", { name: /Критични грешки от картата/ });
+  await expect(faults.getByRole("link", { name: /Coolify/ })).toHaveAttribute("href", "/?node=coolify");
+  await expect(faults.locator('[data-actions="node:coolify"]')).toHaveCount(1);
+  await expect(faults.getByRole("heading")).toHaveText("Критични грешки от картата · 1");
+  await expect(page.getByText("Няма аларми.")).toHaveCount(0);
+  await expect(page.getByRole("article")).toHaveCount(0);
 });

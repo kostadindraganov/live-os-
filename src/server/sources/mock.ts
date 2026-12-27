@@ -77,7 +77,7 @@ export function mockSnapshot(now = Date.now()) {
       ["backup-check", { lastUsedAt: at(38 * MINUTE), exitCode: 0, nextRunAt: at(-22 * MINUTE), about: "Проверява дали последното копие се отваря." }],
       ["quota-check", { lastUsedAt: at(8 * MINUTE), active: true, exitCode: 0, nextRunAt: at(-7 * MINUTE) }],
       ["disk-check", { lastUsedAt: at(25 * MINUTE), exitCode: 10, issues: 1, nextRunAt: at(-35 * MINUTE), about: "Последната проверка откри проблем (код 10)." }],
-      ["release-check", { state: "blocked", blockedReason: "Скриптът спря с код 21 при последното пускане.", lastUsedAt: at(3 * 60 * MINUTE), exitCode: 21, nextRunAt: at(-21 * 60 * MINUTE) }],
+      ["release-check", { state: "blocked", blockedReason: "Скриптът спря с код 21 при последното пускане.", problemSince: at(3 * 60 * MINUTE), lastUsedAt: at(3 * 60 * MINUTE), exitCode: 21, nextRunAt: at(-21 * 60 * MINUTE) }],
     ]),
     node("coolify", null, "system", "Coolify"),
     ...under("coolify", "service", [["Kaneo"], ["Miniflux"], ["Karakeep", { state: "stopped" }]]),
@@ -143,9 +143,10 @@ const boxes = (running: number, stopped: number) => [
 
 export function mockFeed(now = Date.now()) {
   const at = (agoMinutes: number) => new Date(now - agoMinutes * MINUTE).toISOString();
+  // The two documents refresh independently. Sample alerts follow their incident by one minute.
   const items: FeedItem[] = [
-    { id: "a1", channel: "alerts", level: "blocked", title: "Researcher спря: няма достъп до търсенето", body: "Агентът поиска инструмент, който не му е даден.\nЗадачата чака. Нищо не е изтрито или загубено.", source: "Archestra", nodeId: "archestra/agent/researcher", occurredAt: at(41) },
-    { id: "a2", channel: "alerts", level: "blocked", title: "release-check спря с код 21", body: "Проверката за нови версии не завърши.\nОстаналите скриптове работят.", source: "ops-scripts", nodeId: "ops-scripts/script/release-check", occurredAt: at(180) },
+    { id: "a1", channel: "alerts", level: "blocked", title: "Researcher спря: няма достъп до търсенето", body: "Агентът поиска инструмент, който не му е даден.\nЗадачата чака. Нищо не е изтрито или загубено.", source: "Archestra", nodeId: "archestra/agent/researcher", occurredAt: at(40) },
+    { id: "a2", channel: "alerts", level: "blocked", title: "release-check спря с код 21", body: "Проверката за нови версии не завърши.\nОстаналите скриптове работят.", source: "ops-scripts", nodeId: "ops-scripts/script/release-check", occurredAt: at(179) },
     { id: "a3", channel: "alerts", level: "attention", title: "Няма свежи данни от базата DuckDB / Corpus", body: "Последният отговор е отпреди 14 минути. Може да работи, но не знаем.", source: "ops-scripts", nodeId: "corpus", occurredAt: at(11) },
     { id: "r1", channel: "reports", level: "info", title: "Архивите са проверени", body: "Резултат: последното копие се отваря.\nПроверено: Brain, Register и Corpus.\nОстава: пълно възстановяване на тестова машина.", source: "ops-scripts", nodeId: "ops-scripts", occurredAt: at(38) },
     { id: "r2", channel: "reports", level: "info", title: "Дневен преглед на агентите", body: "Един агент е спрян, останалите работят.\nСледваща стъпка: решение за достъпа на Researcher.", source: "Audit Agent", nodeId: "archestra/agent/audit-agent", occurredAt: at(360) },

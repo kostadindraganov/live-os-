@@ -5,6 +5,7 @@ import {
   ArrowLeft, ChevronDown, Clock, Hash, History, Layers, type LucideIcon, OctagonX, Timer, TriangleAlert, Users, WandSparkles, Wrench, X,
 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { bgNumber, formatMetric } from "@/lib/numbers";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
@@ -42,7 +43,7 @@ type Select = (id: string | null) => void;
 function Kinds({ kind, items, onSelect }: { kind: NodeView["kind"]; items: NodeView[]; onSelect: Select }) {
   const [query, setQuery] = useState("");
   const q = query.trim().toLocaleLowerCase("bg");
-  const type = (n: NodeView) => n.id.startsWith("ninerouter/provider/") ? "Доставчик" : n.id.startsWith("ninerouter/combo/")
+  const type = (n: NodeView) => n.kind === "mcp" && n.garageId && !n.mapHidden ? "В гаража" : n.id.startsWith("ninerouter/provider/") ? "Доставчик" : n.id.startsWith("ninerouter/combo/")
     ? "Комбинация" : n.id.startsWith("ninerouter/model/") ? "Модел" : "";
   const title = KIND_LABEL[kind][1];
   const shown = q ? items.filter((n) => [n.label, type(n)].join(" ").toLocaleLowerCase("bg").includes(q)) : items;
@@ -50,7 +51,7 @@ function Kinds({ kind, items, onSelect }: { kind: NodeView["kind"]; items: NodeV
     <details name="inside" className="group">
       <summary className="flex min-h-16 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
         <Tile Icon={KIND[kind][0]} color={KIND[kind][1]} className="size-10" />
-        <h3 className="flex-1 text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{items.length}</span></h3>
+        <h3 className="flex-1 text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{bgNumber.format(items.length)}</span></h3>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
       </summary>
       {(items.length > 10 || query) && <>
@@ -89,6 +90,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   );
   // A place that holds something tells itself what is inside, so its plain list is only for when that cannot be read.
   const stored = isStorageNode(node.id);
+  const serviceOnly = state === "ok" && (node.id === "brain" || node.id === "register");
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");
   // The physical machines are few and are what this system is about, so they are not folded.
@@ -104,7 +106,10 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     // On a phone the panel takes the place of the map, so start at its top.
     if (window.matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
     // A lazy panel may mount after the map's layout effect has already run.
-    else if (title.current && title.current.getBoundingClientRect().top < 0) title.current.scrollIntoView({ block: "nearest" });
+    else {
+      const panel = title.current?.closest("section");
+      if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
+    }
   }, [node.id]);
 
   const onMap = node.parentId === null || node.kind === "mcp";
@@ -143,28 +148,28 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       </button>}
       {/* The same building or sign as on the map, on a wash of its own colour. */}
       <div className="rounded-t-[1.25rem] bg-[linear-gradient(color-mix(in_oklab,var(--glaze)_30%,#fff),#fff)] px-6 pt-4">
-        <div className="flex items-start justify-between">
-          {onMap ? <div className="-ml-2 w-28 [&_.bld]:h-auto [&_.bld]:w-full"><Building id={node.id} shape={node.kind === "mcp" ? "mcp" : node.id} state={state} active={isActive(node, now)} /></div>
-            : <Tile Icon={KindMark} color={kindColor} className="mt-2 size-16" />}
-          <button type="button" onClick={() => onSelect(null)} className="-mr-2 grid size-12 shrink-0 place-items-center rounded-full bg-white shadow-sm hover:bg-hollow">
-            <X aria-hidden="true" className="size-6" />
-            <span className="sr-only">Затвори</span>
-          </button>
-        </div>
-        <div className="mt-2">
-          <h2 id="node-title" ref={title} tabIndex={-1} className="scroll-mt-24 text-3xl leading-tight font-bold break-words outline-none">
-            {node.label}
-          </h2>
-          <p className="text-soft wrap-anywhere">{coding ? `${parent?.label ?? "Кодери по машини"} · ${node.codingType ?? "Други"}` :
-            <>{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</>}</p>
-          {agent && (!coding || scored) && <AgentScore id={node.id} />}
-        </div>
+        {onMap ? <div className="-ml-2 w-28 [&_.bld]:h-auto [&_.bld]:w-full"><Building id={node.id} shape={node.kind === "mcp" ? "mcp" : node.id} state={state} active={isActive(node, now)} /></div>
+          : <Tile Icon={KindMark} color={kindColor} className="mt-2 size-16" />}
+      </div>
+      <div className={`flex items-center justify-between gap-2 bg-white px-6 py-2 ${coding ? "lg:sticky" : "sticky"} top-0 z-10`}>
+        <h2 id="node-title" ref={title} tabIndex={-1} className="min-w-0 scroll-mt-24 text-3xl leading-tight font-bold wrap-anywhere outline-none">
+          {node.label}
+        </h2>
+        <button type="button" onClick={() => onSelect(null)} className="-mr-2 grid size-12 shrink-0 place-items-center rounded-full bg-white shadow-sm hover:bg-hollow">
+          <X aria-hidden="true" className="size-6" />
+          <span className="sr-only">Затвори</span>
+        </button>
+      </div>
+      <div className="px-6">
+        <p className="text-soft wrap-anywhere">{coding ? `${parent?.label ?? "Кодери по машини"} · ${node.codingType ?? "Други"}` :
+          <>{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</>}</p>
+        {agent && (!coding || scored) && <AgentScore id={node.id} />}
       </div>
 
       <div className="px-6 pt-4 pb-6">
       {(stored || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
       {coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
-        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
+        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
@@ -190,7 +195,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         <ArrowLeft className="size-5 shrink-0" aria-hidden="true" /> Причина: {cause.label}
       </button>}
       {impacted.length > 0 && <section className="mt-4" data-cascade={node.id}>
-        <h3 className="text-lg font-bold">Засегнати възли <span className="num">{impacted.length}</span></h3>
+        <h3 className="text-lg font-bold">Засегнати възли <span className="num">{bgNumber.format(impacted.length)}</span></h3>
         <ul className="divide-y divide-edge">{impacted.map((n) => (
           <NodeRow key={n.id} node={n} onSelect={onSelect} note={n.cause?.via === node.id ? "Следствие" : `През ${tree.byId.get(n.cause!.via)?.label}`} />
         ))}</ul>
@@ -202,7 +207,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         {facts.map(([name, value, Icon]) => value && (
           <div key={name} className="contents">
             <dt className="flex items-center gap-3 text-soft">{Icon && <Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />}{name}</dt>
-            <dd className="text-right font-semibold"><Num>{value}</Num></dd>
+            <dd className="text-right font-semibold"><Num>{["Роля", "Модел / combo", "Обхват"].includes(name) ? value : formatMetric(value)}</Num></dd>
           </div>
         ))}
       </dl>

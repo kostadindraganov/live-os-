@@ -24,6 +24,18 @@ export function lookOf(item: FeedItem, node: NodeView | undefined, now: number):
   return item.level === "blocked" || (item.channel === "alerts" && item.id.startsWith("notify/")) ? "alarm" : "warning";
 }
 
+/** The feed is bounded and some faults go only to Diagnostics. A different incident,
+ * a recovery or an approval on the same node cannot stand in for this one. */
+export function unreportedAlerts(nodes: ReadonlyMap<string, NodeView>, items: FeedItem[], now: number) {
+  const covered = new Set<string>();
+  for (const item of items) {
+    if (item.channel !== "alerts" || !item.nodeId) continue;
+    const node = nodes.get(item.nodeId);
+    if (stillStands(item, node, now) && lookOf(item, node, now) === "alarm") covered.add(item.nodeId);
+  }
+  return [...nodes.values()].filter((n) => !covered.has(n.id) && stateOf(n, now) === "blocked");
+}
+
 const LINES = 3, LETTERS = 180;
 /** The beginning of a long text, or null when all of it is short enough. So "Прочети всичко" always has something to show. */
 export function opening(body: string): string | null {
@@ -40,6 +52,16 @@ export function opening(body: string): string | null {
 export function testNotice(item: FeedItem, node: NodeView | undefined, now: number): boolean {
   return item.channel === "alerts" && !item.approvalNotice && !item.transition && item.level !== "blocked" &&
     (!node || stateOf(node, now) !== "blocked") && /^(?:\[(?:test|тест)\]|(?:test|тест)\s*:)/iu.test(item.title.trim());
+}
+
+/** Display text only. Keep the original for search; never turn an inline or truncated address into a link. */
+export function lessonText(text: string) {
+  return text.replace(/^\s*#(?:#{1,5}\s*|\s+)/u, "").replace(/\s+#{2,6}(?=\s|$)/gu, "")
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gi, "$1")
+    .replace(/https?:\/\/[^\s<>]+/gi, (raw) => {
+      const href = lessonLink(raw);
+      return href ? new URL(href).hostname : "[скрит адрес]";
+    }).trim();
 }
 
 /** Only complete, explicit HTTPS references on their own line. No automatic requests, login links or signed URLs. */

@@ -160,11 +160,15 @@ test("Proxmox shows both machines with what runs and what is stopped, in text th
 test("a script that never finished a run is unknown, never fine", async ({ page }) => {
   await page.clock.install();
   await login(page, "", "/channels/scripts");
+  // The server-rendered header can appear before the client installs its polling timer.
+  await page.waitForLoadState("networkidle");
   const body = (await (await page.request.get("/api/status")).json()) as StatusView;
   await page.route("**/api/status", (route) => route.fulfill({
     json: { ...body, nodes: body.nodes.map((n) => (n.id.endsWith("/quota-check") ? { ...n, lastUsedAt: undefined, exitCode: undefined } : n)) },
   }));
+  const poll = page.waitForResponse("**/api/status");
   await page.clock.runFor(31_000);
+  expect((await poll).ok()).toBe(true);
   const row = page.locator('[data-script="ops-scripts/script/quota-check"]');
   await expect(row).toHaveAttribute("data-state", "unknown");
   await expect(row).toContainText("Неизвестно");

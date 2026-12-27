@@ -18,13 +18,11 @@ function unknownNote(tree: Tree, node: NodeView, now: number): string {
   return `${where(tree, node)}${unknownReason(node, now)}${checked}`;
 }
 
-/** Everything that is wrong now. What is stopped is in the open, the rest is a count that opens on a tap, one at a time. */
-export function TroubleGroups() {
-  const nodes = useLive((s) => s.status.nodes);
+/** A live fault keeps its node actions even if it has no message ID. */
+export function TroubleRows({ list, note }: { list: NodeView[]; note?: (node: NodeView) => string }) {
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, snoozed, stopped, stale, unconfirmed, withIssues } = summarize(nodes, now);
-  const rows = (list: NodeView[], note: (node: NodeView) => string) => (
+  return (
     <ul className="divide-y divide-edge">
       {list.map((node) => (
         <li key={node.id}>
@@ -32,7 +30,7 @@ export function TroubleGroups() {
             <StateTile state={stateOf(node, now)} minor />
             <span className="min-w-0 flex-1 text-lg">
               <span className="block font-semibold break-words">{node.label}</span>
-              <span className="block text-soft break-words">{note(node)}</span>
+              <span className="block text-soft break-words">{note ? note(node) : blockedNote(tree, node, now)}</span>
             </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
           </Link>
@@ -41,6 +39,14 @@ export function TroubleGroups() {
       ))}
     </ul>
   );
+}
+
+/** Everything that is wrong now. What is stopped is in the open, the rest is a count that opens on a tap, one at a time. */
+export function TroubleGroups() {
+  const nodes = useLive((s) => s.status.nodes);
+  const now = useLive((s) => s.now);
+  const tree = useTree();
+  const { blocked, snoozed, stopped, stale, unconfirmed, withIssues } = summarize(nodes, now);
   const folded = [
     { id: "snoozed", title: "Заглушени", Icon: BellOff, list: snoozed, note: (n: NodeView) => `Напомняне на ${day.format(n.snoozedUntil)}. ${blockedNote(tree, n, now)}` },
     { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unconfirmed, note: (n: NodeView) => unknownNote(tree, n, now) },
@@ -53,7 +59,7 @@ export function TroubleGroups() {
       {blocked.length > 0 && (
         <div data-trouble="blocked">
           <h3 className="pt-4 pb-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
-          {rows(blocked, (n) => blockedNote(tree, n, now))}
+          <TroubleRows list={blocked} />
         </div>
       )}
       {folded.map(({ id, title, Icon, list, note }) => list.length > 0 && (
@@ -63,7 +69,7 @@ export function TroubleGroups() {
             <span className="flex-1">{title} <span className="num">{list.length}</span></span>
             <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
           </summary>
-          <div className="pb-4">{rows(list, note)}</div>
+          <div className="pb-4"><TroubleRows list={list} note={note} /></div>
         </details>
       ))}
     </div>
