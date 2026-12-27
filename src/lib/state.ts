@@ -117,7 +117,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export function dockOrder(tree: Tree, now: number): NodeView[] {
   const rank = (n: NodeView) =>
     stateOf(n, now) === "blocked" ? 0 : stateOf(n, now) === "stopped" ? 1 : n.lastUsedAt && now - Date.parse(n.lastUsedAt) < DAY_MS ? 1 : 2;
-  return (tree.children.get("archestra") ?? []).filter((n) => isUnit(n) && !n.garageId)
+  return (tree.children.get("archestra") ?? []).filter((n) => isUnit(n) && !n.garageId && !n.mapHidden)
     .toSorted((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg") || a.id.localeCompare(b.id));
 }
 

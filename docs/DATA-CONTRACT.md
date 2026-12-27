@@ -51,9 +51,10 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `toolsCount`, `scope`, `lastUsedAt` | no | Shown in the details, and for MCP servers on the map. For agents send only an explicit `toolsCount`, not a list. Zero is a measurement; omission is unknown. Node `scope`: `org`, `team`, `personal`, or your own words. |
 
 Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigraph` `baalda` `trueforge` `nod` `openmausbot`
-`ops-scripts` `coolify` `proxmox` `vault`. `vault` stays in the list and detail panel only. The others show "Не е свързано" on the map until first reported.
+`ops-scripts` `coolify` `proxmox` `vault`. `vault` is hidden by default. Only its public health summary can be shown by choice. The others show "Не е свързано" on the map until first reported.
 `corpus` is the factory's database and is shown as "База DuckDB / Corpus". `baalda` holds the shared notes and dashboards.
 
+- **Map preferences** are server-generated view fields (`mapChoice`, `mapHidden`), not collector inputs. Only the signed-in owner can change them via the same-origin, CSRF-protected `POST /api/map-visibility` (`{nodeId, visible}` or `{reset:true}`). SQLite keeps choices by owner, mode and stable ID across sessions. New systems default to visible. Only Nod and OpenMausBot among CORE have switches. Factory buildings can be hidden; workers and the shared coding icon cannot. Hidden entries leave both map and garage counts, not the systems list, alarms or coding search. Showing a parked item returns it to the garage, not the map.
 - **MCP servers** (`kind: "mcp"`, `parentId: "archestra"`) stand on the map, on a road from Archestra. Stopped ones come first.
 - **New items appear by themselves.** Send them once and they are on the map. The map has 12 free places for new top-level systems. Any others are in the list, with a link under the map.
 - **Coding agents** are `kind: "agent"` with `parentId: "factory/codeden"`, `"factory/marshal"` or `"factory/unassigned"`. Their `kind: "system"` parent has the same `factory` tag. Only the first two have physical places, separate from those 12. The last is a filter group. A factory has one link from Archestra, never a second agent under Archestra. Count its worst state on the map, not as another incident. `lastUsedAt` here measures activity **through Archestra** only.

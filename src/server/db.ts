@@ -28,6 +28,11 @@ export function openDb(path: string): DatabaseSync {
       PRIMARY KEY(kind, target, incident)
     ) STRICT;
     CREATE INDEX IF NOT EXISTS repair_targets ON repair_orders(kind, target, started);
+    -- Preferences belong to the signed-in owner across devices; samples and live systems never share switches.
+    CREATE TABLE IF NOT EXISTS map_visibility (
+      owner TEXT NOT NULL, mode TEXT NOT NULL, node TEXT NOT NULL, visible INTEGER NOT NULL CHECK(visible IN (0,1)),
+      PRIMARY KEY(owner, mode, node)
+    ) STRICT;
     -- One quiet alarm per part. It always has an end.
     CREATE TABLE IF NOT EXISTS snoozes (
       node TEXT PRIMARY KEY, since TEXT NOT NULL, reason TEXT NOT NULL, until INTEGER NOT NULL

@@ -74,8 +74,8 @@ export const NARROW: Plan = {
 };
 
 export const MAX_EXTRA = 12;
-/** Kept in the system list, never allocated a building or a spare slot. */
-export const listOnly = (id: string) => id === "vault" || id === "factory/unassigned";
+/** The vault has no permanent place. Showing its summary is an explicit owner choice. */
+export const listOnly = (id: string, showVault = false) => (id === "vault" && !showVault) || id === "factory/unassigned";
 /** Between the last row of systems and the sign of the dock, in rows. */
 const SIGN_GAP = 0.25;
 
@@ -87,12 +87,12 @@ export interface Placed {
   sign: number | null;
 }
 
-export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false): Placed {
+export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false, showVault = false): Placed {
   const spots = new Map<string, Spot>();
   const factories = ["factory/codeden", "factory/marshal"].filter((id) => ids.includes(id));
   let next = 0;
   for (const id of ids) {
-    if (factories.includes(id) || listOnly(id)) continue;
+    if (factories.includes(id) || listOnly(id, showVault)) continue;
     const spot = plan.spots[id] ?? (next < MAX_EXTRA ? plan.extra[next++] : undefined);
     if (spot) spots.set(id, spot);
   }
