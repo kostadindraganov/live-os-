@@ -158,6 +158,7 @@
 .map > svg { pointer-events: none; }
 .map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
 .map-node[data-core="true"] { --w: 37cqw; }
+.map-node[data-node="ops-scripts"] { --w: 18.2cqw; }
 .map-node[data-factory] { --cell: 46cqw; width: var(--cell); }
 [data-factory] { overflow-wrap: anywhere; }
 @media (max-width: 39.99rem) {
@@ -200,6 +201,7 @@
   .map-layer-narrow { display: none; }
   .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
   .map-node[data-core="true"] { --w: 25cqw; }
+  .map-node[data-node="ops-scripts"] { --w: 9.4cqw; --cell: 14cqw; }
   .map-node[data-factory] { --cell: 14cqw; }
   .map-unit { --w: 7.6cqw; --cell: 11.8cqw; }
   .map-sign { top: var(--wy); }

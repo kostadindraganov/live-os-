@@ -116,11 +116,10 @@ test("planted cascade: one cause, ten consequences and an independent blocked ag
   await expect(page.locator("#node-title")).toHaveText("Archestra");
   await expect(page.locator('[data-cascade="archestra"] button')).toHaveCount(10);
   await page.keyboard.press("Escape");
-  await page.locator("[data-map-switch]").click();
-  await expect(page.getByTestId("map3d").locator('[data-state="affected"]')).toHaveCount(10);
+  await expect(page.locator('.map-node[data-state="affected"]:visible')).toHaveCount(10);
 });
 
-test("garage: ten stopped, details, actual restart and deletion in 2D and 3D", async ({ page }) => {
+test("garage: ten stopped, details, actual restart and deletion on the map", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await login(page, site);
   await expect(page.getByRole("dialog")).toBeVisible(); await page.keyboard.press("Escape");
@@ -142,10 +141,8 @@ test("garage: ten stopped, details, actual restart and deletion in 2D and 3D", a
   await page.getByTestId("garage").getByRole("button", { name: /Машина 0.*от/ }).click();
   await expect(page.locator("#node-title")).toHaveText("Машина 0");
   await page.keyboard.press("Escape");await expect(garage).toBeFocused();
-  await page.locator("[data-map-switch]").click();
-  await expect(page.getByTestId("map3d")).toBeVisible();
+  await expect(page.locator(".map")).toBeVisible();
   await expect(page.locator('[data-node^="park-"]')).toHaveCount(0);
-  await page.getByRole("button", { name: "Към 2D карта" }).click();
   extra = [{ ...units[0]!, state: "ok" }, ...units.slice(2)];
   await page.clock.fastForward(65000);await refresh();
   await expect(garage).toContainText("8");
@@ -214,19 +211,19 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
     const buttons = [...root.querySelectorAll("button")];
     const heading = document.querySelector("[data-testid=verdict]")!.getBoundingClientRect();
     const strip = root.getBoundingClientRect();
-    const change = document.querySelector("[data-map-switch]")!.getBoundingClientRect();
+    const map = document.querySelector(".map-stage")!.getBoundingClientRect();
     return { rows: new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top))).size,
-      within: root.scrollWidth <= root.clientWidth, inFlow: heading.bottom <= strip.top && strip.bottom <= change.top };
+      within: root.scrollWidth <= root.clientWidth, inFlow: heading.bottom <= strip.top && strip.bottom <= map.top };
   });
   expect(alignment).toEqual({ rows: 1, within: true, inFlow: true });
   await expect(strip.locator("time")).toHaveAttribute("datetime", auditAt);
   await expect(strip.locator('[data-score="brain"]')).toContainText("0");
   await expect(strip.locator('[data-score="jarvis"]')).toContainText("8,7");
   expect(await strip.locator(".score-dial").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.tone))).toEqual(["high", "low", "near", "high"]);
-  await expect(page.getByRole("button", { name: "Към 3D карта" })).toBeVisible();
+  await expect(page.locator("[data-map-switch]")).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   const geometry = async () => page.evaluate(() => {
-    const selectors = ["[data-score]", "[data-map-switch]", "[data-chat-launcher]"];
+    const selectors = ["[data-score]", "#garage-open", "#coding-open", "[data-chat-launcher]"];
     const controls = [...document.querySelectorAll<HTMLButtonElement>(selectors.join(","))];
     if (!document.querySelector("[data-chat-launcher]")) throw new Error("No support launcher");
     const rects = controls.map((e) => e.getBoundingClientRect());
@@ -267,7 +264,7 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   expect(await geometry()).toEqual({ overflow: 0, small: false, overlap: false, covered: [] });
   const nod = strip.locator('[data-score="nod"]');await expect(nod).toHaveAccessibleName(/няма скор/i);
   await nod.click();await expect(panel).toContainText("Няма скор");await expect(panel.locator("time")).toHaveAttribute("datetime", auditAt);await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Към 3D карта" }).click();await expect(page.getByTestId("map3d")).toBeVisible();
+  await expect(page.locator(".map")).toBeVisible();
   await page.getByRole("button", { name: "Чат", exact: true }).click();await expect(page.locator("[data-chat-panel]")).toBeVisible();
 });
 

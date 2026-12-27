@@ -14,7 +14,8 @@ const pillars = PILLAR_IDS.map((id) => node(id));
 const units = Array.from({ length: 110 }, (_, i) => node(`mcp/${i}`, { kind: "mcp", parentId: "archestra" }));
 const full = buildTree([...pillars, node("extra-a"), node("extra-b"), ...units]);
 
-describe("3D projection", () => {
+// 3D is parked by owner decision (2026-12-27). Keep these checks for its return.
+describe.skip("3D projection", () => {
   it.each([280, 335, 559, 576, 704, 928])("keeps all 126 nodes reachable at %i CSS pixels with a bounded surface", (width) => {
     const visited = new Set<string>();
     const first = plan3D(full, [], now, true, width, 0);

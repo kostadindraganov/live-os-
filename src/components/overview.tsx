@@ -8,13 +8,13 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { Briefing } from "@/lib/briefing";
 import type { LatestView } from "@/lib/contract";
-import { MAX_EXTRA, WIDE } from "@/lib/layout";
+import { MAX_EXTRA, WIDE, listOnly } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, mapAncestor, summarize, verdict } from "@/lib/state";
 import { BriefButton, useBriefing } from "./briefing";
 import { visibleScores } from "@/lib/scores";
 import { usePref } from "./prefs";
 import { ScoreStrip } from "./score-strip";
-import { LiveMap } from "./live-map-3d";
+import { LiveMap } from "./live-map";
 import { useLive, useTree } from "./live-store";
 import { BelowMap } from "./below-map";
 import { Loading } from "./loading";
@@ -100,7 +100,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
-  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !stopped.includes(n)).length - MAX_EXTRA);
+  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !listOnly(n.id) && !stopped.includes(n)).length - MAX_EXTRA);
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
   const open = panelKey !== undefined;
@@ -126,7 +126,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
         {/* Folded, not removed: a map that is drawn again would replay its last movements. */}
         <div className={`map-stage ${open ? "max-lg:invisible max-lg:h-0 max-lg:overflow-hidden" : ""}`} data-map-folded={open} data-coding={coding}>
         <div className="mt-2">
-          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} coding={coding} controls={<>
+          <div className="over-map mb-2 flex flex-wrap items-center justify-end gap-2 empty:hidden sm:gap-4">
           {stopped.length > 0 && (
             <button type="button" id="garage-open" aria-expanded={parking} title="Гараж" className="btn btn-plain mr-auto px-3"
               onClick={() => {
@@ -144,7 +144,8 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
               opener.current = "#coding-open";
               window.history.pushState(null, "", "/?view=coding");
             }}><CodeXml className="size-5" aria-hidden="true" />Кодиращи агенти</button>}
-          </>} />
+          </div>
+          <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} coding={coding} />
         </div>
         {hidden > 0 && (
           <p className="over-map mt-4">

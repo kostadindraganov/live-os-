@@ -118,7 +118,7 @@ They are served at `/approvals`. One without details stays a plain message, and 
 
 ## What moves a line
 
-A line is active for one snapshot, about a minute, and its stream plays once, for 3.2 seconds. It is active when, since the look before:
+A line is active for one snapshot, about a minute. Dots move for that entire time; the 3.2-second arrival pulse plays only once. It is active when, since the look before:
 
 | Signal | Line | Right |
 |---|---|---|

@@ -4,6 +4,8 @@ import { type Page, expect, test } from "@playwright/test";
 import type { StatusView } from "@/lib/contract";
 import { login } from "./helpers";
 
+test.skip(true, "3D is parked by owner decision (2026-12-27). Keep these checks for its return.");
+
 const enter = (page: Page) => page.getByRole("button", { name: "Към 3D карта" }).click();
 const scene = (page: Page) => page.getByTestId("map3d");
 async function start(page: Page) {

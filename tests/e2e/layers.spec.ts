@@ -6,7 +6,7 @@ import { login } from "./helpers";
  * half hidden under it, and no other test notices. Here every drawing catches the point, as the eye does.
  */
 const hidden = (page: Page, selector: string) => page.evaluate((query) => {
-  const drawings = [...document.querySelectorAll<SVGElement>(".map svg, [data-testid=map3d] svg, [data-testid=map3d] canvas")];
+  const drawings = [...document.querySelectorAll<SVGElement>(".map svg")];
   for (const d of drawings) d.style.pointerEvents = "auto";
   const found = [...document.querySelectorAll<HTMLElement>(query)].filter((e) => e.checkVisibility({ visibilityProperty: true })).flatMap((e) => {
     e.scrollIntoView({ block: "center" });
@@ -23,19 +23,15 @@ const hidden = (page: Page, selector: string) => page.evaluate((query) => {
   return found;
 }, selector);
 
-const AROUND = "header > div, main > p, [data-map-switch], [data-problems], button[aria-expanded], .map-stage a, .map-stage ul[aria-label], [data-critical], [data-critical] a";
+const AROUND = "header > div, main > p, #coding-open, [data-problems], button[aria-expanded], .map-stage a, .map-stage ul[aria-label], [data-critical], [data-critical] a";
 
 for (const width of [320, 375, 393, 430, 768, 1024, 1440]) {
-  test(`${width}px: nothing around the map is under its relief, in 2D and in 3D`, async ({ page }) => {
+  test(`${width}px: nothing around the map is under its relief`, async ({ page }) => {
     await page.setViewportSize({ width, height: 852 });
     await login(page);
     expect(await hidden(page, AROUND)).toEqual([]);
     await page.screenshot({ path: `test-results/shots/layers-${width}.png` });
-    const change = page.locator("[data-map-switch]");
-    await change.click();
-    await expect(change).toHaveText(/Към 2D карта|Повтори 3D/, { timeout: 20_000 });
-    expect(await hidden(page, AROUND)).toEqual([]);
-    await page.screenshot({ path: `test-results/shots/layers-3d-${width}.png` });
+    await expect(page.locator("[data-map-switch], .map-stage canvas")).toHaveCount(0);
   });
 
   test(`${width}px: what floats keeps to its own place, also with one more button`, async ({ page }) => {

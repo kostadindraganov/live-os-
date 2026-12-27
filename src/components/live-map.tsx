@@ -1,16 +1,17 @@
 "use client";
 
 import { Building2, User, Users, Wrench } from "lucide-react";
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { NodeView } from "@/lib/contract";
 import { factoryView } from "@/lib/coding";
 import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
 import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
 import {
-  ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, isActive, isUnit, scopeText, stateOf,
+  ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, doubtAbout, isActive, isUnit, scopeText, stateOf,
 } from "@/lib/state";
 import { Building, type Peg, glazeOf } from "./miniature";
+import { TrafficDots } from "./traffic-dots";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
 const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
@@ -75,6 +76,7 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
   const links = useLive((s) => s.status.links);
   const now = useLive((s) => s.now);
   const { byId } = useTree();
+  const fresh = useLive(({ status: { source }, now, online }) => source.state === "ok" && !!source.generatedAt && !doubtAbout(source, now, online));
   const { rows, spots } = placed;
   const height = rows * plan.rowRatio * 100;
   const scale = plan === NARROW ? 2.1 : 1;
@@ -104,7 +106,7 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
       stale, live: link.active && !stale, failed: link.failed,
     }];
   });
-  const streams = [...roads, ...systems].filter((r) => r.live);
+  const streams = fresh ? [...roads, ...systems].filter((r) => r.live) : [];
 
   // On a small map the rows are taller than drawn. The ground stretches with them, so the roads still end at the buildings.
   return (
@@ -131,6 +133,11 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
         </g>
       ))}
     </svg>
+    {streams.length > 0 && (
+      <svg className={`absolute inset-0 size-full ${className}`} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
+        <TrafficDots tracks={streams} size={0.88 * scale} />
+      </svg>
+    )}
     {pulse && streams.length > 0 && (
       <svg key={pulse} data-streams={streams.length} className={`flow-layer absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true"
         onAnimationEnd={onPulseEnd}>
@@ -256,9 +263,11 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   );
 }
 
+const noSubscription = () => () => {};
 export function LiveMap({ selectedId, onSelect, coding }: { selectedId: string | undefined; onSelect: (id: string) => void; coding?: boolean }) {
   const tree = useTree();
   const now = useLive((s) => s.now);
+  const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const ids = tree.top.filter((n) => stateOf(n, now) !== "stopped").map((n) => n.id);
   const units = dockOrder(tree, now);
   const unitIds = units.map((n) => n.id);
@@ -280,7 +289,7 @@ export function LiveMap({ selectedId, onSelect, coding }: { selectedId: string |
   return (
     <>
       <div
-        className="map"
+        className="map" aria-busy={!interactive}
         style={{ "--ratio-narrow": narrow.rows * NARROW.rowRatio, "--ratio-wide": wide.rows * WIDE.rowRatio,
           "--least-narrow": `${narrow.rows * NARROW.minRow}rem`, "--least-wide": `${wide.rows * WIDE.minRow}rem` } as CSSProperties}
       >
