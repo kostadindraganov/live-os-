@@ -3,7 +3,7 @@
 import {
   ArrowLeft, ChevronDown, Clock, Hash, History, Layers, type LucideIcon, OctagonX, Timer, TriangleAlert, Users, WandSparkles, Wrench, X,
 } from "lucide-react";
-import { type CSSProperties, useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
@@ -38,6 +38,12 @@ function Log({ agent, onSelect }: { agent?: string; onSelect: (id: string) => vo
 type Select = (id: string | null) => void;
 
 function Kinds({ kind, items, onSelect }: { kind: NodeView["kind"]; items: NodeView[]; onSelect: Select }) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLocaleLowerCase("bg");
+  const type = (n: NodeView) => n.id.startsWith("ninerouter/provider/") ? "Доставчик" : n.id.startsWith("ninerouter/combo/")
+    ? "Комбинация" : n.id.startsWith("ninerouter/model/") ? "Модел" : "";
+  const title = KIND_LABEL[kind][1];
+  const shown = q ? items.filter((n) => [n.label, type(n)].join(" ").toLocaleLowerCase("bg").includes(q)) : items;
   return (
     <details name="inside" className="group">
       <summary className="flex min-h-16 list-none items-center gap-4 [&::-webkit-details-marker]:hidden">
@@ -45,8 +51,13 @@ function Kinds({ kind, items, onSelect }: { kind: NodeView["kind"]; items: NodeV
         <h3 className="flex-1 text-xl font-bold">{KIND_LABEL[kind][1]} <span className="num font-medium text-soft">{items.length}</span></h3>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
       </summary>
+      {(items.length > 10 || query) && <>
+        <input type="search" className="mb-2 min-h-12 w-full rounded-xl border border-edge px-3 text-base" value={query}
+          onChange={(e) => setQuery(e.target.value)} aria-label={`Търси в ${title}`} placeholder="Име или тип" />
+        {q && <p role="status" className="text-soft">{shown.length ? `Намерени: ${shown.length}` : "Няма съвпадения."}</p>}
+      </>}
       <ul className="divide-y divide-edge pb-2">
-        {items.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} />)}
+        {shown.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} prefix={type(child)} />)}
       </ul>
     </details>
   );
@@ -70,7 +81,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const agents = hub ? children.filter((c) => c.kind === "agent") : [];
   const troubled = children.filter((c) => stateOf(c, now) === "blocked" && !(hub && c.kind === "agent"));
   const groups = Map.groupBy(
-    children.toSorted((a, b) => Number(b.kind === "skill") - Number(a.kind === "skill")
+    children.filter((n) => !troubled.includes(n)).toSorted((a, b) => Number(b.kind === "skill") - Number(a.kind === "skill")
       || Number(stateOf(a, now) === "stopped") - Number(stateOf(b, now) === "stopped")).filter((c) => c.kind !== "host" && !(hub && c.kind === "agent")),
     (c) => c.kind,
   );
@@ -79,7 +90,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");
   // The physical machines are few and are what this system is about, so they are not folded.
-  const hosts = children.filter((c) => c.kind === "host");
+  const hosts = children.filter((c) => c.kind === "host" && !troubled.includes(c));
   const inside = descendants(tree, node.id);
   const blockedInside = inside.filter((n) => stateOf(n, now) === "blocked").length;
   const stoppedInside = inside.filter((n) => stateOf(n, now) === "stopped").length;
@@ -120,7 +131,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
     ["Спрени вътре", stoppedInside > 0 ? String(stoppedInside) : undefined],
-    ...(node.id === "omnigraph" ? [] : node.stats ?? []).map((stat): [string, string] => [stat.label, stat.value]),
+    ...(node.id === "omnigraph" ? [] : node.stats ?? []).filter((s) => node.id !== "corpus" || s.label !== "Таблици").map((stat): [string, string] => [stat.label, stat.value]),
   ];
 
   return (

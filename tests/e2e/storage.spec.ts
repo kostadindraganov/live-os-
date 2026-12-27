@@ -37,7 +37,7 @@ for (const width of [375, 1440]) test(`${width}px: the summary comes first, what
       [list("Графове", graphs.map((name, i) => ({ name, count: 1200 + i, countUnit: "nodes" as const, nodeId: i ? undefined : "omnigraph/store/1" })))]),
     view("proxmox", { count: 3, unit: "хранилища", sizeBytes: 1.5e12, capacityBytes: 6e12 }, [
       list("Споделени", [{ name: "nas", category: "nfs", sizeBytes: 1e12, capacityBytes: 4e12, availability: "online" }]),
-      list("amd", [{ name: "local", category: "dir", sizeBytes: 0, capacityBytes: 1e12 }, { name: "fast", category: "zfs", availability: "offline" }], { categories: [{ name: "dir", count: 1 }, { name: "zfs", count: 1 }] }),
+      list("amd", [{ name: "local", category: "dir", sizeBytes: 0, capacityBytes: 1e12 }, { name: "fast", category: "zfs", availability: "offline" }], { nodeId: "proxmox/host/amd", categories: [{ name: "dir", count: 1 }, { name: "zfs", count: 1 }] }),
     ]),
   ]);
   await login(page, "", "/?node=proxmox");
@@ -48,6 +48,7 @@ for (const width of [375, 1440]) test(`${width}px: the summary comes first, what
   await store.locator('[data-store="amd"] summary').click();
   await expect(store.getByText("0 KB от 1 TB")).toBeVisible(); // a measured zero is a zero
   await expect(store.getByText("zfs · недостъпно")).toBeVisible();
+  await expect(panel(page).getByRole("button", { name: /^(Отвори )?amd/ })).toHaveCount(1);
   await expect(store.getByRole("list", { name: "Категории" })).toContainText("dir 1");
   await healthy(page, `proxmox-${width}`);
 
@@ -55,6 +56,11 @@ for (const width of [375, 1440]) test(`${width}px: the summary comes first, what
   await expect(store).toContainText("Графове");
   await store.locator('[data-store="Графове"] summary').click();
   await expect(store.locator('[data-store] li')).toHaveCount(12);
+  const search = store.getByRole("searchbox");
+  await search.fill("гРАф-13");
+  await expect(store.locator('[data-store] li')).toHaveCount(1);
+  await expect(store).toContainText("граф-13");
+  await search.clear();
   await store.getByRole("button", { name: "Покажи още 4" }).click();
   await expect(store.locator('[data-store] li')).toHaveCount(16);
   await healthy(page, `omnigraph-${width}`);
@@ -159,4 +165,27 @@ test("a folder that was not counted makes its sum unknown, not smaller", async (
   await showFresh(page);
   await expect(panel(page).locator('[data-shelf="Factory"] summary')).toContainText("не се чете");
   await expect(panel(page).locator('[data-shelf="Templates"]').first()).toBeVisible();
+});
+
+test("a Register base repeated in two lists has one focusable destination, count-only vault has no empty accordion", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page);
+  const status: StatusView = await (await page.request.get("/api/status")).json();
+  const id = status.nodes.find((n) => n.parentId === "register" && n.kind === "store")!.id;
+  const tables = Array.from({ length: 22 }, (_, i) => ({ name: `Таблица ${i}` }));
+  const base = list("tasks", tables, { nodeId: id });
+  await answer(page, [view("register", { count: 22, unit: "таблици" }, [base, base]),
+    view("vault", { count: 2, unit: "записи", status: "partial", reason: "Записи с разрешени име и категория: 0 от 2." }, [list("Сейф", [], { count: 2 })])]);
+  await page.goto("/?node=register");
+  const store = panel(page).locator("[data-storage]");
+  const summary = store.locator('[data-store="tasks"] summary');
+  await expect(summary).toHaveCount(1);
+  await summary.focus(); await page.keyboard.press("Enter");
+  await expect(store.getByRole("button", { name: "Отвори tasks" })).toHaveCount(1);
+  await store.getByRole("searchbox").fill("таблица 21");
+  await expect(store.locator('[data-store="tasks"] li')).toHaveCount(1);
+  await healthy(page, "register-qa-375");
+  await page.goto("/?node=vault");
+  await expect(store).toContainText("0 от 2");
+  await expect(store.locator('[data-store="Сейф"] summary')).toHaveCount(0);
 });

@@ -3,7 +3,7 @@
 import { ChevronDown, CircleHelp, HardDriveDownload, type LucideIcon, OctagonX, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { type Answer, BACKUP_LABEL, type Backups, sizeText, wayBack } from "@/lib/backups";
-import { ageText } from "@/lib/state";
+import { ageText, isStale } from "@/lib/state";
 import { useLive, usePolling } from "./live-store";
 import { Num } from "./num";
 import { PROBLEM, Tile } from "./tile";
@@ -17,12 +17,19 @@ const clock = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: 
 export function WayBack({ id }: { id: string }) {
   const now = useLive((s) => s.now);
   const [backups, setBackups] = useState<Backups | null | undefined>();
-  usePolling<{ backups: Backups | null }>("/api/backups", (next) => { if (next) setBackups(next.backups); }, true);
+  const [failed, setFailed] = useState(false);
+  usePolling<{ backups: Backups | null }>("/api/backups", (next) => {
+    setFailed(!next);
+    setBackups(next?.backups ?? null);
+  }, true);
+  const current = useLive((s) => s.online && s.status.source.state === "ok" && !!s.status.source.generatedAt && !isStale(s.status.source.generatedAt, s.now));
   // There from the first moment: a row that comes later would move the panel under his finger.
   const loading = backups === undefined;
-  const { answer, text, backups: found, restore } = wayBack(id, backups);
-  const [Icon, color] = SIGN[answer];
+  const { answer, text, backups: found, restore } = wayBack(id, current ? backups : null);
   const newest = found[0];
+  const oldCopy = newest && now - Date.parse(newest.at) >= 86_400_000;
+  const oldCheck = newest && now - Date.parse(newest.checkedAt) >= 86_400_000;
+  const [Icon, color] = SIGN[answer === "tested" && (oldCopy || oldCheck) ? "untested" : answer];
   return (
     <details name="inside" data-way={loading ? "loading" : answer} className="group mt-6 border-y border-edge">
       <summary className="flex min-h-16 list-none items-center gap-4 py-3 [&::-webkit-details-marker]:hidden">
@@ -30,6 +37,7 @@ export function WayBack({ id }: { id: string }) {
         <span className="min-w-0 flex-1">
           <span className="block text-lg font-bold">Мога ли да се върна</span>
           <span className="block text-soft"><Num>{loading ? "Проверявам архивите…" : `${text}${newest ? `. Архив ${ageText(newest.at, now)}` : ""}`}</Num></span>
+          {(oldCopy || oldCheck) && <span className="mt-1 block font-semibold">{oldCopy ? "Последното копие е на поне 24 часа." : ""} {oldCheck && "Няма проверка на копието през последните 24 часа."}</span>}
         </span>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
       </summary>
@@ -50,7 +58,7 @@ export function WayBack({ id }: { id: string }) {
         </div>
         {backups && (backups.machine !== "ok" || !backups.covered.includes(id)) && <p className="text-soft">Backup machine: {backups.machine === "denied" ? "Proxmox отказва на ключа на събирача." : backups.machine === "partial" ? "част от хранилищата не се четат." : backups.machine === "ok" || backups.machine === "off" ? "не е зададено коя машина е на тази система." : "Proxmox не се чете в момента."}</p>}
         {backups && backups.file !== "ok" && <p className="text-soft">Backup file: {backups.file === "missing" ? "на ops-scripts още няма проверка, която да ги записва." : "файлът от проверката има грешка."}</p>}
-        {backups === null && <p className="text-soft">Събирачът още не изпраща архиви. Трябва новата му версия.</p>}
+        {(!current || backups === null) && <p className="text-soft">{failed || !current ? "Няма актуална справка за архивите." : "Колекторът не е върнал разпознаваем отчет за архивите."}</p>}
       </div>
     </details>
   );

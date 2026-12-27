@@ -12,7 +12,10 @@ const backup = { nodeId: "brain", kind: "file" as const, at: "2026-12-25T01:00:0
 it("yes only after a real try, no only when every place was read", () => {
   const test = (ok: boolean, testedAt = "2026-12-20T10:00:00Z") => ({ nodeId: "brain", testedAt, ok, source: "x" });
   const answer = (b: Partial<Backups> | null, id = "brain") => wayBack(id, b && { ...base, ...b }).answer;
-  expect(answer({ rows: [backup], restores: [test(true)] })).toBe("tested");
+  expect(answer({ rows: [backup], restores: [test(true)] })).toBe("untested"); // pre-dates the newest copy
+  const recent = test(true, "2026-12-25T02:00:00Z");
+  expect(answer({ rows: [backup], restores: [recent] })).toBe("tested");
+  expect(wayBack("brain", { ...base, rows: [backup], restores: [recent] }).text).toContain("Конкретното копие не е потвърдено");
   expect(answer({ rows: [backup] })).toBe("untested");
   expect(answer({ rows: [backup], restores: [test(true), test(false, "2026-12-24T10:00:00Z")] })).toBe("failed");
   expect(answer({})).toBe("none");

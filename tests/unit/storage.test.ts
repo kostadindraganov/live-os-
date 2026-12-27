@@ -108,3 +108,20 @@ it("never refreshes a stale snapshot by reading it again, or shows data after a 
   expect(readStorage({ brain: { ...snap.brain, checkedAt: new Date(now + 600_000).toISOString() } }, now)).toEqual({});
   expect(storageView({}, "brain", "mock", health, now).summary).toMatchObject({ status: "unreadable", count: null, checkedAt: null });
 });
+
+it("counts one relation once, does not combine homonyms across schemas or invent a count on conflict", () => {
+  const row = { name: "tasks", schema: "main", row_count: 19 };
+  const group = (tables: unknown[]) => view("corpus", corpusInventory({ success: true, tables }, { collections: [] })).groups[1];
+  expect(group([row, { ...row }, { ...row, schema: "archive" }])).toMatchObject({ count: 2, items: [
+    { nodeId: "corpus/table/main.tasks", count: 19 }, { nodeId: "corpus/table/archive.tasks", count: 19 },
+  ] });
+  expect(group([row, { ...row, row_count: 20 }])?.items[0]?.count).toBeUndefined();
+});
+
+it("explains a count-only vault projection without filling in missing categories", () => {
+  const countOnly = vaultInventory({ credentials: [{ id: "sample", name: hidden }, { id: "second" }] });
+  const panel = view("vault", countOnly);
+  expect(panel.summary).toMatchObject({ count: 2, status: "partial", reason: expect.stringContaining("0 от 2") });
+  expect(panel.groups[0]?.items).toEqual([]);
+  expect(JSON.stringify(panel)).not.toContain(hidden);
+});

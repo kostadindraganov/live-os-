@@ -23,7 +23,8 @@ export function readBackups(raw: unknown, latest: number): Backups | null {
     const test = Test.safeParse(item);
     const row = Row.safeParse(item);
     if (test.success && Date.parse(test.data.testedAt) <= latest + MAX_CLOCK_SKEW_MS) restores.push(scrubDeep(test.data));
-    else if (row.success && Date.parse(row.data.at) <= latest + MAX_CLOCK_SKEW_MS) rows.push(scrubDeep(row.data));
+    else if (row.success && Date.parse(row.data.at) <= latest + MAX_CLOCK_SKEW_MS &&
+        Date.parse(row.data.checkedAt) <= latest + MAX_CLOCK_SKEW_MS) rows.push(scrubDeep(row.data));
     else bad = true;
   }
   return { machine: doc.data.machine, file: bad ? "unreadable" : doc.data.file, covered: doc.data.covered, rows, restores };
