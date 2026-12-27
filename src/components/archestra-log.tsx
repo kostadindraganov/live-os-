@@ -37,8 +37,12 @@ function groupFailures(events: ActionEvent[]): LogRow[] {
     const outer = pair.find(wrapper);
     if (outer && !pair.every(wrapper)) hidden.add(outer);
   }
-  const groups = Map.groupBy(events.filter((e) => !hidden.has(e)), (e) =>
-    known(e) ? JSON.stringify([e.nodeId, e.who, e.what, e.why]) : e.id);
+  const groups = Map.groupBy(events.filter((e) => !hidden.has(e)), (e) => {
+    // Also group identical named refusals. Distinct policies, subjects, outcomes and anonymous
+    // or ambiguous calls must stay separate. The full log keeps every event and action target.
+    const refusal = (e.result === "blocked" || e.result === "suspicious") && e.nodeId && e.why;
+    return known(e) || refusal ? JSON.stringify([e.from, e.result, statusOf(e), e.nodeId, e.who, e.what, e.why]) : e.id;
+  });
   // The feed is newest first. Explain/Fix must point to the latest actual call, not a synthetic group ID.
   return Array.from(groups.values(), (group) => group.length === 1 ? group[0]! : { ...group[0]!, occurrences: group.length });
 }
@@ -177,6 +181,7 @@ export function AgentLog({ id }: { id: string }) {
   return (
     <section className="mt-6" data-testid="agent-log">
       <h3 className="text-xl font-bold">Последни действия</h3>
+      <p className="mt-2 text-soft">Заявки, грешки и разход се отчитат отделно от сесиите. Нула сесии не означава нула заявки.</p>
       {own.length > 0 && <p className="mt-1 text-soft">{wrong ? <>За внимание: <span className="num">{wrong}</span> от <span className="num">{own.length}</span></> : why ? null : "Без грешки в последните записи."}</p>}
       {own.length > 0 && <ul className="divide-y divide-edge">{own.slice(0, 5).map((e) => <Event key={e.id} event={e} />)}</ul>}
       {why ? <p className="mt-2 text-soft"><Num>{why}</Num></p> : own.length === 0 && <p className="mt-2 text-soft">Няма негови записи сред последните в Archestra.</p>}
@@ -233,6 +238,13 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
         {doubt && <p role="status" className="py-2 text-lg font-semibold"><Num>{doubt}</Num></p>}
         {confirmed.length > 0 && <p className="py-2 text-soft">{confirmed.length === 2 ? "Двата дневника" : PART[confirmed[0]!].name}: всички агенти</p>}
         {logGaps.map((g) => <Gap key={g.id} {...g} />)}
+        {events.length > 0 && <div role="group" aria-label="Изглед на дневника" className="mt-2 flex flex-wrap gap-1 rounded-xl bg-hollow p-1">
+          <button type="button" aria-pressed={!all} onClick={() => setMode("recent")}
+            className="min-h-12 flex-1 rounded-lg px-3 font-semibold aria-pressed:bg-ink aria-pressed:text-white">Само проблемите</button>
+          <button type="button" aria-pressed={all} onClick={() => setMode("all")}
+            className="min-h-12 flex-1 rounded-lg px-3 font-semibold aria-pressed:bg-ink aria-pressed:text-white">Покажи всичко ({events.length})</button>
+        </div>}
+        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите разпознаваеми проблеми са групирани. Часът е на последния случай."}</p>}
         {!all && recent.length > 0 && <h4 className="py-2 text-lg font-semibold">Последните 24 часа</h4>}
         <EventList key={all ? "all" : "recent"} events={list} onSelect={onSelect} />
         {list.length === 0 && !incomplete && !doubt && (
@@ -250,11 +262,6 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
         )}
         {!all && unclear > 0 && <p className="py-2 text-soft">С неясен резултат: <span className="num">{unclear}</span>. Те са в „Покажи всичко“.</p>}
         {view.rejected > 0 && <p className="py-2 text-soft">Записи, които не се четат: <span className="num">{view.rejected}</span>.</p>}
-        {(all || events.length > recent.length + old.length) && (
-          <button type="button" aria-pressed={all} onClick={() => setMode(all ? "recent" : "all")} className="min-h-12 text-lg font-semibold underline underline-offset-4">
-            {all ? "Само проблемите" : `Покажи всичко (${events.length})`}
-          </button>
-        )}
       </Fold>
       <Fold part="numbers" title="Лимити и разход" badge={numberGaps.length === 2 ? "не се чете" : numberGaps.length === 1 ? "непълно" : null}>
         {facts.length > 0 && (

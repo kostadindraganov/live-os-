@@ -35,3 +35,23 @@ export function opening(body: string): string | null {
   } else if (lines.length <= LINES) return null;
   return `${start.trimEnd()}…`;
 }
+
+/** Manual filter only. Never hide an approval, a critical event or a linked live fault as a test. */
+export function testNotice(item: FeedItem, node: NodeView | undefined, now: number): boolean {
+  return item.channel === "alerts" && !item.approvalNotice && !item.transition && item.level !== "blocked" &&
+    (!node || stateOf(node, now) !== "blocked") && /^(?:\[(?:test|тест)\]|(?:test|тест)\s*:)/iu.test(item.title.trim());
+}
+
+/** Only complete, explicit HTTPS references on their own line. No automatic requests, login links or signed URLs. */
+export function lessonLink(line: string) {
+  const raw = line.trim().match(/^(?:(?:източник|source|url|линк)\s*:\s*)?(https:\/\/[^\s<>"'\\]+)$/iu)?.[1];
+  if (!raw || raw.length > 1024 || /[?#@…\[\]]|[\u0000-\u001f\u007f-\u009f]|[\u202a-\u202e\u2066-\u2069]/u.test(raw)) return;
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.port || url.username || url.password ||
+        !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(url.hostname) || /\.(local|internal|localhost|lan|home|onion)$/i.test(url.hostname)) return;
+    // Reject path credentials and opaque strings. An unrecognised reference remains ordinary, inert text.
+    if (/(?:[\u0000-\u001f\u007f]|[?@#]|(?:token|password|secret|api[_-]?key)[=/:]|[\w-]{48,})/i.test(decodeURIComponent(url.pathname))) return;
+    return url.href;
+  } catch { return; }
+}

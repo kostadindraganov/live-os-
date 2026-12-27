@@ -2,11 +2,12 @@
 
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import type { ChannelId, ChannelView, MessageView } from "@/lib/contract";
-import { isOld, lookOf, opening } from "@/lib/message";
-import { ageText, sourceProblem } from "@/lib/state";
+import { isOld, lessonLink, lookOf, opening, testNotice } from "@/lib/message";
+import { STATE_LABEL, ageText, doubtAbout, sourceProblem, stateOf } from "@/lib/state";
 import { CHANNEL, LOOK, PILL, SIGN, wordFor } from "./channel-level";
+import { ReadingList } from "./reading-list";
 import { Inbox, useApprovalNotices } from "./inbox";
 import { Diagnosis } from "./diagnosis";
 import { useLive, usePolling, useTree } from "./live-store";
@@ -28,22 +29,31 @@ const clock = new Intl.DateTimeFormat("bg-BG", {
   day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Sofia",
 });
 
-function Body({ text }: { text: string }) {
+function Body({ text, detail, lesson }: { text: string; detail: boolean; lesson: boolean }) {
   const [all, setAll] = useState(false);
-  const start = opening(text);
+  const start = detail ? null : opening(text);
+  const visible = all || !start ? text : start;
   return (
     <>
-      <p className="mt-1 text-lg break-words whitespace-pre-line">{all || !start ? text : start}</p>
-      {start && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="min-h-11 font-semibold underline underline-offset-4">{all ? "Покажи по-малко" : "Прочети всичко"}</button>}
+      <p className="mt-1 text-lg wrap-anywhere whitespace-pre-line">{!lesson ? visible : visible.split("\n").map((line, i) => {
+        const href = lessonLink(line);
+        return <Fragment key={i}>{i > 0 && "\n"}{href ? <a href={href} className="inline-block min-h-12 max-w-full py-3 align-middle underline underline-offset-4" target="_blank" rel="noopener noreferrer">{line}</a> : line}</Fragment>;
+      })}</p>
+      {visible === text && text.length === 4000 && text.endsWith("…") && <p className="mt-1 text-soft">Достигнат е лимитът от 4000 знака за полученото съобщение.</p>}
+      {start && <button type="button" aria-expanded={all} onClick={() => setAll(!all)} className="min-h-11 font-semibold underline underline-offset-4">{all ? "Покажи по-малко" : "Покажи целия получен текст"}</button>}
     </>
   );
 }
 
 /** The sign and the word first, then what happened, then what he can do. On a phone the text takes the whole width under the sign. */
-function Message({ item, Heading }: { item: MessageView; Heading: "h2" | "h3" }) {
+function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "h3"; open?: () => void }) {
   const now = useLive((s) => s.now);
   const { byId } = useTree();
   const node = item.nodeId ? byId.get(item.nodeId) : undefined;
+  const reliable = useLive((s) => s.status.source.state === "ok" && !doubtAbout(s.status.source, s.now, s.online));
+  const report = item.channel === "reports";
+  const lesson = item.channel === "learning";
+  const detail = (report || lesson) && !open;
   const look = lookOf(item, node, now);
   const { Icon, color, pill } = LOOK[look];
   return (
@@ -56,11 +66,20 @@ function Message({ item, Heading }: { item: MessageView; Heading: "h2" | "h3" })
         </p>
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
           <Heading className="text-xl leading-snug font-bold break-words">{item.title}</Heading>
-          {item.body && <Body text={item.body} />}
+          {item.body && <Body text={item.body} detail={detail} lesson={lesson} />}
+          {report && (detail || item.level !== "info") && <p className="mt-2 rounded-lg bg-hollow p-3 text-soft">
+            Докладът е за {clock.format(Date.parse(item.occurredAt))}. {node
+              ? `Сега · ${node.label}: ${reliable ? STATE_LABEL[stateOf(node, now)] : "Непотвърдено"}.`
+              : "Няма посочена система за проверка на текущото състояние."}
+          </p>}
           <p className="mt-1 flex flex-wrap items-center gap-x-4 text-soft">
             <span className="min-w-0 break-words">{item.source}</span>
             {item.times > 1 && <span data-times={item.times}><Num>{`Дойде ${item.times} пъти, последно`}</Num></span>}
             <time dateTime={item.occurredAt}><Num>{clock.format(new Date(item.occurredAt))}</Num></time>
+            {open && <button type="button" className="min-h-12 font-semibold underline underline-offset-4" onClick={open}>
+              {report ? "Отвори доклада" : "Отвори урока"}
+            </button>}
+            {report && detail && <Link href="/channels/diagnostics" className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">Към диагностиката</Link>}
             {node && (
               <Link href={`/?node=${encodeURIComponent(node.id)}`} className="inline-flex min-h-12 min-w-0 items-center font-semibold wrap-anywhere underline underline-offset-4">
                 Виж {node.label}
@@ -76,6 +95,7 @@ function Message({ item, Heading }: { item: MessageView; Heading: "h2" | "h3" })
 
 export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const [view, setView] = useState(initial);
+  const [hideTests, setHideTests] = useState(false);
   const [failed, setFailed] = useState(false);
   const now = useLive((s) => s.now);
   const { byId } = useTree();
@@ -84,6 +104,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : view.items;
   const copy = COPY[channel];
   /** Two channels show the state of things first, and the messages under it. */
+  const reading = channel === "reports" || channel === "learning";
   const board = channel === "scripts" || channel === "diagnostics";
   const Heading = board ? "h3" : "h2";
 
@@ -101,6 +122,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   // Newest first, except that a real alarm is never under a warning.
   if (channel === "alerts") recent.sort((a, b) => Number(b.look === "alarm") - Number(a.look === "alarm"));
   const alarms = channel === "alerts" ? recent.filter((l) => l.look === "alarm").length : 0;
+  const marked = new Set(items.filter((item) => testNotice(item, item.nodeId ? byId.get(item.nodeId) : undefined, now)).map((item) => item.id));
+  const shown = (some: typeof looks) => hideTests ? some.filter(({ item }) => !marked.has(item.id)) : some;
+  const past = shown(old);
   const list = (some: typeof looks) => <ol className="divide-y divide-edge">{some.map(({ item }) => <Message key={item.id} item={item} Heading={Heading} />)}</ol>;
 
   const problem = sourceProblem(source, now);
@@ -109,7 +133,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const complete = !trouble && source.rejected === 0;
 
   return (
-    <div className="max-w-3xl">
+    <div className={reading ? "mx-auto max-w-4xl" : "max-w-3xl"}>
       {view.mode === "mock" && <SampleNotice className="mb-6 rounded-lg" />}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Tile Icon={CHANNEL[channel].Icon} color={alarms ? SIGN.red : CHANNEL[channel].color} className="size-12" />
@@ -117,7 +141,13 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"}</p>}
       </div>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
-      {channel === "alerts" && <><Inbox inline /><HiddenProblems /></>}
+      {channel === "alerts" && <><Inbox inline /><HiddenProblems />
+        {marked.size > 0 && <label className="mt-4 flex min-h-12 items-center gap-3">
+          <input type="checkbox" className="size-5" checked={hideTests} onChange={(e) => setHideTests(e.target.checked)} />
+          Скрий маркираните тестове ({marked.size})
+        </label>}
+        {hideTests && marked.size > 0 && <p className="text-soft" role="status">Скрити тестове: {marked.size}. Броячът на алармите не се променя.</p>}
+      </>}
       {channel === "scripts" && <ScriptInventory />}
       {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
       {board && <h2 className="mt-12 text-2xl font-bold">Какво се промени</h2>}
@@ -131,18 +161,20 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         <p className="mt-8 text-xl">Каналът още не е свързан. Съобщенията ще се появят тук сами.</p>
       ) : items.length === 0 ? (
         complete && !(channel === "alerts" && waiting) && <p className="mt-8 text-xl">{copy.empty}</p>
+      ) : reading ? (
+        <ReadingList items={items} limited={view.limited} render={(item, open) => <Message key={item.id} item={item} Heading={Heading} open={open} />} />
       ) : (
         <>
-          {recent.length > 0 ? <div className="sheet mt-6 px-4 sm:px-6">{list(recent)}</div>
+          {recent.length > 0 ? shown(recent).length > 0 && <div className="sheet mt-6 px-4 sm:px-6">{list(shown(recent))}</div>
             : complete && !(channel === "alerts" && waiting) && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми" : "Няма промени"} за последните 24 часа.</p>}
-          {old.length > 0 && (
-            <details className="group sheet mt-4 px-4 sm:px-6" data-old={old.length}>
+          {past.length > 0 && (
+            <details className="group sheet mt-4 px-4 sm:px-6" data-old={past.length}>
               <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
                 <LOOK.past.Icon aria-hidden="true" className="size-5 shrink-0 text-soft" />
-                <span className="flex-1">По-стари от 24 часа <span className="num text-soft">{old.length}</span></span>
+                <span className="flex-1">По-стари от 24 часа <span className="num text-soft">{past.length}</span></span>
                 <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
               </summary>
-              {list(old)}
+              {list(past)}
             </details>
           )}
         </>

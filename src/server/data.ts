@@ -97,12 +97,14 @@ export async function getMessages(): Promise<{ source: StatusView["source"]; ite
 export async function getChannel(channel: ChannelId): Promise<ChannelView> {
   const { mode, feed, feedPoller } = store();
   await feedPoller.refresh();
+  const unique = dedupe(feed.items.filter((item) => item.channel === channel));
   return {
     mode,
     serverNow: new Date().toISOString(),
     channel,
     source: feedPoller.health,
-    items: dedupe(feed.items.filter((item) => item.channel === channel)).slice(0, 100),
+    items: unique.slice(0, 100),
+    limited: unique.length > 100 || undefined,
   };
 }
 

@@ -16,6 +16,11 @@ const home = (name: string): Factory => {
 type Json = Record<string, unknown>;
 const string = (s: unknown) => typeof s === "string" ? s.trim() : "";
 
+export function archived(data: Json) {
+  return data.archived === true || data.isArchived === true || !!time(data.archivedAt ?? data.archived_at) ||
+    string(data.status).toLowerCase() === "archived" || /^\[archived\]/i.test(string(data.name));
+}
+
 /** Extract only these join hints before reading the next page. Do not retain the raw profile. */
 export function profile(row: Row, data: Json) {
   const field = (name: string) => string(data[name] ?? (data.metadata as Json | null)?.[name] ??
@@ -42,7 +47,7 @@ export function profile(row: Row, data: Json) {
     type: TYPES.get(type.toLowerCase()) ?? (type && type.length <= 40 && scrub(type) === type ? type : undefined),
     inferred: (alias && KNOWN.get(alias)) || TYPES.get(label) || (hint && TYPES.get(hint.slice(3))),
     agentId: field("agentId"), gatewayId: field("gatewayId"), gatewaySlug,
-    status: string(data.status).toLowerCase(), disabled: data.enabled === false,
+    status: string(data.status).toLowerCase(), disabled: data.enabled === false || archived(data),
   };
 }
 

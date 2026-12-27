@@ -31,7 +31,13 @@ test("Observability keeps eleven old problems out of the two recent ones until e
   await expect(log.locator("ul").last().locator("[data-event]")).toHaveCount(11);
   await older.click();
   await expect(rows).toHaveCount(2);
-  await log.getByRole("button", { name: "Покажи всичко (14)" }).click();
+  const problems = log.getByRole("button", { name: "Само проблемите" });
+  const all = log.getByRole("button", { name: "Покажи всичко (14)" });
+  await expect(problems).toHaveAttribute("aria-pressed", "true");
+  await expect(all).toHaveAttribute("aria-pressed", "false");
+  await all.click();
+  await expect(problems).toHaveAttribute("aria-pressed", "false");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
   await expect(rows).toHaveCount(14);
   await log.getByRole("button", { name: "Само проблемите" }).click();
   await expect(rows).toHaveCount(2);

@@ -39,7 +39,19 @@ it("uses distinct role symbols and falls back to a neutral bot", () => {
 });
 
 it("archived profiles are stopped even when the catalogue lists them as active", () => {
-  for (const entry of [{ name: "[ARCHIVED] Old" }, { archived: true }, { status: "archived" }]) {
+  for (const entry of [{ name: "[ARCHIVED] Old" }, { archived: true }, { status: "archived" }, { isArchived: true }, { archived_at: "2026-12-27T12:00:00Z" }]) {
     expect(agentProfile({ status: "active", ...entry }).state).toBe("stopped");
   }
+});
+
+it("never paints an archived legacy agent green or overwrites a live failure", () => {
+  const keeper = new SnapshotKeeper();
+  const at = new Date().toISOString();
+  const row = { parentId: "archestra", kind: "agent", observedAt: at, label: "[ARCHIVED] Old", active: true };
+  keeper.ingest({ version: 1, generatedAt: at, nodes: [
+    { ...row, id: "a", state: "ok" }, { ...row, id: "b", state: "blocked" },
+  ] });
+  const view = keeper.view();
+  expect(view.nodes.find((n) => n.id === "a")).toMatchObject({ state: "stopped", active: false });
+  expect(view.nodes.find((n) => n.id === "b")?.state).toBe("blocked");
 });
