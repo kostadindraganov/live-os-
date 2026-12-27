@@ -1,14 +1,12 @@
 "use client";
 
 import { CodeXml } from "lucide-react";
-import Link from "next/link";
 import { useChunk } from "./use-chunk";
 const loadGarage = () => import("./garage").then((m) => m.Garage);
 import { useSearchParams } from "next/navigation";
 import { useEffect, useEffectEvent, useRef } from "react";
 import type { Briefing } from "@/lib/briefing";
 import type { LatestView } from "@/lib/contract";
-import { MAX_EXTRA, WIDE, listOnly } from "@/lib/layout";
 import { ACTIVE_LABEL, STATE_LABEL, type NodeState, doubtAbout, mapAncestor, summarize, verdict } from "@/lib/state";
 import { BriefButton, useBriefing } from "./briefing";
 import { visibleScores } from "@/lib/scores";
@@ -101,7 +99,6 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
-  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !listOnly(n.id, n.mapChoice) && !n.garageId && !n.mapHidden).length - MAX_EXTRA);
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
   const open = panelKey !== undefined;
@@ -142,13 +139,6 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
               window.history.pushState(null, "", "/?view=garage");
             } }} />
         </div>
-        {hidden > 0 && (
-          <p className="over-map mt-4">
-            <Link href="/systems" className="inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
-              Още {hidden} нови системи са в списъка
-            </Link>
-          </p>
-        )}
         <ul aria-label="Какво означават знаците" className="over-map mt-12 flex flex-wrap gap-x-6 gap-y-2 text-soft">
           {LEGEND.map((item) => (
             <li key={item.label} className="flex items-center gap-2"><StateMark {...item} /> {item.label}</li>

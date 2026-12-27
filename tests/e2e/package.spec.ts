@@ -272,6 +272,7 @@ test("the chosen refresh time is really used, and stays after a reload", async (
   let asked = 0;
   page.on("request", (r) => { if (r.url().endsWith("/api/status")) asked++; });
   await openProfile(page);
+  await page.getByRole("button", { name: "Табло", exact: true }).click();
   await page.getByText("1 мин", { exact: true }).click();
   await page.clock.runFor(45_000);
   expect(asked).toBe(0);
@@ -279,6 +280,7 @@ test("the chosen refresh time is really used, and stays after a reload", async (
   await expect.poll(() => asked).toBe(1);
   await page.reload();
   await openProfile(page);
+  await page.getByRole("button", { name: "Табло", exact: true }).click();
   await expect(page.getByRole("radio", { name: "1 мин" })).toBeChecked();
 });
 
@@ -286,6 +288,7 @@ test("the map stays flat even with an old preference, including on return via th
   await page.addInitScript(() => localStorage.setItem("liveos-prefs", JSON.stringify({ map: "3d", poll: 60 })));
   await login(page);
   await openProfile(page);
+  await page.getByRole("button", { name: "Табло", exact: true }).click();
   await expect(page.getByRole("radio", { name: "1 мин" })).toBeChecked();
   await expect(page.getByText("Картата се отваря в")).toHaveCount(0);
   await expect(page.getByText("3D", { exact: true })).toHaveCount(0);

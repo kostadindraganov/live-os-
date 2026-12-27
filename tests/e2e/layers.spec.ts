@@ -44,6 +44,8 @@ for (const width of [320, 375, 393, 430, 768, 1024, 1440]) {
       await button.click();
       await expect(page.locator(rows).last()).toBeVisible();
       const under = await page.locator(rows).evaluateAll((all) => all.filter((e) => {
+        // The account now lists every discovered node. Even its very last row must scroll clear of both bars.
+        e.scrollIntoView({ block: "nearest" });
         const r = e.getBoundingClientRect();
         return [0.1, 0.5, 0.9].some((x) => !e.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height / 2)));
       }).map((e) => e.textContent));

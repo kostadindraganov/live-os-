@@ -9,6 +9,7 @@ import {
   SourceLink,
   SourceNode,
 } from "@/lib/contract";
+import { CODEDEN_GATEWAYS } from "@/lib/coding-gateways";
 import { PILLARS, PILLAR_IDS, isCore, isOperator, isPillar } from "@/lib/pillars";
 import type { ProblemStatus } from "@/lib/repair";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
@@ -132,6 +133,16 @@ export class SnapshotKeeper extends Keeper {
       if (row.codingAccess) {
         const a = row.codingAccess;
         row.codingAccess = { ...a, mcp: a.mcp?.map(scrub), skills: a.skills?.map(scrub) };
+      }
+      // A site may be updated before its collector. Only the old, exact client ID proves this alias.
+      if (row.kind === "agent" && row.factory === "codeden" && !row.gatewayName && !row.gatewayAmbiguous && id.startsWith("client/")) {
+        const slug = id.slice(7).toLowerCase();
+        const type = CODEDEN_GATEWAYS.get(slug);
+        if (type) {
+          row.gatewayName = slug;
+          row.codingType ??= type;
+          if (!row.machine) { row.machine = "CODE-FACTORY"; row.machineByFactory = true; }
+        }
       }
       if (row.factory === "unassigned" && row.kind === "system") row.label = "Кодери по машини";
       if (isCore(id)) {

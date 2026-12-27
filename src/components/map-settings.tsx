@@ -1,11 +1,11 @@
 "use client";
 
-import { ArrowLeft, LockKeyhole } from "lucide-react";
+import { LockKeyhole, Search } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
-import type { StatusView } from "@/lib/contract";
+import type { NodeView, StatusView } from "@/lib/contract";
 import { isCore } from "@/lib/pillars";
-import { mapAncestor, stateOf } from "@/lib/state";
+import { isUnit, mapAncestor, stateOf } from "@/lib/state";
 import { leaveToLogin, useLive, useLiveStore, useTree } from "./live-store";
 
 function useChange() {
@@ -27,28 +27,71 @@ function useChange() {
     {state === "saving" ? "Запазвам…" : "Не се запази. Опитай отново."}</p> };
 }
 
-export function MapSettings({ back }: { back: () => void }) {
+const order = ["trueforge", "client/qm", "openmausbot", "nod", "baalda", "garage", "ninerouter", "ops-scripts",
+  "factory/codeden", "factory/unassigned", "factory/marshal", "vault"];
+type Choice = Pick<NodeView, "id" | "label" | "mapHidden" | "gatewayName"> & { note?: string; fresh?: boolean };
+
+/** The first view on opening the account. These checkboxes never change the separate score strip. */
+export function MapSettings() {
   const { change, saving, notice } = useChange();
-  const nodes = useLive((s) => s.status.nodes);
+  const [search, setSearch] = useState("");
+  const { nodes, mapExtras } = useLive((s) => s.status);
+  const tree = useTree();
   const initial = new Set(useLiveStore().getInitialState().status.nodes.map((n) => n.id));
-  const choices = nodes.filter((n) => n.mapChoice);
   const locked = nodes.filter((n) => isCore(n.id) && !n.mapChoice);
-  return <div className="px-4 pb-4" data-testid="map-settings">
-    <button autoFocus type="button" onClick={back} className="flex min-h-12 items-center gap-2 font-semibold"><ArrowLeft className="size-5" aria-hidden="true" />Назад</button>
-    <h2 className="text-xl font-bold">Какво се вижда на картата</h2>
-    <p className="mb-2 text-soft">Скриването не спира системата и не заглушава алармите.</p>
-    <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 font-semibold">Скрити: {choices.filter((n) => n.mapHidden).length}{notice}</div>
-    <fieldset disabled={saving} className="divide-y divide-edge">
-      <legend className="sr-only">По твой избор</legend>
-      {choices.map((node) => <label key={node.id} className="flex min-h-12 cursor-pointer items-center justify-between gap-3 py-2 font-semibold">
-        <span className="min-w-0 wrap-anywhere">{node.label}{!initial.has(node.id) && <span className="ml-2 text-sm text-soft">Нова</span>}</span>
-        <input type="checkbox" role="switch" checked={!node.mapHidden} onChange={(e) => change({ nodeId: node.id, visible: e.currentTarget.checked })}
-          className="h-6 w-11 shrink-0 cursor-pointer appearance-none rounded-full bg-soft p-1 before:block before:size-4 before:rounded-full before:bg-white checked:bg-ink checked:before:translate-x-5" />
-      </label>)}
-    </fieldset>
-    <button type="button" className="min-h-12 font-semibold underline underline-offset-4" disabled={saving} onClick={() => change({ reset: true })}>Върни по подразбиране</button>
-    <p className="mt-2 flex items-center gap-2 font-semibold"><LockKeyhole className="size-4" aria-hidden="true" />Винаги видими</p>
-    <p className="mt-1 text-soft">{locked.map((n) => n.label).join(", ")}</p>
+  const buildings: Choice[] = (mapExtras ?? []).map((n) => ({ ...n, note: n.id === "garage" ? undefined : "При свързване" }));
+  const units: Choice[] = [], figures: Choice[] = [];
+  for (const n of nodes) if (n.mapChoice) {
+    const bucket = isUnit(n) ? units : n.parentId ? figures : buildings;
+    const parent = bucket === figures && n.parentId ? tree.byId.get(n.parentId)?.label : undefined;
+    const note = n.garageId ? "В гаража" : n.gatewayName && n.label !== n.gatewayName ? n.gatewayName : parent;
+    bucket.push({ id: n.id, label: n.label, mapHidden: n.mapHidden, gatewayName: n.gatewayName, note, fresh: !initial.has(n.id) });
+  }
+  const rank = (n: Choice) => {
+    const i = order.indexOf(n.label.toLowerCase() === "qm" ? "client/qm" : n.id);
+    return i < 0 ? order.length : i;
+  };
+  const sort = (a: Choice, b: Choice) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg", { numeric: true });
+  const choices = [...buildings, ...units, ...figures];
+  const query = search.trim().toLocaleLowerCase("bg");
+  const matches = (n: Choice) => [n.label, n.gatewayName].join(" ").toLocaleLowerCase("bg").includes(query);
+  const group = (name: string, values: Choice[]) => {
+    const options = values.filter(matches).sort(sort);
+    if (!options.length) return null;
+    return <fieldset className="mb-3 min-w-0" disabled={saving}>
+      <legend className="mb-1 font-bold">{name}</legend>
+      <div className="grid grid-cols-2 gap-1.5">
+        {options.map(({ id, label, mapHidden, note, fresh }) => <label key={id} data-map-setting={id}
+          className="flex min-h-11 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-edge px-2 py-1.5 leading-tight hover:bg-ground has-checked:border-transparent has-checked:bg-hollow has-focus-visible:outline-2 has-focus-visible:outline-ink">
+          <input type="checkbox" className="size-5 shrink-0 cursor-pointer accent-ink" aria-describedby={note || fresh ? `map-note-${id}` : undefined} checked={!mapHidden}
+            onChange={(e) => change({ nodeId: id, visible: e.currentTarget.checked })} />
+          <span className="min-w-0 font-semibold wrap-anywhere">{label}
+            {(note || fresh) && <span id={`map-note-${id}`} aria-hidden="true" className="block text-sm font-normal text-soft">{[fresh && "Нов", note].filter(Boolean).join(" · ")}</span>}
+          </span>
+        </label>)}
+      </div>
+    </fieldset>;
+  };
+  return <div className="flex min-h-0 flex-col" data-testid="map-settings">
+    <div className="mx-3 my-2 flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-edge px-2 focus-within:border-ink">
+      <Search className="size-5 shrink-0 text-soft" aria-hidden="true" />
+      <input type="search" aria-label="Търси в настройките на картата" placeholder="Търси по име" value={search}
+        onChange={(e) => setSearch(e.target.value)} className="min-h-11 min-w-0 flex-1 outline-none placeholder:text-soft" />
+      <span className="text-sm font-semibold text-soft tabular-nums">Скрити: {choices.filter((n) => n.mapHidden).length}</span>
+    </div>
+    <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-2" data-setting-list>
+      {group("Показвай на картата", buildings)}
+      {group("MCP сървъри", units)}
+      {group("Фигури в сградите", figures)}
+      {!choices.some(matches) && !locked.some(matches) && <p role="status">Няма съвпадения.</p>}
+      {locked.some(matches) && <div className="rounded-lg bg-ground p-3">
+        <p className="flex items-center gap-2 font-semibold"><LockKeyhole className="size-4" aria-hidden="true" />Винаги видими</p>
+        <p className="mt-1 text-soft">{locked.filter(matches).map((n) => n.label).join(", ")}</p>
+      </div>}
+      <p className="mt-3 text-soft">Скриването не спира системите, търсенето или алармите.</p>
+      <button type="button" className="min-h-12 font-semibold underline underline-offset-4" disabled={saving} onClick={() => change({ reset: true })}>Върни по подразбиране</button>
+    </div>
+    {notice && <div className="shrink-0 px-3">{notice}</div>}
   </div>;
 }
 
@@ -59,8 +102,9 @@ export function HiddenProblems() {
   const { change, saving, notice } = useChange();
   const rows = [...tree.byId.values()].flatMap((node) => {
     if (stateOf(node, now) !== "blocked") return [];
-    const owner = mapAncestor(tree, node.id);
-    return owner?.mapHidden ? [{ node, owner }] : [];
+    const building = mapAncestor(tree, node.id);
+    const owner = building?.mapHidden ? building : node;
+    return owner.mapHidden ? [{ node, owner }] : [];
   });
   if (!rows.length) return null;
   return <section className="sheet mt-4 p-4" aria-label="Проблеми в скрити системи">

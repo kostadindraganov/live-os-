@@ -806,6 +806,86 @@ describe("collector: what counts as traffic", () => {
     expect(after.positions).toEqual(before.positions);
   });
 
+  it("preserves joined sf gateway counts even without the global skills list or MCP catalogue, with no invented work or spend", async () => {
+    const { c } = start();
+    const snapshot = new SnapshotKeeper();
+    const id = `archestra/agent/${uuid(21)}`;
+    let tools = 31;
+    routes["/arch/api/agents"] = (req) => {
+      const query = new URL(req.url!, base).searchParams;
+      if (query.has("ids")) {
+        if (query.get("agentTypes") !== "mcp_gateway") return { status: 400 };
+        return { body: { data: [
+          { id: uuid(1), toolsCount: tools, tools: [{ name: CANARY, catalogId: uuid(1) }] },
+          { id: uuid(2), toolsCount: 60, tools: [] },
+        ] } };
+      }
+      return { body: { data: [
+        agent(1, "sf-claude", { slug: "sf-claude", agentType: "mcp_gateway", toolsCount: tools, lastUsedAt: ago(1) }),
+        agent(2, "sf-codex", { slug: "sf-codex", agentType: "mcp_gateway", toolsCount: undefined, machine: "custom-vm" }),
+        agent(21, "Claude A", { gatewayId: uuid(1), toolsCount: 60, lastUsedAt: ago(6) }),
+      ], pagination: {} } };
+    };
+    routes["/arch/api/skills"] = () => ({ status: 403 });
+    routes["/arch/api/internal_mcp_catalog"] = () => ({ status: 503 });
+    routes[`/arch/api/agents/${uuid(1)}/skills`] = () => ({ body: { accessAllSkills: false,
+      skills: [{ name: "Review", content: CANARY }, { name: "Test", description: CANARY }] } }); // older response without mcpSkills
+    routes[`/arch/api/agents/${uuid(2)}/skills`] = () => ({ body: { skillIds: [uuid(91), uuid(92)] } });
+    routes["/arch/api/statistics/overview"] = () => ({ body: { totalRequests: 7, totalTokens: 707, totalCost: 71 } });
+    routes["/arch/api/statistics/agent-usage"] = () => ({ body: { totals: { requests: 7 }, data: [
+      { kind: "client", agentId: null, clientId: uuid(1), agentName: "sf-claude", billedCost: 71, totalTokens: 707 },
+    ] } });
+    allow([call(1, -550, { agentId: uuid(1), toolResult: { isError: true } }), call(2, -420, { agentId: uuid(21) }),
+      call(3, -400, { agentId: uuid(1), mcpServerName: null, toolResult: { __redacted: true } }),
+      call(3, -400, { agentId: uuid(1) }), call(4, -2, { agentId: uuid(1), method: "tools/list" })]);
+    const read = async (minute: number) => {
+      later(minute); await c.cycle(); snapshot.ingest(status(c));
+      expect(snapshot.rejected).toBe(0);
+      expect(c.documents!.status).not.toContain(CANARY);
+      return buildTree(snapshot.view().nodes).byId;
+    };
+    const first = await read(0);
+    const a = first.get(id)!;
+    expect(first.has("client/sf-claude")).toBe(false);
+    expect(a).toMatchObject({ gatewayName: "sf-claude", codingType: "Claude Code", machine: "CODE-FACTORY", machineByFactory: true,
+      toolsCount: 31, profileToolsCount: 60, lastUsedAt: ago(1), codingAccess: { skillsCount: 2, skills: ["Review", "Test"], mcpGap: "partial" },
+      codingLog: { calls: 3, failed: 1, unclear: 1 }, codingDayGap: "unattributed" });
+    expect(a.codingDay).toBeUndefined();
+    expect(codingStatus(a, T0)).toMatchObject({ state: "unknown", working: false });
+    expect(first.get("client/sf-codex")).toMatchObject({ toolsCount: 60, machine: "custom-vm", codingAccess: { skillsCount: 2 } });
+    expect(first.get("client/sf-codex")?.machineByFactory).toBeUndefined();
+    expect(JSON.stringify(a)).not.toContain(uuid(1));
+    tools = 19;
+    routes[`/arch/api/agents/${uuid(1)}/skills`] = () => ({ status: 403, body: { message: CANARY } });
+    routes["/arch/api/statistics/agent-usage"] = () => ({ status: 403 });
+    routes["/arch/api/mcp-tool-calls"] = () => ({ status: 503 });
+    const refused = (await read(1)).get(id)!;
+    expect(refused).toMatchObject({ toolsCount: 19, codingAccess: { skillsGap: "denied" }, codingLogGap: "unreachable", codingDayGap: "denied" });
+    expect(refused.codingLog).toBeUndefined();
+    expect(refused.codingAccess?.skillsCount).toBeUndefined();
+    expect(refused.codingAccess?.skills).toBeUndefined();
+    tools = 0;
+    routes[`/arch/api/agents/${uuid(1)}/skills`] = () => ({ body: { skills: [], mcpSkills: [], accessAllSkills: false } });
+    const empty = (await read(2)).get(id)!;
+    expect(empty).toMatchObject({ toolsCount: 0, codingAccess: { skillsCount: 0, skills: [], mcp: [] } });
+  });
+
+  it("keeps legacy CodeDen identity in an older snapshot without guessing a machine from an sf- prefix", () => {
+    const keeper = new SnapshotKeeper();
+    const worker = (slug: string, extra = {}) => ({ id: `client/${slug}`, label: slug, kind: "agent", factory: "codeden",
+      parentId: "factory/codeden", observedAt: ago(0), state: "ok", catalogOnly: true, ...extra });
+    keeper.ingest({ version: 1, generatedAt: ago(0), nodes: [
+      { id: "factory/codeden", label: "kokimoto-SF", factory: "codeden", kind: "system", state: "ok", observedAt: ago(0) },
+      worker("sf-claude", { toolsCount: 31 }), worker("sf-unlisted"), worker("sf-codex", { gatewayAmbiguous: true }),
+      worker("sf-cursor", { machine: "other" }),
+    ] });
+    const data = buildTree(keeper.view().nodes).byId;
+    expect(data.get("client/sf-claude")).toMatchObject({ toolsCount: 31, codingType: "Claude Code", gatewayName: "sf-claude", machine: "CODE-FACTORY" });
+    expect(data.get("client/sf-unlisted")?.machine).toBeUndefined();
+    expect(data.get("client/sf-codex")?.machine).toBeUndefined();
+    expect(data.get("client/sf-cursor")?.machine).toBe("other");
+  });
+
   it("groups 50 dedicated gateways and profiles on six machines once, measures real work and parks only one VM", async () => {
     const { c } = start();
     const k = new SnapshotKeeper();

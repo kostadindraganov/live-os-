@@ -14,9 +14,9 @@ export function codingStatus(node: NodeView, now: number) {
 }
 
 /** The only roll-up, shared by both maps, the garage and the searchable roster. Never create a second incident. */
-export function factoryView(tree: Tree, node: NodeView, now: number) {
+export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = false) {
   if (!node.factory || node.kind !== "system") return;
-  const members = (tree.children.get(node.id) ?? []).filter((n) => n.kind === "agent")
+  const members = (tree.children.get(node.id) ?? []).filter((n) => n.kind === "agent" && (!mapOnly || !n.mapHidden))
     .map((n) => codingStatus(n, now))
     .sort((a, b) => a.rank - b.rank || b.at - a.at || a.node.label.localeCompare(b.node.label, "bg", { numeric: true }) || a.node.id.localeCompare(b.node.id));
   const total = members.length;

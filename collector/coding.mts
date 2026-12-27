@@ -2,12 +2,8 @@ import { time } from "./approvals.mts";
 import { scrub } from "../src/server/scrub.ts";
 import type { Factory } from "../src/lib/contract.ts";
 import type { Link, Row } from "./readers.mts";
+import { CODEDEN_GATEWAYS as KNOWN } from "../src/lib/coding-gateways.ts";
 
-/** Only these exact gateway aliases establish ownership. An sf- prefix is a discovery hint, not ownership. */
-const KNOWN = new Map([
-  ["sf-claude", "Claude Code"], ["sf-codex", "Codex"], ["sf-opencode", "OpenCode"],
-  ["sf-cursor", "Cursor"], ["sf-agy", "agy"],
-]);
 const TYPES = new Map([...KNOWN].flatMap(([slug, name]) => [[slug.slice(3), name], [name.toLowerCase(), name]] as const));
 for (const name of ["Codex CLI", "Pi CLI", "OpenCode CLI"]) TYPES.set(name.toLowerCase(), name);
 const HOMES: Record<Factory, string> = { codeden: "kokimoto-SF", marshal: "Kokimoto Factory", unassigned: "Кодери по машини" };
@@ -61,6 +57,14 @@ function codingAgent(profile: Member, gateway?: Member): Row & { factory: Factor
   const busy = statuses.some((s) => s === "busy" || s === "active" || s === "working");
   const available = statuses.some((s) => s && ["ok", "idle", "ready", "free"].includes(s));
   const catalogOnly = !available && !stopped && !failed;
+  const gate = gateway ?? (profile.gateway ? profile : undefined);
+  const name = gate?.slug || gate?.row.label;
+  const gatewayName = name && (name !== gate?.row.key || name === gate.alias) && name.length <= 60 && scrub(name) === name &&
+    /^[\p{L}\p{N}][\p{L}\p{N} ._-]*$/u.test(name) ? name : undefined;
+  const conflict = profile.machine && gateway?.machine && profile.machine.toLowerCase() !== gateway.machine.toLowerCase();
+  const machine = conflict ? undefined : gateway?.machine ?? profile.machine;
+  // CodeDen's five original gateways predate machine labels. This is inventory, not VM or session evidence.
+  const machineByFactory = !machine && !conflict && factory === "codeden" && gate?.alias ? true : undefined;
   return {
     ...row, kind: "agent", factory, parentId: `factory/${factory}`,
     codingType: profile.type ?? gateway?.type ?? profile.inferred ?? gateway?.inferred ?? "Други",
@@ -69,9 +73,11 @@ function codingAgent(profile: Member, gateway?: Member): Row & { factory: Factor
     blockedReason: failed && !stopped ? "Archestra отчита проблем с агента или връзката му." : undefined,
     about: profile.gateway ? "Кодиращ агент, свързан през Archestra." : row.about,
     lastUsedAt: [row.lastUsedAt, gateway?.row.lastUsedAt].sort().filter(Boolean).at(-1),
-    gatewayKey: gateway?.row.key ?? (profile.gateway ? row.key : undefined),
-    machine: profile.machine && gateway?.machine && profile.machine.toLowerCase() !== gateway.machine.toLowerCase()
-      ? undefined : gateway?.machine ?? profile.machine,
+    gatewayKey: gate?.row.key, gatewayName,
+    toolsCount: gate ? gate.row.toolsCount : row.toolsCount,
+    profileToolsCount: gateway && row.toolsCount !== gateway.row.toolsCount ? row.toolsCount : undefined,
+    scope: gate?.row.scope ?? row.scope,
+    machine: machineByFactory ? "CODE-FACTORY" : machine, machineByFactory,
     lastWorkAt: [profile.lastWorkAt, gateway?.lastWorkAt].filter(Boolean).sort().at(-1),
   };
 }
@@ -95,14 +101,17 @@ export function groupProfiles(members: Member[]) {
   const links: Link[] = [];
   const removed: string[] = [];
   const joined = new Set<Member>();
-  const add = (member: Member, gateway?: Member) => {
+  const add = (member: Member, gateway?: Member, shared = false) => {
     const agent = codingAgent(member, gateway);
+    if (shared) agent.gatewayAmbiguous = true;
     const identity = member.identity || gateway?.identity;
     if (identity) {
       const prior = identities.get(identity);
       if (prior) {
         // Two records claim a single worker. Count it once but don't attribute either gateway's private metrics.
-        prior.key = prior.gatewayKey = prior.machine = prior.lastWorkAt = undefined;
+        prior.key = prior.gatewayKey = prior.gatewayName = prior.machine = prior.lastWorkAt = undefined;
+        prior.machineByFactory = prior.toolsCount = prior.profileToolsCount = prior.lastUsedAt = undefined;
+        prior.gatewayAmbiguous = true;
         if (prior.id !== agent.id) removed.push(agent.id);
         return;
       }
@@ -120,7 +129,7 @@ export function groupProfiles(members: Member[]) {
       // A shared gateway cannot prove which agent spent money or invoked a tool.
       joined.add(g);
       removed.push(g.row.id);
-      add(a);
+      add(a, undefined, true);
     } else if (g && (a.coding || g.coding) && !joined.has(g) && (!a.identity || !g.identity || a.identity === g.identity) &&
       (!a.declared || !g.declared || a.declared === g.declared)) {
       joined.add(g);

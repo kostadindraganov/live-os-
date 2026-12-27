@@ -25,10 +25,20 @@ export const Factory = z.enum(["codeden", "marshal", "unassigned"]);
 export type Factory = z.output<typeof Factory>;
 
 const measured = z.number().nonnegative().optional();
-const CodingDay = z.object({ sessions: measured, toolCalls: measured, failedRequests: measured,
+const CodingDay = z.object({ requests: measured, sessions: measured, toolCalls: measured, failedRequests: measured,
   totalTokens: measured, billedCost: measured, subscriptionCost: measured });
 const Names = z.array(Text(60)).max(60).optional();
-const CodingAccess = z.object({ at: Time, mcp: Names, skills: Names, allSkills: z.boolean().optional() });
+const Count = z.number().int().nonnegative().max(100_000);
+const ReadGap = z.enum(["denied", "unreachable", "unreadable"]);
+const CodingAccess = z.object({
+  at: Time, mcp: Names, skills: Names, allSkills: z.boolean().optional(),
+  toolsCount: Count.optional(), skillsCount: Count.optional(),
+  skillsGap: ReadGap.optional(), mcpGap: ReadGap.or(z.literal("partial")).optional(),
+});
+const CodingLog = z.object({ calls: Count, failed: Count, unclear: Count });
+const UsageGap = ReadGap.or(z.enum(["partial", "ambiguous", "unattributed"]));
+export type UsageGap = z.output<typeof UsageGap>;
+export type CodingLog = z.output<typeof CodingLog>;
 export type CodingDay = z.output<typeof CodingDay>;
 export type CodingAccess = z.output<typeof CodingAccess>;
 
@@ -60,6 +70,13 @@ const SourceNodeShape = z.object({
   factory: Factory.optional(),
   codingType: Text(40).optional(),
   machine: Text(60).optional().catch(undefined),
+  machineByFactory: z.literal(true).optional().catch(undefined),
+  gatewayName: Text(60).optional().catch(undefined),
+  gatewayAmbiguous: z.literal(true).optional().catch(undefined),
+  profileToolsCount: Count.optional().catch(undefined),
+  codingLog: CodingLog.optional().catch(undefined),
+  codingLogGap: ReadGap.or(z.enum(["own", "unknown"])).optional().catch(undefined),
+  codingDayGap: UsageGap.optional().catch(undefined),
   lastWorkAt: Time.optional().catch(undefined),
   codingDay: CodingDay.optional().catch(undefined),
   codingAccess: CodingAccess.optional().catch(undefined),
@@ -196,6 +213,8 @@ export interface StatusView {
   /** undefined: the collector does not send it. null: unreadable. */
   supplies?: Supplies | null;
   weekly?: AgentWeeks | null;
+  /** Site-only map controls with no current telemetry node, including the garage pin. */
+  mapExtras?: Pick<NodeView, "id" | "label" | "mapHidden">[];
   nodes: NodeView[];
   links: SourceLink[];
 }

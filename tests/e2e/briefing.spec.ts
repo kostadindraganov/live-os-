@@ -261,6 +261,7 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   await expect(list).toContainText("10 / 10");
   await panel.getByRole("button", { name: "Затвори" }).click();
   await openProfile(page);
+  await page.getByRole("button", { name: "Табло", exact: true }).click();
   for (const name of ["Nod", "OpenMausBot", "QM"]) await page.getByRole("checkbox", { name }).check();
   await page.screenshot({ path: `test-results/shots/score-settings-${width}.png` });
   await page.keyboard.press("Escape");await page.reload();

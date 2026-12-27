@@ -1,10 +1,10 @@
 import { baaldaSummary } from "./baalda.mts";
 import { groupProfiles, type Member, profile } from "./coding.mts";
-import type { CodingAccess, CodingDay, Factory } from "../src/lib/contract.ts";
+import type { CodingAccess, CodingDay, CodingLog, Factory, UsageGap } from "../src/lib/contract.ts";
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
-import { ReadError, getJson, parse, request } from "./http.mts";
+import { ReadError, getJson, parse, request, type Trouble } from "./http.mts";
 import type { StorageReading, StorageRoot } from "../src/lib/storage.ts";
 import { brainInventory, catalogue, coolifyInventory, corpusInventory, graphInventory,
   proxmoxInventory, registerInventory, total, vaultInventory } from "./storage.mts";
@@ -34,6 +34,13 @@ export interface Row {
   factory?: Factory;
   codingType?: string;
   machine?: string;
+  machineByFactory?: true;
+  gatewayName?: string;
+  gatewayAmbiguous?: true;
+  profileToolsCount?: number;
+  codingLog?: CodingLog;
+  codingLogGap?: Trouble | "own" | "unknown";
+  codingDayGap?: UsageGap;
   lastWorkAt?: string;
   codingDay?: CodingDay;
   codingAccess?: CodingAccess;
@@ -85,6 +92,7 @@ export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; item
   guests?: import("./garage.mts").Guest[];
   acts?: Act[];
   days?: { agent: string; values: CodingDay }[];
+  usageGap?: UsageGap;
   /** Plain numbers about this part of Archestra. With `agent` they are of that agent only, "" is for the agents that did nothing. */
   facts?: { label: string; value: string; agent?: string }[];
   /** The key sees only its own rows here, so an empty list proves nothing. */
@@ -167,7 +175,8 @@ export async function archestraAgents(t: Target): Promise<Reading> {
         profiles.push(profile({
           id: `client/${part}`, label: name, kind: "client", state: "ok",
           about: "Бот или клиент, свързан с Archestra през MCP gateway.",
-          toolsCount: count(a.toolsCount), scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt ?? a.lastActivityAt), key: idPart(a.id),
+          toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.length : undefined),
+          scope: scope(a.scope), lastUsedAt: time(a.lastUsedAt ?? a.lastActivityAt), key: idPart(a.id),
         }, a));
         continue;
       }
@@ -414,7 +423,7 @@ export async function archestraActions(t: Target): Promise<Reading> {
   const names = calls.some((c) => !caller(c) && idPart(c.serviceAccountId)) ? await serviceAccountNames(t) : undefined;
   const acts = calls.flatMap((c): Act[] => {
     const [id, at, server] = [idPart(c.id), time(c.createdAt), text(c.mcpServerName, 60)];
-    if (!id || !at || !server) return [];
+    if (!id || !at || (!server && !idPart(c.agentId))) return [];
     // "server__tool": the server is named on its own, so only the tool is left.
     const tool = isObject(c.toolCall) ? text(text(c.toolCall.name, 200)?.split("__").at(-1), 120) : undefined;
     // Missing or redacted output is not evidence that the call succeeded.
@@ -429,7 +438,7 @@ export async function archestraActions(t: Target): Promise<Reading> {
         : idPart(c.agentId) ? "Агент без видимо име" : undefined);
     return [{
       id: `call/${id}`, from: "actions", at, who, agentKey: idPart(c.agentId), server,
-      what: tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
+      what: !server ? "MCP извикване без име на сървъра" : tool ? `Ползва ${tool} от ${server}` : `Ползва инструмент от ${server}`,
       result: error ? "failed" : success ? "allowed" : "unclear",
       why: error && result ? toolFailure(result) : undefined,
     }];
@@ -514,9 +523,13 @@ const numbers = (agent: string, row: Json) => AGENT_NUMBERS.map(([label, field])
 });
 
 export async function archestraUsage(t: Target): Promise<Reading> {
+  let usageGap: UsageGap | undefined;
   const [answer, byAgent] = await Promise.all([
     getJson(`${t.url}/api/statistics/overview?timeframe=24h`, archestraHeaders(t)),
-    getJson(`${t.url}/api/statistics/agent-usage?timeframe=24h&groupBy=agent`, archestraHeaders(t)).catch(() => null),
+    getJson(`${t.url}/api/statistics/agent-usage?timeframe=24h&groupBy=agent`, archestraHeaders(t)).catch((error) => {
+      usageGap = error instanceof ReadError ? error.trouble : "unreadable";
+      return null;
+    }),
   ]);
   const [requests, tokens, cost] = isObject(answer) ? [amount(answer.totalRequests), amount(answer.totalTokens), amount(answer.totalCost)] : [];
   if (requests === undefined || tokens === undefined || cost === undefined) throw new ReadError("unreadable", "usage has another shape");
@@ -524,16 +537,17 @@ export async function archestraUsage(t: Target): Promise<Reading> {
   // smaller than that of the whole factory, and no agent gets a number.
   const seen = isObject(byAgent) && isObject(byAgent.totals) && Array.isArray(byAgent.data) ? amount(byAgent.totals.requests) : undefined;
   const whole = seen !== undefined && seen >= requests * 0.9;
+  if (!whole) usageGap ??= seen === undefined ? "unreadable" : "partial";
   const perAgent = !whole ? [] : [...numbers("", Object.fromEntries(AGENT_NUMBERS.map(([, field]) => [field, 0]))),
     ...list((byAgent as Json).data, "usage by agent").flatMap((r) => { const id = idPart(r.agentId); return id ? numbers(id, r) : []; })];
   // A connected client with no attributable agent ID is not a zero-cost agent. Never split totals by name or type.
   const days = !whole ? [] : list((byAgent as Json).data, "usage by agent").flatMap((r) => {
     const agent = idPart(r.agentId);
-    if (!agent) return [];
-    return [{ agent, values: { sessions: amount(r.sessions), toolCalls: amount(r.toolCalls), failedRequests: amount(r.failedRequests),
+    if (!agent || r.kind === "client") return [];
+    return [{ agent, values: { requests: amount(r.requests), sessions: amount(r.sessions), toolCalls: amount(r.toolCalls), failedRequests: amount(r.failedRequests),
       totalTokens: amount(r.totalTokens), billedCost: amount(r.billedCost), subscriptionCost: amount(r.subscriptionCost) } }];
   });
-  return { rows: [], days, facts: [...perAgent,
+  return { rows: [], days, usageGap, facts: [...perAgent,
     ...(whole ? [] : [{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }]),
     { label: "Заявки за 24 часа", value: String(requests) }, { label: "Токени за 24 часа", value: String(tokens) },
     { label: "Разход за 24 часа", value: `$${cost.toFixed(2)}` },

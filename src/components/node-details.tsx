@@ -8,7 +8,7 @@ import type { NodeView } from "@/lib/contract";
 import { codingStatus } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
 import { isStorageNode } from "@/lib/storage";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
+import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, isStale, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { Building, glazeOf } from "./miniature";
 import { useLive, useTree } from "./live-store";
@@ -66,6 +66,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const hub = node.id === "archestra";
   const agent = node.kind === "agent";
   const coding = agent && node.factory ? codingStatus(node, now) : undefined;
+  const scored = useLive((s) => s.status.audit?.agents.some((a) => a.nodeId === node.id));
   const agents = hub ? children.filter((c) => c.kind === "agent") : [];
   const troubled = children.filter((c) => stateOf(c, now) === "blocked" && !(hub && c.kind === "agent"));
   const groups = Map.groupBy(
@@ -102,11 +103,10 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const troubledNow = state === "blocked" || state === "snoozed" || state === "unknown" || (state === "ok" && node.issues > 0) || blockedInside > 0;
 
   const facts: [string, string | undefined, LucideIcon?][] = [
-    ["Последна активност през Archestra", coding ? node.lastUsedAt ? ageText(node.lastUsedAt, now) : "Не се чете" : undefined, History],
     ["Скилове", skills?.toString(), WandSparkles],
     ["Роля", agent ? node.role : undefined, Users],
-    ["Модел / combo", agent ? node.modelName ?? "Не се чете" : undefined, Layers],
-    ["Проба за отговор", agent || node.kind === "model" ? !node.answerCheck ? "Без проба"
+    ["Модел / combo", agent ? node.modelName ?? (coding ? undefined : "Не се чете") : undefined, Layers],
+    ["Проба за отговор", (agent && (!coding || node.answerCheck)) || node.kind === "model" ? !node.answerCheck ? "Без проба"
       : node.answerCheck.outcome === "pending" ? "Чака проба" : state === "unknown" ? "Не се потвърждава"
       : node.answerCheck.outcome === "answered" ? "Отговаря" : "Без потвърден отговор" : undefined, Clock],
     ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
@@ -114,7 +114,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", coding ? undefined : node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
     ["Код от последното пускане", node.exitCode?.toString(), Hash],
-    ["Инструменти", node.toolsCount?.toString() ?? (agent ? "Не се чете" : undefined), Wrench],
+    ["Инструменти", coding ? undefined : node.toolsCount?.toString() ?? (agent ? "Не се чете" : undefined), Wrench],
     ["Обхват", scopeText(node.scope), Users],
     ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined, TriangleAlert],
     ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
@@ -145,7 +145,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
           </h2>
           <p className="text-soft wrap-anywhere">{coding ? `${parent?.label ?? "Кодери по машини"} · ${node.codingType ?? "Други"}` :
             <>{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</>}</p>
-          {agent && <AgentScore id={node.id} />}
+          {agent && (!coding || scored) && <AgentScore id={node.id} />}
         </div>
       </div>
 
@@ -160,17 +160,19 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {(state === "blocked" || state === "affected" || state === "snoozed") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
-          : coding ? "Няма потвърдено състояние. Връзката с Archestra не показва дали агентът е свободен."
+          : coding && node.observedAt && isStale(node.observedAt, now) ? "Данните за състоянието са остарели. Показани са последните сведения за профила."
+          : coding && node.power === "unknown" ? "Няма прясно потвърждение за състоянието на машината."
+          : coding ? "Няма потвърдена работа през последните 5 минути. Регистрацията сама по себе си не е активност."
           : node.answerCheck ? "Няма потвърден скорошен отговор. Наличието в каталога не е проверка."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
+      {coding && <CodingFacts node={node} now={now} />}
       <div className="empty:hidden">
         <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
       </div>
       <Remind key={`remind ${node.id}`} node={node} />
-      {coding && <CodingFacts node={node} now={now} />}
-      {(node.about || agent) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
+      {(node.about || (agent && !coding)) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
       {hub && <AgentRoster agents={agents} now={now} onSelect={onSelect} />}
       {cause && <button type="button" data-cause={cause.id} onClick={() => onSelect(cause.id)}
         className="mt-2 flex min-h-12 w-full items-center gap-2 rounded-xl border border-edge bg-white px-4 py-3 text-left font-semibold hover:border-ink">
@@ -194,7 +196,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}
       </dl>
 
-      {agent && <AgentWeekDetails id={node.id} />}
+      {agent && <AgentWeekDetails id={node.id} coding={!!coding} />}
       {agent && <Log key={node.id} agent={node.id} onSelect={onSelect} />}
       {troubled.length > 0 && (
         <div className="mt-8">
