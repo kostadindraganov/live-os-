@@ -7,7 +7,7 @@ import { ACTIVE_LABEL, STATE_LABEL, isActive, stateOf } from "@/lib/state";
 import { useLive } from "./live-store";
 import { NodeIcon } from "./tile";
 
-export function NodeRow({ node, note, children, opener, onSelect }: { node: NodeView; note?: string; children?: ReactNode; opener?: boolean; onSelect: (id: string) => void }) {
+export function NodeRow({ node, note, children, opener, onSelect, prefix }: { node: NodeView; prefix?: string; note?: string; children?: ReactNode; opener?: boolean; onSelect: (id: string) => void }) {
   const now = useLive((s) => s.now);
   const state = stateOf(node, now);
   const active = isActive(node, now);
@@ -23,7 +23,7 @@ export function NodeRow({ node, note, children, opener, onSelect }: { node: Node
         <span className="min-w-0 flex-1">
           <span className="block font-semibold break-words">{node.label}</span>
           {node.mapHidden && <span className="block text-soft">Скрита от картата</span>}
-          <span className="block text-soft">{note ?? (active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
+          <span className="block text-soft">{prefix && `${prefix} · `}{note ?? (active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
         </span>
         <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
       </button>

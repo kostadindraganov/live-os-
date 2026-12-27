@@ -118,7 +118,7 @@ const INFO: Record<StorageRoot, [string, string, string]> = {
   corpus: ["DuckDB / Corpus", "колекции", "Колекциите обединяват документи. Таблиците са структурата на DuckDB и се броят отделно."],
   brain: ["Brain · Hindsight", "банки", "Всяка банка пази отделна памет. Списъкът не включва спомени или инструкции."],
   omnigraph: ["OmniGraph", "графове", "Всеки граф описва връзките между обекти. Не се извлича съдържанието на възлите."],
-  vault: ["Сейф · Archestra", "записи", "Показват се само имена на записи и категории. Стойностите не се четат."],
+  vault: ["Сейф · Archestra", "записи", "Виждаш само разрешени имена с потвърдена категория. При липсваща категория остава само броят. Стойности не се четат."],
   proxmox: ["Proxmox · ресурси", "хранилища", "Локалните дискове са по машини. Споделеното хранилище се брои веднъж за целия клъстер."],
   coolify: ["Coolify · постоянни томове", "томове по приложения", "Томовете пазят данните на приложенията при обновяване. Не се показват файлове или пътища."],
 };
@@ -212,6 +212,10 @@ export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode
     summary.sizeBytes = sum(items.map(i => i.sizeBytes));
     summary.capacityBytes = sum(items.map(i => i.capacityBytes));
     if (items.every(i => i.updatedAt)) summary.updatedAt = new Date(Math.max(...items.map(i => Date.parse(i.updatedAt!)))).toISOString();
+  }
+  if (root === "vault" && summary.count !== null && summary.count > items.length) {
+    summary.status = "partial";
+    summary.reason = `Записи с разрешени име и категория: ${items.length} от ${summary.count}. Останалите не са достъпни за показване.`;
   }
   if (summary.count === null) summary.missing.count = summary.reason ?? "Източникът не подава брой.";
   if (summary.sizeBytes === null) summary.missing.sizeBytes = "Няма измерен размер за целия списък.";

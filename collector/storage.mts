@@ -59,11 +59,21 @@ export function corpusInventory(tables: unknown, collections: unknown): StorageR
   }))];
   if (groups[0]!.count === null && !groups[0]!.items.length) groups[0]!.gap = "collections";
   const tableList = catalogue(tables, "tables");
-  if (tableList && record(tables) && tables.success === true) groups.push(project("Таблици", tables, "tables", t => {
-    const key = id(`${String(t.schema ?? "main")}.${String(t.name ?? "")}`);
-    return entry(t.name, { ...metadata(t), category: storageName(t.schema), count: natural(t.row_count), countUnit: "rows",
-      nodeId: key ? `corpus/table/${key}` : undefined });
-  }));
+  if (tableList && record(tables) && tables.success === true) {
+    // The same schema + table is one relation. Equal labels in other schemas are not duplicates.
+    const unique = Map.groupBy(tableList.rows, (t) => JSON.stringify([t.schema ?? "main", t.name]));
+    const distinct = [...unique.values()].map(([t, ...copies]) => {
+      if (!t || copies.some((other) => other.row_count !== t.row_count)) return { ...t, row_count: undefined };
+      return t;
+    });
+    const tableGroup = project("Таблици", distinct, "tables", t => {
+      const key = id(`${String(t.schema ?? "main")}.${String(t.name ?? "")}`);
+      return entry(t.name, { ...metadata(t), category: storageName(t.schema ?? "main"), count: natural(t.row_count), countUnit: "rows",
+        nodeId: key ? `corpus/table/${key}` : undefined });
+    });
+    if (tableList.more) { tableGroup.gap = "limited"; tableGroup.count = distinct.length === tableList.rows.length ? tableList.count : null; }
+    groups.push(tableGroup);
+  }
   return { groups };
 }
 

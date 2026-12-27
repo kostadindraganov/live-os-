@@ -297,15 +297,16 @@ describe("collector: what it sends", () => {
     expect(find(c, "coolify/app/b1b2c3d4")).toMatchObject({ state: "stopped" });
     expect(find(c, "coolify")).toMatchObject({
       state: "blocked",
-      blockedReason: expect.stringContaining("security алерт"),
+      blockedReason: expect.stringContaining("1 от 3"),
       stats: [
         { label: "Машини", value: "1" },
-        { label: "Работещи сайтове", value: "2" },
-        { label: "Спрени сайтове", value: "1" },
-        { label: "Security алерти", value: "1" },
-        { label: "Без поправка", value: "1" },
-        { label: "Вече експлоатирани", value: "5" },
-        { label: "За проверка", value: "1" },
+        { label: "Работещи ресурси", value: "2 от 4" },
+        { label: "Спрени ресурси", value: "1 от 4" },
+        { label: "Без потвърден статус", value: "1 от 4" },
+        { label: "Сигурност · записи с предупреждение", value: "1 от 3" },
+        { label: "От тях без поправка", value: "1 от 1" },
+        { label: "Записи за проверка", value: "1 от 3" },
+        { label: "Експлоатирани уязвимости · сбор по записи", value: "5" },
       ],
     });
     // Without security alerts the same stopped app does not make Coolify red.
@@ -1134,7 +1135,7 @@ describe("collector: when something cannot be read", () => {
     routes["/cool/api/v1/resources"] = () => ({ status: 502, body: { error: CANARY } });
     await run(c, 1, 2);
     // Last known state stays, with its real age: red for the security alert.
-    expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("security"), observedAt: ago(0) });
+    expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("Сигурност:"), observedAt: ago(0) });
     await run(c, 3, 4);
     expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: "Не отговаря на събирача.", observedAt: ago(-4) });
     expect(find(c, "coolify/app/a1b2c3d4")).toMatchObject({ observedAt: ago(0) }); // kept, with its real age
@@ -1143,7 +1144,7 @@ describe("collector: when something cannot be read", () => {
     routes["/cool/api/v1/resources"] = () => ({ body: [] });
     await run(c, 5, 5);
     // It answers again: fresh data, still red for the security alert.
-    expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("security"), observedAt: ago(-5) });
+    expect(find(c, "coolify")).toMatchObject({ state: "blocked", blockedReason: expect.stringContaining("Сигурност:"), observedAt: ago(-5) });
     expect(log.filter((line) => !line.includes("archestra-"))).toEqual(["[collector] coolify: unreachable, answered 502", "[collector] coolify: works again"]);
   });
 
@@ -1191,6 +1192,10 @@ describe("collector: when something cannot be read", () => {
     expect(titles()).toEqual([]);
     routes[path] = () => ({ body: { resources: [] } });
     await run(c, 3, 3);
+    // An empty coverage report over a non-empty runtime is not evidence that the previous alert was cleared.
+    expect(titles()).toEqual([]);
+    routes[path] = () => ({ body: { resources: [{ uuid: "b1b2c3d4", security: { status: "ok" } }] } });
+    await run(c, 4, 4);
     expect(titles()).toEqual(["Coolify: отново е наред"]);
   });
 

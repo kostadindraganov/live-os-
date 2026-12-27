@@ -39,10 +39,15 @@ function Item({ item, now, onSelect }: { item: StorageItem; now: number; onSelec
 
 /** Categories first. What is in one of them opens under it, and one with nothing below opens its own detail. */
 function Shelves({ list, onSelect }: { list: Shelf[]; onSelect: (id: string) => void }) {
+  const tree = useTree();
+  const labels = Map.groupBy([...tree.byId.values()].filter((n) => n.kind === "store" && n.id.startsWith("baalda/")), (n) => n.label);
   return <ul className="divide-y divide-edge">{list.map(({ node, own, total, inside }) => {
     const empty = total === 0;
+    const parent = node.parentId && (node.label === "В корена" || (labels.get(node.label)?.length ?? 0) > 1)
+      ? tree.byId.get(node.parentId)?.label : undefined;
     const row = <>
-      <span className={`min-w-0 flex-1 wrap-anywhere ${empty ? "text-soft" : "font-semibold"}`}>{node.label}</span>
+      <span className={`min-w-0 flex-1 wrap-anywhere ${empty ? "text-soft" : "font-semibold"}`}>{node.label}
+        {parent && <span className="block font-normal text-soft">в {parent}</span>}</span>
       <span className={`shrink-0 rounded-full px-3 py-0.5 ${empty ? "text-soft" : "bg-hollow font-semibold"}`}>
         {total === null ? "не се чете" : <><span className="num">{count.format(total)}</span><span className="sr-only"> {total === 1 ? "бележка" : "бележки"}</span></>}
       </span>
@@ -63,13 +68,18 @@ function Shelves({ list, onSelect }: { list: Shelf[]; onSelect: (id: string) => 
 
 function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: number; open: boolean; own: boolean; told: string | null; onSelect: (id: string) => void }) {
   const [all, setAll] = useState(false);
+  const [query, setQuery] = useState("");
   const tree = useTree();
-  const known = tree.byId.get(own ? "" : group.nodeId ?? "");
+  const target = tree.byId.get(own ? "" : group.nodeId ?? "");
+  // Machines and services already have their own navigation below the storage section.
+  const known = target?.kind === "host" || target?.kind === "service" ? undefined : target;
+  const q = query.trim().toLocaleLowerCase("bg");
+  const filtered = q ? group.items.filter((i) => [i.name, i.category].join(" ").toLocaleLowerCase("bg").includes(q)) : group.items;
   const shelf = group.nodeId ? shelves(tree, group.nodeId, now) : [];
   const nested = counted(shelf);
   const total = group.count === null ? null : count.format(group.count);
   // For folders the categories are the items themselves.
-  const categories = group.categories.length > 1 && group.categories.some((c) => !group.items.some((i) => i.name === c.name)) ? group.categories : [];
+  const categories = !group.nodeId?.startsWith("baalda/") && group.categories.length > 1 && group.categories.some((c) => !group.items.some((i) => i.name === c.name)) ? group.categories : [];
   const head = <>
     <h4 className="min-w-0 flex-1 text-lg font-bold wrap-anywhere">{group.name}</h4>
     <span className="shrink-0 text-soft">{total === null ? "Брой: не се чете" : <Num>{total}</Num>}</span>
@@ -86,8 +96,13 @@ function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: 
         {!nested && categories.length > 0 && <ul aria-label="Категории" className="flex flex-wrap gap-2 pb-3">
           {categories.map((c) => <li key={c.name} className="rounded-full bg-hollow px-3 py-1 wrap-anywhere">{c.name} <span className="num font-semibold">{count.format(c.count)}</span></li>)}
         </ul>}
-        {nested ? <Shelves list={shelf} onSelect={onSelect} /> : <ul className="divide-y divide-edge">{(all ? group.items : group.items.slice(0, FIRST)).map((item, i) => <Item key={`${i} ${item.name}`} item={item} now={now} onSelect={onSelect} />)}</ul>}
-        {!nested && !all && group.items.length > FIRST && <button type="button" onClick={() => setAll(true)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Покажи още {group.items.length - FIRST}</button>}
+        {!nested && (group.items.length > FIRST || query) && <>
+          <input type="search" aria-label={`Търси в ${group.name}`} placeholder="Име или категория" value={query}
+            onChange={(e) => { setQuery(e.target.value); setAll(false); }} className="mb-2 min-h-12 w-full rounded-xl border border-edge px-3 text-base" />
+          {q && <p className="text-soft" role="status">{filtered.length ? `Намерени: ${filtered.length}` : "Няма съвпадения."}</p>}
+        </>}
+        {nested ? <Shelves list={shelf} onSelect={onSelect} /> : <ul className="divide-y divide-edge">{(all ? filtered : filtered.slice(0, FIRST)).map((item, i) => <Item key={`${i} ${item.name}`} item={item} now={now} onSelect={onSelect} />)}</ul>}
+        {!nested && !all && filtered.length > FIRST && <button type="button" onClick={() => setAll(true)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Покажи още {filtered.length - FIRST}</button>}
         {known && <button type="button" onClick={() => onSelect(known.id)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Отвори {known.label}</button>}
       </details>
     </li>
@@ -119,7 +134,8 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
 
   const { summary: s, mode } = view;
   // A folder or a table without parts of its own is told by the summary alone.
-  const groups = view.groups.filter((g) => !(g.items.length === 1 && g.items[0]!.nodeId === id));
+  const groups = view.groups.filter((g, i, list) => !(g.items.length === 1 && g.items[0]!.nodeId === id)
+    && (!g.nodeId || list.findIndex((other) => other.nodeId === g.nodeId) === i));
   const unread = s.status === "unreadable" || s.status === "stale";
   const main: [string, string | null | undefined, LucideIcon][] = [
     [capital(s.unit), s.count === null ? "Не се чете" : count.format(s.count), Database],
@@ -135,7 +151,7 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
       <p className={s.status === "unreadable" ? "mt-1 font-semibold text-blocked-deep" : "mt-1 text-soft"}>{STORAGE_STATUS_LABEL[s.status]}</p>
       <p className="mt-1 text-lg">{s.about}</p>
       {mode === "mock" && <p className="mt-2 font-semibold">Примерни данни, не живо измерване.</p>}
-      {unread && <p className="mt-1 text-soft">Услугата и достъпът до данните се проверяват отделно.</p>}
+      {(unread || s.status === "partial") && <p className="mt-1 text-soft">Услугата и достъпът до данните се проверяват отделно.</p>}
       {s.reason && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
       <dl className="mt-4 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] gap-x-4 gap-y-3 text-lg">
         {main.map(([name, value, Icon]) => value && <div key={name} className="contents">
@@ -154,7 +170,7 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
       {groups.length > 0 ? <>
         <h3 className="mt-6 text-xl font-bold">Какво има вътре</h3>
         <ul className="mt-2 divide-y divide-edge border-y border-edge">
-          {groups.map((g) => <Inside key={`${g.nodeId} ${g.name}`} group={g} now={now} open={g.nodeId === id || (id === "baalda" && groups.length === 1)} own={g.nodeId === id} told={s.reason} onSelect={onSelect} />)}
+          {groups.map((g, i) => <Inside key={g.nodeId ?? `${g.name} ${i}`} group={g} now={now} open={g.nodeId === id || (id === "baalda" && groups.length === 1)} own={g.nodeId === id} told={s.reason} onSelect={onSelect} />)}
         </ul>
       </> : plain}
     </section>

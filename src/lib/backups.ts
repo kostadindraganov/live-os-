@@ -27,7 +27,11 @@ export function wayBack(nodeId: string, b: Backups | null | undefined): Way {
   const restore = (b?.restores ?? []).filter((r) => r.nodeId === nodeId).toSorted((x, y) => Date.parse(y.testedAt) - Date.parse(x.testedAt))[0];
   const say = (answer: Answer, text: string): Way => ({ answer, text, backups, restore });
   if (restore && !restore.ok) return say("failed", "Последният опит за връщане не успя");
-  if (backups.length && restore) return say("tested", "Да. Връщането е изпробвано");
+  if (backups[0] && restore) {
+    // The restore record identifies a system, not an individual copy. An older test cannot cover a newer copy.
+    if (Date.parse(restore.testedAt) < Date.parse(backups[0].at)) return say("untested", "Връщането е изпробвано само преди последния архив");
+    return say("tested", "Има успешен тест за системата. Конкретното копие не е потвърдено");
+  }
   if (backups.length) return say("untested", "Има архив. Връщането не е изпробвано");
   const looked = !!b && b.file === "ok" && b.machine === "ok" && b.covered.includes(nodeId);
   return looked ? say("none", "Не намерихме архив") : say("unknown", "Не се знае. Архивите не се четат");

@@ -656,25 +656,31 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
   const unreachable = servers.filter((srv) => srv.is_reachable === false || srv.is_usable === false).length;
 
   const vulnRows = isObject(vulnAnswer) && Array.isArray(vulnAnswer.resources) ? list(vulnAnswer.resources, "vulnerabilities") : null;
+  // The runtime inventory, the security report and the number of findings are different populations.
   const security = (vulnRows ?? []).map((r) => (isObject(r.security) ? r.security : {}));
   const alerts = security.filter((sec) => SECURITY_ALERT.has(String(sec.status)));
   const noFix = security.filter((sec) => sec.status === "no_fix").length;
   const exploited = security.reduce((sum, sec) => sum + (count(sec.exploited_count) ?? 0), 0);
   const checkNeeded = security.filter((sec) => sec.status === "check_needed").length;
-
+  const unknown = security.length - alerts.length - checkNeeded - security.filter((s) => s.status === "ok").length;
+  const failed = rows.length - running - stopped;
+  const ratio = (n: number, total: number) => `${n} от ${total}`;
   const stats = [
     ...(servers.length ? [{ label: "Машини", value: String(servers.length) }] : []),
-    { label: "Работещи сайтове", value: String(running) },
-    { label: "Спрени сайтове", value: String(stopped) },
-    ...(vulnRows ? [
-      { label: "Security алерти", value: String(alerts.length) },
-      ...(noFix ? [{ label: "Без поправка", value: String(noFix) }] : []),
-      ...(exploited ? [{ label: "Вече експлоатирани", value: String(exploited) }] : []),
-      ...(checkNeeded ? [{ label: "За проверка", value: String(checkNeeded) }] : []),
-    ] : []),
+    { label: "Работещи ресурси", value: ratio(running, resources.length) },
+    { label: "Спрени ресурси", value: ratio(stopped, resources.length) },
+    ...(failed ? [{ label: "Ресурси с грешка", value: ratio(failed, resources.length) }] : []),
+    ...(resources.length > rows.length ? [{ label: "Без потвърден статус", value: ratio(resources.length - rows.length, resources.length) }] : []),
+    ...(security.length ? [
+      { label: "Сигурност · записи с предупреждение", value: ratio(alerts.length, security.length) },
+      ...(noFix ? [{ label: "От тях без поправка", value: ratio(noFix, alerts.length) }] : []),
+      ...(checkNeeded ? [{ label: "Записи за проверка", value: ratio(checkNeeded, security.length) }] : []),
+      ...(unknown ? [{ label: "Непроверени или неясни записи", value: ratio(unknown, security.length) }] : []),
+      ...(exploited ? [{ label: "Експлоатирани уязвимости · сбор по записи", value: String(exploited) }] : []),
+    ] : [{ label: "Справка за сигурността", value: vulnRows ? "Без записи" : "Не се чете" }]),
   ];
   const blockedReason = alerts.length
-    ? `Има ${alerts.length} ${alerts.length === 1 ? "security алерт" : "security алерта"} за обновяване${exploited ? `, ${exploited} вече експлоатирани` : ""}. Подробностите са в Coolify.`
+    ? `Сигурност: ${ratio(alerts.length, security.length)} записа са с предупреждение. Броят на уязвимостите е отделен от броя на ресурсите.`
     : unreachable
       ? `${unreachable} ${unreachable === 1 ? "машина не отговаря" : "машини не отговарят"} на Coolify.`
       : undefined;
@@ -682,9 +688,9 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     id: "coolify", kind: "system",
     state: blockedReason ? "blocked" : "ok",
     blockedReason,
-    issues: vulnRows ? checkNeeded : 1,
-    about: vulnRows ? undefined : "Алертите за сигурност не се четат в момента.",
-    unproven: !vulnRows || !Array.isArray(serversAnswer),
+    issues: security.length ? checkNeeded + unknown : resources.length || !vulnRows ? 1 : 0,
+    about: !vulnRows ? "Алертите за сигурност не се четат в момента." : "Ресурсите са приложения, услуги и бази. Справката за сигурност е отделен списък и може да не включва всички ресурси.",
+    unproven: !vulnRows || !Array.isArray(serversAnswer) || (resources.length > 0 && !security.length),
     stats,
   });
   return { rows, storage: { coolify: inventory } };
@@ -983,15 +989,18 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     const ids = spaces.rows.slice(0, 5).flatMap(s => idPart(s.id) ?? []);
     const pages = ids.length ? await registerPages(ids.map(workspaceId => ({ name: "nocodb__listbases", args: { workspaceId } }))) : [];
     if (pages.some(Boolean)) {
-      const more = spaces.more || spaces.rows.length !== pages.length || pages.some(p => !p || p.more);
       const allBases = pages.flatMap(p => p?.rows ?? []);
-      const baseRows = allBases.filter(b => idPart(b.id));
+      // A shared base can appear in several workspaces. Never merge two different IDs by title.
+      const byId = Map.groupBy(allBases, (b) => idPart(b.id));
+      const more = spaces.more || spaces.rows.length !== pages.length || pages.some(p => !p || p.more) || byId.has(undefined)
+        || [...byId.values()].some((copies) => copies.some((b) => b.title !== copies[0]?.title));
+      const baseRows = [...byId].flatMap(([id, copies]) => id ? [copies[0]!] : []);
       const tableLists = baseRows.length ? await callEach(gateway, baseRows.slice(0, 5).map(b => ({
         name: "nocodb__gettableslist", args: { baseId: b.id },
       }))).catch(() => []) : [];
-      storage.register = registerInventory(baseRows, tableLists, more || baseRows.length !== allBases.length);
+      storage.register = registerInventory(baseRows, tableLists, more);
       register = {
-        state: "ok", stats: [...stat("Бази", more ? undefined : allBases.length), ...stat("Таблици", total(storage.register))],
+        state: "ok", stats: [...stat("Бази", more ? undefined : baseRows.length), ...stat("Таблици", total(storage.register))],
         children: baseRows.flatMap(b => row("register", "base", b.id, storageName(b.title), { kind: "store", state: "ok" })),
       };
     }
@@ -1001,8 +1010,8 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
   const corpus: PillarReading = corpusTables
     ? {
         state: "ok",
-        stats: stat("Таблици", corpusTables.count),
-        children: corpusTables.rows.slice(0, 30).flatMap((tb) =>
+        stats: stat("Таблици", storage.corpus?.groups[1]?.count),
+        children: [...new Map(corpusTables.rows.map((tb) => [JSON.stringify([tb.schema ?? "main", tb.name]), tb])).values()].slice(0, 30).flatMap((tb) =>
           row("corpus", "table", `${String(tb.schema ?? "main")}.${String(tb.name ?? "")}`, storageName(tb.name), { kind: "store", state: "ok" })),
       }
     : ok(tables)
