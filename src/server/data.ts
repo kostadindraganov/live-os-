@@ -47,7 +47,7 @@ export async function getStatus(): Promise<StatusView> {
   const view = snapshot.view();
   return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly,
     // Poll health describes this read. The last accepted observations have their own deadlines.
-    nodes: withMapVisibility(db(), MAP_OWNER, mode, withSnoozes(db(), groupFailures(view.nodes, now), now)) };
+    ...withMapVisibility(db(), MAP_OWNER, mode, withSnoozes(db(), groupFailures(view.nodes, now), now)) };
 }
 
 /** What changed lately. Asked only under a problem, so it does not travel with every look at the map. */

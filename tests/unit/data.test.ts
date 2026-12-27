@@ -214,7 +214,13 @@ describe("layout", () => {
       expect(spots.has("factory/unassigned")).toBe(true);
       expect(spots.has("factory/codeden") && spots.has("factory/marshal")).toBe(true);
       expect([...PILLAR_IDS.filter((id) => id !== "vault"), ...fresh.slice(0, 12)].every((id) => spots.has(id))).toBe(true);
-      expect(spots.has("new-13")).toBe(false);
+      expect(spots.has("new-13")).toBe(true); // checked never means quietly dropped from the map
+      const buildings = ["factory/codeden", "factory/unassigned", "factory/marshal"].map((id) => spots.get(id)!);
+      expect(buildings[0]!.x).toBeLessThan(buildings[1]!.x);
+      expect(buildings[1]!.x).toBeLessThan(buildings[2]!.x);
+      expect(new Set(buildings.map((p) => p.y))).toHaveLength(1);
+      const parked = place(plan, [...PILLAR_IDS, "factory/codeden", "factory/unassigned", ...fresh]);
+      for (const id of ["factory/codeden", "factory/unassigned"]) expect(parked.spots.get(id)).toEqual(spots.get(id));
       expect([plan.garage, ...plan.extra, ...Object.values(plan.spots)].filter((s) => s.x === plan.garage.x && s.y === plan.garage.y)).toHaveLength(1);
       const ops = plan.spots["ops-scripts"]!, hub = plan.spots.archestra!, router = plan.spots.ninerouter!;
       expect(ops.x).toBeGreaterThan(hub.x);
@@ -614,7 +620,7 @@ describe("known systems", () => {
   it("keeps a fixed place per visible system and twelve more for discovery", () => {
     const visible = PILLAR_IDS.filter((id) => id !== "vault");
     for (const plan of [WIDE, NARROW]) {
-      expect(Object.keys(plan.spots).sort()).toEqual([...visible, ...(plan === WIDE ? ["factory/unassigned"] : [])].sort());
+      expect(Object.keys(plan.spots).sort()).toEqual([...visible].sort());
       const { rows, spots } = place(plan, [...PILLAR_IDS]);
       expect(rows).toBe(plan.rows); // no extra row until it is needed
       const fresh = Array.from({ length: 12 }, (_, i) => `new-${i + 1}`);

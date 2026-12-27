@@ -150,7 +150,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 standalone coders on 
   const at = new Date(Date.parse(initial.serverNow) + 30_000).toISOString();
   const { rows, links } = groupProfiles(Array.from({ length: 50 }, (_, i) => {
     const slug = `cli-${i}`;
-    return profile({ id: `client/${slug}`, label: `Кодер ${i + 1}`, kind: "client", key: slug, state: "ok", lastUsedAt: initial.serverNow },
+    return profile({ id: `client/${slug}`, label: `Кодер ${i + 1}`, kind: "client", key: `ref-${i}`, toolsCount: i + 1, state: "ok", lastUsedAt: initial.serverNow },
       { slug, labels: { codingAgentId: slug, codingType: ["Claude Code", "Codex CLI", "Pi CLI", "OpenCode CLI"][i % 4], machine: `VM-${1 + i % 6}` },
         status: i === 49 ? "error" : "running", lastSessionAt: i < 7 ? initial.serverNow : undefined });
   }));

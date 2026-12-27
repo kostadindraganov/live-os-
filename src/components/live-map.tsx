@@ -197,7 +197,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
 }) {
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const factory = factoryView(tree, node, now);
+  const factory = factoryView(tree, node, now, true);
   const actual = factory?.state ?? stateOf(node, now);
   // Grouping or snoozing an alarm does not recolour a failed CORE building.
   const state = isCore(node.id) && (actual === "affected" || actual === "snoozed") ? "blocked" : actual;
@@ -210,7 +210,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   if (shown.state !== state) setShown({ state, changes: shown.changes + 1 });
   const [arriving, setArriving] = useState(isNew);
   // MCP servers stand on the map themselves, so Archestra does not count them a second time.
-  const below = factory || state === "stopped" ? [] : descendants(tree, node.id).filter((n) => !isUnit(n) && stateOf(n, now) !== "stopped");
+  const below = factory || state === "stopped" ? [] : descendants(tree, node.id).filter((n) => !n.mapHidden && !isUnit(n) && stateOf(n, now) !== "stopped");
   const pegs: Peg[] = factory ? (pressed || coding ? factory.members : [])
     .map((m) => ({ id: m.node.id, state: m.state, active: m.working })) : below
     .map((n) => ({ id: n.id, state: stateOf(n, now), active: isActive(n, now) }))
@@ -281,6 +281,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const [showAll, setShowAll] = useState(false);
   const [known] = useState(() => new Set([...ids, ...unitIds]));
   const [pulse, endPulse] = usePulse();
+  const showGarage = useLive((s) => !s.status.mapExtras?.some((n) => n.id === "garage" && n.mapHidden));
   const showVault = !!tree.byId.get("vault")?.mapChoice;
   const narrow = place(NARROW, ids, unitIds, showAll, showVault);
   const wide = place(WIDE, ids, unitIds, showAll, showVault);
@@ -303,14 +304,14 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
       >
         <Ground plan={NARROW} placed={narrow} units={units} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
         <Ground plan={WIDE} placed={wide} units={units} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
-        <button type="button" id="garage-open" className="garage-pin flex flex-col items-center font-bold"
+        {showGarage && <button type="button" id="garage-open" className="garage-pin flex flex-col items-center font-bold"
           aria-expanded={garage.expanded} onClick={garage.open}
           style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
           <Building id="garage" state="ok" active={false} />
           <span className="halo">Гараж<span className="sr-only">, спрени: </span></span>
           <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-white px-1 leading-7 text-ink shadow-sm">{garage.count}</span>
-        </button>
+        </button>}
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
           if (!n && !w) return null;

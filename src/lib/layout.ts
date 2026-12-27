@@ -10,9 +10,9 @@ export interface Plan {
   minRow: number;
   spots: Positions;
   garage: Spot;
-  /** Free places for newly discovered systems. The extra row appears only when used. */
+  /** Unoccupied positions in the last fixed row, then as many full rows as needed. */
   extra: Spot[];
-  extraRows: number;
+  cols: number;
   /** The row of small MCP units under the systems, on a road that starts at Archestra. */
   dock: {
     cols: number;
@@ -40,15 +40,10 @@ export const WIDE: Plan = {
     openmausbot: { x: 10, y: 1.5 }, archestra: { x: 50, y: 2 },
     "ops-scripts": { x: 73, y: 1.45 }, ninerouter: { x: 90, y: 1.5 },
     trueforge: { x: 10, y: 2.5 }, baalda: { x: 90, y: 3.5 },
-    "factory/unassigned": { x: 30, y: 3.4 }, coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 },
+    coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 },
   },
-  extra: [
-    { x: 10, y: 3.5 },
-    { x: 10, y: 4.5 }, { x: 30, y: 4.5 }, { x: 50, y: 4.5 }, { x: 70, y: 4.5 }, { x: 90, y: 4.5 },
-    { x: 10, y: 5.5 }, { x: 30, y: 5.5 }, { x: 50, y: 5.5 }, { x: 70, y: 5.5 }, { x: 90, y: 5.5 },
-    { x: 10, y: 6.5 },
-  ],
-  extraRows: 3,
+  extra: [{ x: 10, y: 3.5 }, { x: 30, y: 3.5 }],
+  cols: 5,
   dock: { cols: 8, shown: 16, head: 0.75, row: 0.85, tail: 0.4, trunk: 37.5 },
 };
 
@@ -64,17 +59,12 @@ export const NARROW: Plan = {
     omnigraph: { x: 17, y: 3.5 }, ninerouter: { x: 83, y: 3.5 },
     coolify: { x: 17, y: 4.5 }, proxmox: { x: 50, y: 4.5 }, baalda: { x: 83, y: 4.5 },
   },
-  extra: [
-    { x: 17, y: 5.5 }, { x: 50, y: 5.5 }, { x: 83, y: 5.5 },
-    { x: 17, y: 6.5 }, { x: 50, y: 6.5 }, { x: 83, y: 6.5 },
-    { x: 17, y: 7.5 }, { x: 50, y: 7.5 }, { x: 83, y: 7.5 },
-    { x: 17, y: 8.5 }, { x: 50, y: 8.5 }, { x: 83, y: 8.5 },
-  ],
-  extraRows: 4,
+  extra: [],
+  cols: 3,
   dock: { cols: 3, shown: 9, head: 0.6, row: 0.72, tail: 0.35, trunk: 33.3 },
 };
 
-export const MAX_EXTRA = 12;
+const WORKSHOP = ["factory/codeden", "factory/unassigned", "factory/marshal"];
 /** The vault has no permanent place. Showing its summary is an explicit owner choice. */
 export const listOnly = (id: string, showVault = false) => id === "vault" && !showVault;
 /** Between the last row of systems and the sign of the dock, in rows. */
@@ -90,26 +80,25 @@ export interface Placed {
 
 export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false, showVault = false): Placed {
   const spots = new Map<string, Spot>();
-  const factories = ["factory/codeden", "factory/marshal"].filter((id) => ids.includes(id));
+  // One dedicated row, before discovery overflow. Turning the second factory on does not move the first two.
+  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.25 : 0;
+  const fixed = plan.rows + workshop;
   let next = 0;
   for (const id of ids) {
-    if (factories.includes(id) || listOnly(id, showVault) || (plan === NARROW && id === "factory/unassigned")) continue;
-    const spot = plan.spots[id] ?? (next < MAX_EXTRA ? plan.extra[next++] : undefined);
-    if (spot) spots.set(id, spot);
+    if (listOnly(id, showVault)) continue;
+    const index = WORKSHOP.indexOf(id);
+    if (index !== -1) {
+      spots.set(id, { x: 50 + (index - 1) * (plan === NARROW ? 33 : 20), y: plan.rows + 0.6 });
+    } else if (Object.hasOwn(plan.spots, id)) {
+      spots.set(id, plan.spots[id]!);
+    } else {
+      const i = next++ - plan.extra.length;
+      spots.set(id, i < 0 ? plan.extra[next - 1]! : {
+        x: ((i % plan.cols) + 0.5) * 100 / plan.cols, y: fixed + 0.5 + Math.floor(i / plan.cols),
+      });
+    }
   }
-  const lowest = Math.max(plan.rows, ...[...spots.values()].map((s) => Math.ceil(s.y + 0.5)));
-  let main = Math.min(lowest, plan.rows + plan.extraRows);
-  // Either side of the hub on a wide map. On a phone they share one row, even if one is parked.
-  for (const id of factories) {
-    const left = id === "factory/codeden";
-    // Leave the right-hand station below ops-scripts when both factories are running.
-    spots.set(id, plan === WIDE ? { x: left ? 27 : 73, y: left ? 2 : 2.35 } : { x: left ? 25 : 75, y: main + 0.5 });
-  }
-  if (plan === NARROW && factories.length) main++;
-  if (plan === NARROW && ids.includes("factory/unassigned")) {
-    spots.set("factory/unassigned", { x: 50, y: main + 0.5 });
-    main++;
-  }
+  const main = fixed + Math.ceil(Math.max(0, next - plan.extra.length) / plan.cols);
   const { cols, shown, head, row, tail } = plan.dock;
   const docked = showAll ? units : units.slice(0, shown);
   docked.forEach((id, i) => spots.set(id, {

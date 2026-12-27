@@ -33,6 +33,7 @@ interface Memory {
   work?: WorkSource;
   acts?: Act[];
   days?: Reading["days"];
+  usageGap?: Reading["usageGap"];
   facts?: Reading["facts"];
   own?: boolean;
   /** Calls that were not there at the look before. */
@@ -152,7 +153,17 @@ export class Collector {
     if (node.factory) {
       const own = memory && !memory.trouble ? memory.days?.filter((r) => r.agent === node.key || r.agent === node.gatewayKey) : undefined;
       // No client-wide, type-wide or other user's totals. An ambiguous join is not a measurement.
-      return { ...node, codingDay: own?.length === 1 ? own[0]!.values : undefined, codingAccess: this.codingGrants.forAgent(node.gatewayKey) };
+      const access = this.codingGrants.forAgent(node.gatewayKey);
+      const actions = this.memory.get("archestra-actions");
+      const scope = actions?.logScope;
+      const day = own?.length === 1 ? own[0]!.values : undefined;
+      return { ...node, codingDay: day, codingAccess: access,
+        toolsCount: node.toolsCount ?? access?.toolsCount,
+        codingDayGap: day ? undefined : memory?.trouble ?? memory?.usageGap ??
+          (node.gatewayAmbiguous || own?.length ? "ambiguous" : "unattributed"),
+        codingLog: actions?.trouble || actions?.readAt !== node.observedAt ? undefined : node.codingLog,
+        codingLogGap: actions?.trouble ?? (scope === "admin" ? undefined : scope ?? "unknown"),
+      };
     }
     if (!node.key || !memory || memory.trouble) return node;
     const of = (agent: string) => (memory.facts ?? []).filter((f) => f.agent === agent).map(({ label, value }) => ({ label, value }));
@@ -219,7 +230,7 @@ export class Collector {
     const agents = freshRows("archestra-agents");
     const actions = this.memory.get("archestra-actions");
     if (actions?.readAt === startedAt && !actions.trouble) recordCalls(agents, actions.acts ?? [], now);
-    if (archestra) await this.codingGrants.read(archestra, agents, freshRows("archestra-mcp"), now, this.memory.get("archestra-skills")?.trouble === null);
+    if (archestra) await this.codingGrants.read(archestra, agents, freshRows("archestra-mcp"), now);
     if (this.config.probes) {
       const fresh = this.sources.flatMap((s) => {
         const m = this.of(s);
@@ -285,7 +296,7 @@ export class Collector {
     const newest = (before.acts ?? []).map((a) => a.at).sort().at(-1);
     const news = before.readAt === null ? [] : fresh.filter((a) => a.server && (!newest || a.at > newest));
     const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
-    return { rows, removed: [...removed], links, items: reading.items ?? [], requests: reading.requests, work: reading.work, days: reading.days, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
+    return { rows, removed: [...removed], links, items: reading.items ?? [], requests: reading.requests, work: reading.work, days: reading.days, usageGap: reading.usageGap, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
   }
 
   /** The gateway of this program is used by nobody else. A server it calls was used by us if the time fits. */

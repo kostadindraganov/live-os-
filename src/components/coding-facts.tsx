@@ -1,45 +1,71 @@
+import type { ReactNode } from "react";
 import type { NodeView } from "@/lib/contract";
-import { ageText, isStale } from "@/lib/state";
-import { useWeek } from "./agent-week";
+import { ageText, isStale, MAX_CLOCK_SKEW_MS } from "@/lib/state";
 
-const missing = "Не се чете";
 const money = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 8 });
-const price = (n?: number) => n === undefined ? missing : `${money.format(n)} USD`;
-const list = (names?: string[]) => names ? names.join(", ") || "Няма разрешени" : missing;
+const price = (n?: number) => n === undefined ? undefined : `${money.format(n)} USD`;
+const reasons = {
+  denied: "Archestra отказа достъп", unreachable: "няма отговор от Archestra", unreadable: "липсва очакваното поле в отговора",
+  partial: "отчетът е с ограничен обхват", ambiguous: "няма еднозначна връзка с един агент",
+  unattributed: "Archestra не връща отделен отчет за този агент. Общият разход на клиента не се разпределя",
+  own: "дневникът включва само действията на събирача", unknown: "обхватът на дневника не е потвърден",
+};
+const missing = (why: string) => <span className="font-normal text-soft">Не се чете — {why}.</span>;
+const row = (name: string, value?: ReactNode) => <div className="flex flex-wrap justify-between gap-x-3 border-b border-edge py-2 last:border-0">
+  <dt className="text-soft">{name}</dt><dd className="min-w-0 font-semibold tabular-nums wrap-anywhere">{value ?? missing("липсва в отчета")}</dd>
+</div>;
 
-/** A local inventory cannot be inferred from a gateway. Both kinds of coder get exactly the same detail. */
+/** Inventory is evidence of configuration, not activity. A log page and a daily total are distinct measurements. */
 export function CodingFacts({ node, now }: { node: NodeView; now: number }) {
   const fresh = node.observedAt && !isStale(node.observedAt, now);
   const day = fresh ? node.codingDay : undefined;
+  const log = fresh ? node.codingLog : undefined;
   const at = node.codingAccess && Date.parse(node.codingAccess.at);
-  const access = at && now >= at && now - at <= 600_000 ? node.codingAccess : undefined;
-  const week = useWeek()?.agents.find((a) => a.nodeId === node.id);
-  const row = (name: string, value?: string | number | null) => <div className="flex flex-wrap justify-between gap-x-3 border-b border-edge py-2 last:border-0">
-    <dt className="text-soft">{name}</dt><dd className="min-w-0 font-semibold tabular-nums wrap-anywhere">{value ?? missing}</dd>
-  </div>;
+  const access = at && at <= now + MAX_CLOCK_SKEW_MS && now - at <= 600_000 ? node.codingAccess : undefined;
+  const noAccess = node.gatewayAmbiguous ? reasons.ambiguous : !node.gatewayName ? "няма отделен gateway в данните" :
+    node.codingAccess ? "проверката на правата е остаряла" : "няма получена проверка за този gateway";
+  const skills = access?.skillsCount ?? access?.skills?.length;
+  const logGap = node.codingLogGap && reasons[node.codingLogGap];
+  const dayGap = !fresh ? "данните са остарели" : node.codingDayGap ? reasons[node.codingDayGap] : "няма индивидуален отчет от Archestra";
   return <section className="mt-4" data-testid="coding-facts">
-    <h3 className="text-xl font-bold wrap-anywhere">Машина: {node.machine ?? missing}</h3>
-    <p className="text-soft">Непотвърден произход</p>
+    <h3 className="text-xl font-bold">През Archestra</h3>
+    <dl className="mt-2 rounded-xl bg-hollow px-3 py-1" data-testid="gateway-inventory">
+      {row("Машина", node.machine ?? missing("липсва еднозначна машина в профила"))}
+      {row("Тип", node.codingType && node.codingType !== "Други" ? node.codingType : missing("няма зададен тип"))}
+      {row("MCP gateway", node.gatewayName ?? missing(noAccess))}
+      {row("Инструменти", node.toolsCount ?? access?.toolsCount ?? missing("няма брой в профила на Archestra"))}
+      {node.profileToolsCount !== undefined && row("Инструменти в профила", node.profileToolsCount)}
+      {row("Зададени скилове", skills ?? missing(access?.skillsGap ? reasons[access.skillsGap] : access ? reasons.unreadable : noAccess))}
+    </dl>
+    {node.machine && <p className="mt-2 text-soft">Непотвърден произход · {node.machineByFactory ? "по конфигурацията на kokimoto-SF" : "по етикет на машината"}.</p>}
+    {access?.allSkills && <p className="mt-2 text-soft">Включен е и автоматичен достъп до скилове.</p>}
+    <dl>
+      {!!access?.skills?.length && row("Скилове", access.skills.join(", "))}
+      {access && row("MCP сървъри", access.mcp?.join(", ") || (access.mcp?.length === 0 ? "Няма свързани" :
+        missing(access.mcpGap && access.mcpGap !== "partial" ? reasons[access.mcpGap] : "няма съвпадение в каталога")))}
+    </dl>
+    {access && <p className="text-sm text-soft">Проверка {ageText(access.at, now)}{access.mcp?.length && access.mcpGap === "partial" ? " · частичен списък на MCP сървърите" : ""}</p>}
+
     <h3 className="mt-4 text-lg font-bold">Работа и грешки</h3>
     <dl>
-      {row("Повикване или сесия", node.lastWorkAt && ageText(node.lastWorkAt, now))}
-      {row("MCP извиквания · 24 ч", day?.toolCalls)}
-      {row("Сесии · 24 ч", day?.sessions)}
-      {row("Грешки на модела · 24 ч", day?.failedRequests)}
-      {row("Задачи · 7 дни", week?.tasks)}
+      {row("Последна активност през Archestra", node.lastUsedAt ? ageText(node.lastUsedAt, now) : missing("няма запис за ползване"))}
+      {row("Повикване или сесия", node.lastWorkAt ? ageText(node.lastWorkAt, now) :
+        logGap ? missing(logGap) : "Няма потвърден запис")}
+      {log && row("Видими MCP извиквания", log.calls)}
+      {log && row("Потвърдени MCP грешки", log.failed)}
+      {!!log?.unclear && row("Без известен резултат", log.unclear)}
     </dl>
-    <h3 className="mt-4 text-lg font-bold">Разход · 24 ч</h3>
-    <p className="text-soft">Само измереното през Archestra.</p>
-    <dl>{row("Токени", day?.totalTokens)}{row("Платено по API", price(day?.billedCost))}
-      {row("Абонамент · ≈ по API цени", price(day?.subscriptionCost))}</dl>
-    <h3 className="mt-4 text-lg font-bold">Скилове и MCP</h3>
-    <div className="mt-2 rounded-xl bg-hollow p-3">
-      <h4 className="font-bold">Локално</h4>
-      <dl>{row("Скилове")}{row("MCP сървъри")}</dl>
-      <h4 className="mt-3 font-bold">През Archestra</h4>
-      {access && <p className="text-soft">Проверка {ageText(access.at, now)}</p>}
-      <dl>{row("Скилове", access?.allSkills ? "Всички достъпни за gateway" : list(access?.skills))}
-        {row("MCP сървъри", list(access?.mcp))}</dl>
-    </div>
+    <p className="mt-1 text-soft">{log && "Само сред последните 100 записа в дневника. "}Последната активност може да е служебна.</p>
+    {logGap && node.lastWorkAt && <p className="text-soft">Дневникът е непълен — {logGap}.</p>}
+
+    <h3 className="mt-4 text-lg font-bold">Работа и разход · 24 ч</h3>
+    {day && Object.values(day).some((n) => n !== undefined) ? <dl>
+      {row("MCP извиквания", day.toolCalls)}{row("Сесии", day.sessions)}
+      {day.requests !== undefined && row("Заявки към модел", day.requests)}{row("Грешки на модела", day.failedRequests)}
+      {row("Токени", day.totalTokens)}{row("Платено по API", price(day.billedCost))}
+      {row("Абонамент · ≈ по API цени", price(day.subscriptionCost))}
+    </dl> : <p className="mt-1">{missing(dayGap)}</p>}
+    <h3 className="mt-4 text-lg font-bold">Локално</h3>
+    <p className="mt-1">{missing("Archestra не отчита локалните скилове, MCP настройки и разходи на CLI")}</p>
   </section>;
 }

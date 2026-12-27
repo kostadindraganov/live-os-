@@ -23,7 +23,7 @@ export function useWeek() {
   if (!online || status.source.state !== "ok" || !status.weekly || !timely(status.weekly, now)) return null;
   return status.weekly;
 }
-export function AgentWeekDetails({ id }: { id: string }) {
+export function AgentWeekDetails({ id, coding }: { id: string; coding?: boolean }) {
   const week = useWeek();
   const row = week?.agents.find((a) => a.nodeId === id);
   const values = row && [
@@ -34,7 +34,7 @@ export function AgentWeekDetails({ id }: { id: string }) {
   return <section className="mt-6 rounded-2xl bg-hollow p-4" data-testid="agent-week">
     <h3 className="text-lg font-bold">Последните 7 дни</h3>
     {week && <p className="text-soft">Register · към {clock.format(Date.parse(week.asOf))}</p>}
-    {!week || !values ? <p className="mt-2">{week?.complete ? "Няма отчетени изпълнения." : "Отчетът не се чете."}</p> : <>
+    {!week || !values ? <p className="mt-2">{week?.complete ? "Няма отчетени изпълнения." : coding ? "Не се чете — липсва актуален отчет за този агент в Register." : "Отчетът не се чете."}</p> : <>
       {!week.complete && <p className="mt-2 font-semibold">Частични данни. Само отчетените изпълнения.</p>}
       <dl className="mt-3 divide-y divide-edge pr-10">
         {values.map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-x-2 py-2">

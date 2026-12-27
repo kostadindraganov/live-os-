@@ -37,7 +37,7 @@ function Logout() {
     }
   };
   return (
-    <button type="button" onClick={logout} disabled={state === "busy"} className="flex min-h-14 w-full items-center gap-4 px-4 text-lg font-semibold hover:bg-ground">
+    <button type="button" onClick={logout} disabled={state === "busy"} className="flex min-h-14 shrink-0 items-center gap-2 px-3 text-lg font-semibold hover:bg-ground">
       <LogOut aria-hidden="true" className="size-5.5" />
       <span aria-live="polite">{state === "failed" ? "Не стана. Опитай пак" : "Изход"}</span>
     </button>
@@ -85,7 +85,7 @@ function Refresh() {
   const text = source.state === "not_configured" ? "Източникът не е свързан" : !age ? "Още няма данни"
     : age.startsWith("преди") ? `Данните са от${age}` : "Данните са съвсем нови";
   return (
-    <button type="button" onClick={refresh} disabled={state === "busy"} className="flex min-h-16 w-full items-center gap-4 px-4 py-2 text-left hover:bg-ground">
+    <button type="button" onClick={refresh} disabled={state === "busy"} className="flex min-h-16 min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left hover:bg-ground">
       <RefreshCw aria-hidden="true" className={`size-5.5 shrink-0 ${state === "busy" ? "motion-safe:animate-spin" : ""}`} />
       <span>
         <span className="block text-lg font-semibold">Обнови сега</span>
@@ -97,26 +97,31 @@ function Refresh() {
 
 export function ProfileRows() {
   const bots = usePref("bots");
-  const [map, setMap] = useState(false);
-  if (map) return <MapSettings back={() => setMap(false)} />;
+  const [map, setMap] = useState(true);
   return (
     <>
-      <button type="button" onClick={() => setMap(true)} className="flex min-h-16 w-full items-center gap-4 px-4 text-left hover:bg-ground">
-        <Settings className="size-5.5 shrink-0" aria-hidden="true" />
-        <span><span className="block text-lg font-semibold">Настройки</span><span className="block text-soft">Какво се вижда на картата</span></span>
-      </button>
-      <Choice name="poll" title="Обновява се на всеки" labels={["30 сек", "1 мин"]} />
-      <fieldset className="px-4 py-3">
-        <legend className="float-left w-full text-lg font-semibold">Ботове в скор таблото</legend>
-        <div className="clear-both grid grid-cols-2 gap-x-2">{BOTS.map((id, i) => (
-          <label key={id} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-lg font-semibold hover:bg-ground">
-            <input type="checkbox" className="size-4 shrink-0 accent-ink" checked={!!(bots & (1 << i))} onChange={() => setPref("bots", bots ^ (1 << i))} />
-            {id === "jarvis" ? "Muse / Jarvis" : LABELS[id]}
-          </label>
-        ))}</div>
-      </fieldset>
-      <Refresh />
-      <Logout />
+      <div className="flex shrink-0 items-center justify-between gap-1 px-3 py-2">
+        <h2 className="flex items-center gap-1.5 text-lg font-bold"><Settings className="size-5 max-[22rem]:hidden" aria-hidden="true" />Настройки</h2>
+        <div className="flex rounded-xl bg-hollow p-1 font-semibold">
+          {[true, false].map((isMap) => <button key={String(isMap)} type="button" aria-pressed={map === isMap}
+            onClick={() => setMap(isMap)} className="min-h-11 rounded-lg px-2.5 text-soft aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm">
+            {isMap ? "Карта" : "Табло"}
+          </button>)}
+        </div>
+      </div>
+      {map ? <MapSettings /> : <div className="min-h-0 overflow-y-auto overscroll-contain">
+        <Choice name="poll" title="Обновява се на всеки" labels={["30 сек", "1 мин"]} />
+        <fieldset className="px-4 py-3">
+          <legend className="float-left w-full text-lg font-semibold">Ботове в скор таблото</legend>
+          <div className="clear-both grid grid-cols-2 gap-x-2">{BOTS.map((id, i) => (
+            <label key={id} className="flex min-h-12 cursor-pointer items-center gap-2 rounded-lg font-semibold hover:bg-ground">
+              <input type="checkbox" className="size-4 shrink-0 accent-ink" checked={!!(bots & (1 << i))} onChange={() => setPref("bots", bots ^ (1 << i))} />
+              {id === "jarvis" ? "Muse / Jarvis" : LABELS[id]}
+            </label>
+          ))}</div>
+        </fieldset>
+      </div>}
+      <div className="flex shrink-0 items-stretch divide-x divide-edge"><Refresh /><Logout /></div>
     </>
   );
 }

@@ -14,7 +14,7 @@ type Select = (id: string | null) => void;
 
 /** Highlight the same twelve workers as the map. Never hide a fault behind a type, a limit or another tap. */
 function Roster({ view, select }: { view: FactoryView; select: Select }) {
-  const figures = new Set(view.members.slice(0, MAX_PEGS));
+  const figures = new Set(view.members.filter((m) => !m.node.mapHidden).slice(0, MAX_PEGS));
   const priority = view.members.filter((m) => m.priority);
   const types = Map.groupBy(view.members.filter((m) => !m.priority), (m) => m.node.codingType ?? "Други");
   const rows = (members: FactoryView["members"]) => (
@@ -75,7 +75,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     const view = factoryView(tree, n, now);
     if (!view) return [];
     const members = view.members.filter(({ node: agent }) => (!machine || agent.garageId === node.id) &&
-      [n.label, n.about, agent.codingType, agent.label, agent.machine].join(" ").toLocaleLowerCase("bg").includes(query));
+      [n.label, n.about, agent.codingType, agent.label, agent.gatewayName, agent.machine].join(" ").toLocaleLowerCase("bg").includes(query));
     return members.length || !query ? [{ ...view, members }] : [];
   }).sort((a, b) => (a.members[0]?.rank ?? 4) - (b.members[0]?.rank ?? 4) || (b.members[0]?.at ?? 0) - (a.members[0]?.at ?? 0));
   const matches = groups.reduce((n, group) => n + group.members.length, 0);

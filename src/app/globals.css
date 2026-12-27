@@ -116,6 +116,9 @@
   .coding-back { position: sticky; top: 0; z-index: 1; width: 100%; padding-block: .75rem; background: white; }
 }
 
+/* Reserve the bottom navigation even when the two-line sample notice pushes the profile down. */
+header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); }
+
 /* ---------- Porcelain buildings, each with its own glaze ---------- */
 .bld {
   --top: color-mix(in oklab, var(--glaze) 34%, #ffffff);
@@ -170,10 +173,11 @@
 .map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
 .map-node[data-core="true"] { --w: 37cqw; }
 .map-node[data-node="ops-scripts"] { --w: 18.2cqw; }
-.map-node[data-factory] { --cell: 46cqw; width: var(--cell); }
-.map-node[data-factory="unassigned"] { --cell: 72cqw; --w: 22cqw; line-height: 1.15; }
+.map-node[data-factory] { --w: 22cqw; width: var(--cell); line-height: 1.15; }
+.map-node[data-factory] .map-label { text-wrap: balance; }
 [data-factory] { overflow-wrap: anywhere; }
 @media (max-width: 39.99rem) {
+  .map-node[data-factory] .map-label { min-height: 2.5em; }
   /* One row on a phone; retain the full switch name for assistive technology. */
   #coding-open ~ [data-map-switch] { padding-inline: .75rem; }
   #coding-open ~ [data-map-switch] svg { display: none; }
@@ -218,8 +222,7 @@
   .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
   .map-node[data-core="true"] { --w: 25cqw; }
   .map-node[data-node="ops-scripts"] { --w: 9.4cqw; --cell: 14cqw; }
-  .map-node[data-factory] { --cell: 14cqw; }
-  .map-node[data-factory="unassigned"] { --cell: 19cqw; --w: 10cqw; }
+  .map-node[data-factory] { --cell: 19cqw; --w: 12cqw; }
   .map-unit { --w: 7.6cqw; --cell: 11.8cqw; }
   .map-sign { top: var(--wy); }
 }
