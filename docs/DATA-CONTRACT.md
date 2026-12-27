@@ -42,7 +42,10 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |
 | `factory` | no | Coding building or worker: `codeden`, `marshal` or `unassigned`. See [collector mapping](../collector/README.md#coding-agents). |
 | `codingType` | no | A coding worker's group inside its factory, e.g. `Claude Code` or `Codex`, up to 40 characters. Not a second monitored node. |
-| `busy`, `catalogOnly` | no | A coding profile may explicitly report `busy: true` without a traffic event. A listing alone (`catalogOnly: true`) proves neither idle nor stopped. |
+| `busy`, `catalogOnly` | no | Processes or catalogue membership do not prove work. |
+| `machine`, `lastWorkAt` | no | Unconfirmed machine label and latest recorded call/session. Work is current for five minutes, not extended by polling. |
+| `codingDay` | no | Only individually attributable `sessions`, `toolCalls`, `failedRequests`, `totalTokens`, `billedCost` and `subscriptionCost` from the 24h window. Missing fields are not zero. |
+| `codingAccess` | no | Checked `at`, up to 60 public MCP names (`mcp`) and skill names (`skills`), and `allSkills` for a dedicated gateway. No settings, tool arguments, secrets or local inventory. |
 | `failed` | no | With `active`: at least one of those uses ended in an error. Its stream is red. Also allowed in `links`. |
 | `issues` | no | Number of small errors that did not stop it. Grey count. |
 | `blockedReason`, `about` | no | Plain Bulgarian, up to 400 characters. |
@@ -57,7 +60,7 @@ Known system ids: `archestra` `brain` `ninerouter` `register` `corpus` `omnigrap
 - **Map preferences** are server-generated view fields (`mapChoice`, `mapHidden`), not collector inputs. Only the signed-in owner can change them via the same-origin, CSRF-protected `POST /api/map-visibility` (`{nodeId, visible}` or `{reset:true}`). SQLite keeps choices by owner, mode and stable ID across sessions. New systems default to visible. Only Nod and OpenMausBot among CORE have switches. Factory buildings can be hidden; workers and the shared coding icon cannot. Hidden entries leave both map and garage counts, not the systems list, alarms or coding search. Showing a parked item returns it to the garage, not the map.
 - **MCP servers** (`kind: "mcp"`, `parentId: "archestra"`) stand on the map, on a road from Archestra. Stopped ones come first.
 - **New items appear by themselves.** Send them once and they are on the map. The map has 12 free places for new top-level systems. Any others are in the list, with a link under the map.
-- **Coding agents** are `kind: "agent"` with `parentId: "factory/codeden"`, `"factory/marshal"` or `"factory/unassigned"`. Their `kind: "system"` parent has the same `factory` tag. Only the first two have physical places, separate from those 12. The last is a filter group. A factory has one link from Archestra, never a second agent under Archestra. Count its worst state on the map, not as another incident. `lastUsedAt` here measures activity **through Archestra** only.
+- **Coding agents** are `kind: "agent"` with `parentId: "factory/codeden"`, `"factory/marshal"` or `"factory/unassigned"`. Their `kind: "system"` parent has the same `factory` tag. The first two are separate factories. The last ID is the single **Кодери по машини** icon; `N общо · M работят` counts only workers outside factories. None consumes a discovery slot. The **Кодиращи агенти** filter includes all, even parked or hidden buildings. A factory has one link from Archestra, never a second agent under Archestra. Count its worst state on the map, not as another incident. `lastUsedAt` here measures activity **through Archestra** only.
 - **`generatedAt` must grow** with every snapshot. An equal or older one is ignored, and does not count as fresh data.
 - **Times ahead of the server clock** by more than 2 minutes are refused: the whole document for `generatedAt`,
   one row for `observedAt`. The same goes for an `observedAt` more than 2 minutes after its own `generatedAt`. What was

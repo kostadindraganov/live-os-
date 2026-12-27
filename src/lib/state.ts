@@ -7,7 +7,13 @@ export const STALE_AFTER_MS = 3 * 60 * 1000;
 /** The server refuses anything further ahead than this, so waiting can never make a bad time look fresh. */
 export const MAX_CLOCK_SKEW_MS = 2 * 60 * 1000;
 
-export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt" | "cause" | "snoozedUntil" | "answerCheck" | "power" | "factory" | "catalogOnly" | "active">>, now: number): NodeState {
+/** Only measured calls and sessions. Archestra's general lastUsedAt includes MCP housekeeping. */
+export function recentWork(node: { lastWorkAt?: string }, now: number) {
+  const age = now - Date.parse(node.lastWorkAt ?? "");
+  return age >= 0 && age <= 5 * 60_000;
+}
+
+export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<Pick<NodeView, "kind" | "lastUsedAt" | "lastWorkAt" | "cause" | "snoozedUntil" | "answerCheck" | "power" | "factory" | "catalogOnly" | "active">>, now: number): NodeState {
   if (node.observedAt === null) return "not_connected";
   const age = now - Date.parse(node.observedAt);
   if (age > STALE_AFTER_MS || age < -MAX_CLOCK_SKEW_MS) return "unknown";
@@ -18,7 +24,7 @@ export function stateOf(node: Pick<NodeView, "observedAt" | "state"> & Partial<P
     if (node.state === "ok" && outcome !== "answered") return "unknown";
   }
   // A coding gateway being listed is not evidence that its worker is idle, healthy or stopped.
-  if (node.factory && node.state === "ok" && node.catalogOnly && !node.active) return "unknown";
+  if (node.factory && node.state === "ok" && node.catalogOnly && !recentWork(node, now)) return "unknown";
   // A script that has never finished a run has proved nothing yet.
   if (node.kind === "script" && node.state === "ok" && !node.lastUsedAt) return "unknown";
   if (node.state === "blocked" && node.cause && now <= node.cause.until) return "affected";

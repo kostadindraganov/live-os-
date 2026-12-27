@@ -11,8 +11,8 @@ import { serve } from "../../collector/server.mts";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
 import { buildTree, STALE_AFTER_MS, stateOf, summarize } from "@/lib/state";
 import { Poller } from "@/server/poller";
-import { factoryView } from "@/lib/coding";
-import { plan3D } from "@/components/map3d/plan";
+import { codingStatus, factoryView } from "@/lib/coding";
+import { MAX_PEGS } from "@/components/miniature";
 import { NARROW, place, WIDE } from "@/lib/layout";
 
 const READ_KEY = "r".repeat(40);
@@ -744,7 +744,8 @@ describe("collector: what counts as traffic", () => {
     expect(initial.children.get(id)?.map((n) => n.codingType)).toEqual(["Claude Code", "Codex", "OpenCode", "Cursor", "agy"]);
     expect(initial.byId.get("client/sf-unlisted")).toMatchObject({ factory: "unassigned", parentId: "factory/unassigned" });
     expect(initial.byId.get("client/qm")).toMatchObject({ parentId: null, kind: "client" });
-    expect(stateOf(initial.byId.get("client/sf-claude")!, T0)).toBe("unknown");
+    expect(codingStatus(initial.byId.get("client/sf-claude")!, T0).working).toBe(true); // real tools/call ten seconds ago
+    expect(stateOf(initial.byId.get("client/sf-opencode")!, T0)).toBe("unknown");
     expect(stateOf(initial.byId.get("client/sf-codex")!, T0)).toBe("ok");
     expect(line(c, id)).toMatchObject({ active: false });
 
@@ -768,29 +769,27 @@ describe("collector: what counts as traffic", () => {
     expect(summarize(snapshot.view().nodes, Date.now()).blocked.filter((n) => n.factory).map((n) => n.id)).toEqual([real]);
   });
 
-  it("50 → 51: two fixed stations, one problem, 12 priority pins and discovery within two minutes including a cached poll", async () => {
+  it("50 → 51: two 2D factories and one shared icon, one problem, 12 priority pins and discovery within two minutes including a cached poll", async () => {
     const { c } = start();
     const snapshot = new SnapshotKeeper();
     const poller = new Poller("coding", async () => status(c), snapshot);
     const worker = (i: number) => agent(i, `Worker ${i}`, { factory: i <= 20 ? "marshal" : "codeden", factoryStatus: "running",
-      codingType: "Codex", status: i === 50 ? "error" : i === 49 ? "busy" : "idle" });
+      codingType: "Codex", lastSessionAt: i === 49 ? ago(1) : undefined, status: i === 50 ? "error" : i === 49 ? "busy" : "idle" });
     const data = Array.from({ length: 50 }, (_, i) => worker(i + 1));
     routes["/arch/api/agents"] = () => ({ body: { data, pagination: { hasNext: false } } });
     const plan = () => {
-      const { nodes, links } = snapshot.view();
-      const tree = buildTree(nodes);
-      const sites = plan3D(tree, links, Date.now(), true, 928, 0, 0, "coding").sites;
+      const tree = buildTree(snapshot.view().nodes);
       const ids = tree.top.map((n) => n.id);
-      const flat = [WIDE, NARROW].map((screen) => place(screen, ids, ["dock"]).spots);
-      return { sites, tree, positions: { flat, scene: sites.map(({ node, x, y }) => [node.id, x, y]) } };
+      return { tree, positions: [WIDE, NARROW].map((screen) => place(screen, ids, ["dock"]).spots) };
     };
     await c.cycle();
     await poller.refresh();
     const before = plan();
-    expect(before.sites.filter((s) => s.factory)).toHaveLength(2);
-    expect(before.sites.find((s) => s.node.id === "factory/codeden")).toMatchObject({ blocked: 1, factory: { total: 30 } });
-    expect(before.sites.find((s) => s.node.id === "factory/codeden")?.pegs).toEqual(["blocked", "active", ...Array(10).fill("ok")]);
-    expect(before.sites.find((s) => s.node.id === "archestra")?.blocked).toBe(0);
+    for (const spots of before.positions) expect([...spots.keys()].filter((id) => id.startsWith("factory/"))).toHaveLength(3);
+    const building = factoryView(before.tree, before.tree.byId.get("factory/codeden")!, Date.now())!;
+    expect(building).toMatchObject({ problems: 1, total: 30, activeCount: 1 });
+    expect(building.members.slice(0, MAX_PEGS).map((m) => m.working ? "active" : m.state)).toEqual(["blocked", "active", ...Array(10).fill("ok")]);
+    expect(before.tree.children.get("archestra")?.some((n) => n.factory)).toBe(false);
     const next = `archestra/agent/${uuid(51)}`;
     data.push(worker(51)); // arrived just after the previous look
     vi.setSystemTime(T0 + POLL_MS - 1);
@@ -805,6 +804,78 @@ describe("collector: what counts as traffic", () => {
     expect(after.tree.byId.get(next)?.parentId).toBe("factory/codeden");
     expect(Date.now() - T0).toBeLessThanOrEqual(120_000);
     expect(after.positions).toEqual(before.positions);
+  });
+
+  it("groups 50 dedicated gateways and profiles on six machines once, measures real work and parks only one VM", async () => {
+    const { c } = start();
+    const k = new SnapshotKeeper();
+    const gateway = (i: number) => agent(i, `CLI ${i}`, { agentType: "mcp_gateway", slug: `gw-${i}`, lastUsedAt: ago(0.5),
+      status: i === 50 ? "error" : "busy", lastSessionAt: i === 3 ? ago(1) : undefined,
+      labels: [{ key: "codingAgentId", value: `worker-${i}` }, { key: "codingType", value: i % 2 ? "Pi CLI" : "Codex CLI" },
+        { key: "machine", value: `vm-${(i - 1) % 6}` }, { key: "unrelated", value: CANARY }] });
+    const people = Array.from({ length: 50 }, (_, i) => gateway(i + 1));
+    const profiles = people.map((_, i) => agent(100 + i, `Worker ${i + 1}`, { metadata: { codingAgentId: `worker-${i + 1}` } }));
+    routes["/arch/api/agents"] = (req) => {
+      const params = new URL(req.url!, base).searchParams;
+      const ids = params.get("ids")?.split(",");
+      if (ids) return { body: { data: ids.map((id) => ({ id, toolsCount: 1, tools: [{ catalogId: uuid(1), name: CANARY, configuration: CANARY }] })) } };
+      return { body: { data: [...people, ...profiles], pagination: {} } };
+    };
+    routes[`/arch/api/agents/${uuid(1)}/skills`] = () => ({ body: { skills: [{ name: "Review", body: CANARY }], mcpSkills: [], accessAllSkills: false } });
+    routes["/arch/api/statistics/overview"] = () => ({ body: { totalRequests: 20, totalTokens: 5000, totalCost: 10 } });
+    routes["/arch/api/statistics/agent-usage"] = () => ({ body: { totals: { requests: 20 }, data: [
+      { agentId: uuid(1), sessions: 2, failedRequests: 1, totalTokens: 1234, billedCost: 0.31, subscriptionCost: 0.9, toolCalls: 4 },
+      { agentId: null, agentName: "Worker 2", billedCost: 50, totalTokens: 4000 },
+    ] } });
+    let power = "running";
+    routes["/prox/api2/json/cluster/resources"] = () => ({ body: { data: [{ type: "node", node: "lab", status: "online" },
+      { type: "qemu", name: "vm-1", node: "lab", status: power, vmid: 120 }] } });
+    allow([call(1, -1, { agentId: uuid(1) }), call(2, -3, { agentId: uuid(2), method: "tools/list" }),
+      call(3, -300, { agentId: uuid(103) }), call(4, -301, { agentId: uuid(5) })]);
+    const read = async (minute: number) => {
+      later(minute); await c.cycle(); k.ingest(status(c));
+      expect(k.rejected).toBe(0);
+      expect(c.documents!.status).not.toMatch(/LEAK-CANARY|codingAgentId|gatewayKey|worker-1"/);
+      const tree = buildTree(k.view().nodes);
+      return { tree, icon: factoryView(tree, tree.byId.get("factory/unassigned")!, Date.now())! };
+    };
+    const { tree, icon } = await read(0);
+    expect(icon).toMatchObject({ total: 50, activeCount: 3, problems: 1 });
+    expect(new Set(icon.members.map((m) => m.node.machine)).size).toBe(6);
+    expect(icon.members[0]?.node.label).toBe("Worker 50");
+    expect(tree.top.filter((r) => r.factory || r.id.startsWith("client/"))).toHaveLength(1);
+    const first = tree.byId.get(`archestra/agent/${uuid(100)}`)!;
+    expect(first).toMatchObject({ machine: "vm-0", codingType: "Pi CLI", codingDay: { totalTokens: 1234, billedCost: 0.31, subscriptionCost: 0.9 },
+      codingAccess: { mcp: ["GitHub"], skills: ["Review"] } });
+    const second = tree.byId.get(`archestra/agent/${uuid(101)}`)!;
+    expect(second.codingDay).toBeUndefined();
+    expect(codingStatus(second, T0).working).toBe(false); // process, lastUsedAt, tools/list are not work
+    expect(seen.filter((r) => r.path.startsWith("/arch/api/agents/"))).toHaveLength(8); // bounded, rotated, not 50
+    allow([]); // the real call is no longer on the first log page
+    power = "stopped";
+    expect((await read(1)).icon.activeCount).toBe(2);
+    const stopped = await read(2);
+    expect(stopped.icon.total).toBe(50);
+    expect(stopped.icon.members.filter((m) => m.state === "stopped")).toHaveLength(9);
+    expect([...stopped.tree.byId.values()].filter((n) => n.garageId === n.id).map((n) => n.id)).toEqual(["machine/vm-1"]);
+    expect(feed(c).items.filter((item) => String(item.id).startsWith("garage/"))).toHaveLength(1);
+    power = "running";
+    await read(3); await read(4);
+    expect((await read(5)).icon).toMatchObject({ total: 50, activeCount: 0 });
+    expect(k.view().nodes.some((n) => n.garageId)).toBe(false);
+  });
+
+  it("does not guess an origin or charge a shared gateway twice, and rejects a label as session evidence", async () => {
+    const { c } = start();
+    const shared = agent(1, "Shared", { agentType: "mcp_gateway", codingType: "Codex", slug: "shared", machine: "shared-vm" });
+    const workers = [2, 3].map((i) => agent(i, `CLI ${i}`, { codingAgentId: `id-${i}`, gatewayId: uuid(1), codingType: "Codex", labels: { lastSessionAt: ago(1) } }));
+    const duplicate = [4, 5].map((i) => agent(i, `Duplicate ${i}`, { agentType: "mcp_gateway", codingAgentId: "same", machine: `machine-${i}` }));
+    routes["/arch/api/agents"] = () => ({ body: { data: [shared, ...workers, ...duplicate], pagination: {} } });
+    allow([call(1, -10, { agentId: uuid(1) })]);
+    await c.cycle();
+    const agents = status(c).nodes.filter((r) => r.kind === "agent" && r.factory);
+    expect(agents).toHaveLength(3);
+    expect(agents.every((r) => !r.machine && !r.codingDay && !r.lastWorkAt)).toBe(true);
   });
 
   it("parks on two fresh readings only, survives an outage and restart, and notifies once per transition", async () => {

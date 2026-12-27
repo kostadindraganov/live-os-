@@ -45,8 +45,10 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   const params = useSearchParams();
   const selectedId = params.get("node");
   const away = !!report && !selectedId && params.get("view") === "brief";
-  const select = (id: string | null) =>
-    window.history.pushState(null, "", id ? `/?node=${encodeURIComponent(id)}` : "/");
+  const select = (id: string | null) => {
+    const fromRoster = params.get("view") === "coding" || selectedId?.startsWith("factory/") || selectedId?.startsWith("machine/");
+    window.history.pushState(fromRoster ? { fromRoster: true } : null, "", id ? `/?node=${encodeURIComponent(id)}` : "/");
+  };
 
   /** The control that opened the panel. Moving around inside the panel does not change it. */
   const opener = useRef<string | null>(null);

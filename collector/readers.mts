@@ -1,6 +1,6 @@
 import { baaldaSummary } from "./baalda.mts";
 import { groupProfiles, type Member, profile } from "./coding.mts";
-import type { Factory } from "../src/lib/contract.ts";
+import type { CodingAccess, CodingDay, Factory } from "../src/lib/contract.ts";
 import { eventId, eventTime, readRequests, time, withoutRequest } from "./approvals.mts";
 import { notifyWork, type WorkSource } from "./work.mts";
 import type { Config, Target } from "./config.mts";
@@ -33,6 +33,10 @@ export interface Row {
   catalogOnly?: boolean;
   factory?: Factory;
   codingType?: string;
+  machine?: string;
+  lastWorkAt?: string;
+  codingDay?: CodingDay;
+  codingAccess?: CodingAccess;
   busy?: true;
   answerCheck?: import("./answers.mts").Answer;
   toolsCount?: number;
@@ -80,6 +84,7 @@ export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; item
   /** Used within this cycle only. Not included in the snapshot or the saved inventory. */
   guests?: import("./garage.mts").Guest[];
   acts?: Act[];
+  days?: { agent: string; values: CodingDay }[];
   /** Plain numbers about this part of Archestra. With `agent` they are of that agent only, "" is for the agents that did nothing. */
   facts?: { label: string; value: string; agent?: string }[];
   /** The key sees only its own rows here, so an empty list proves nothing. */
@@ -521,7 +526,14 @@ export async function archestraUsage(t: Target): Promise<Reading> {
   const whole = seen !== undefined && seen >= requests * 0.9;
   const perAgent = !whole ? [] : [...numbers("", Object.fromEntries(AGENT_NUMBERS.map(([, field]) => [field, 0]))),
     ...list((byAgent as Json).data, "usage by agent").flatMap((r) => { const id = idPart(r.agentId); return id ? numbers(id, r) : []; })];
-  return { rows: [], facts: [...perAgent,
+  // A connected client with no attributable agent ID is not a zero-cost agent. Never split totals by name or type.
+  const days = !whole ? [] : list((byAgent as Json).data, "usage by agent").flatMap((r) => {
+    const agent = idPart(r.agentId);
+    if (!agent) return [];
+    return [{ agent, values: { sessions: amount(r.sessions), toolCalls: amount(r.toolCalls), failedRequests: amount(r.failedRequests),
+      totalTokens: amount(r.totalTokens), billedCost: amount(r.billedCost), subscriptionCost: amount(r.subscriptionCost) } }];
+  });
+  return { rows: [], days, facts: [...perAgent,
     ...(whole ? [] : [{ label: "Разход по агент", value: "Не се чете. Трябва member:read" }]),
     { label: "Заявки за 24 часа", value: String(requests) }, { label: "Токени за 24 часа", value: String(tokens) },
     { label: "Разход за 24 часа", value: `$${cost.toFixed(2)}` },

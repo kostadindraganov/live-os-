@@ -58,10 +58,20 @@ export class GarageRouting {
     const owners = new Map<number, string>();
     const candidates = [...rows.values()].filter((n) => !isCore(n.id) && n.id !== "vault" && n.factory !== "unassigned" &&
       ((!n.parentId && links.has(n.id)) || (n.parentId === "archestra" && n.kind === "mcp" && !attached.has(n.id))));
+    // Workers remain children of a single icon. Only an actually parked VM needs a separate detail row.
+    const machineFor = new Map<string, string>();
+    const machines = new Map<string, Seen>();
+    for (const n of rows.values()) if (n.factory === "unassigned" && n.machine && n.gatewayKey && n.parentId && links.has(n.parentId)) {
+      const id = `machine/${n.machine.toLowerCase()}`;
+      machineFor.set(n.id, id);
+      if (!machines.has(id)) machines.set(id, { id, kind: "host", label: n.machine, parentId: n.parentId, state: "ok", observedAt: n.observedAt });
+    }
+    candidates.push(...machines.values());
     // A co-located MCP belongs to its system. A factory always represents the whole machine.
     const rank = (n: Row) => n.factory ? 0 : n.kind === "mcp" ? 2 : 1;
     for (const row of candidates.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))) {
-      const guest = !freshLinks || freshLinks.has(row.id) ? match(row) : undefined;
+      const host = machines.has(row.id);
+      const guest = !freshLinks || freshLinks.has(host ? row.parentId! : row.id) ? match(row) : undefined;
       const previous = this.locations.get(row.id);
       const sample: Sample | undefined = guest?.state ? { id: guest.id, state: guest.state, at: now } : undefined;
       const last = previous?.sample;
@@ -78,7 +88,7 @@ export class GarageRouting {
         if (!previous?.since && owner === row.id) this.notify(row, now);
         const parked = stopped(row, since, now);
         rows.set(row.id, { ...parked, garageId: owner, power: sample?.state === "stopped" ? "stopped" : "unknown" });
-      } else if (guest || previous?.sample || row.kind !== "mcp") {
+      } else if (!host && (guest || previous?.sample || row.kind !== "mcp")) {
         // Registration is not health. A real fault remains red while the VM status is uncertain.
         const power = sample?.state === "running" ? "running" : "unknown";
         rows.set(row.id, { ...row, power, unproven: row.unproven || power === "unknown" });
@@ -86,7 +96,7 @@ export class GarageRouting {
     }
     this.locations = next;
     for (const row of rows.values()) {
-      const parent = rows.get(attached.get(row.id) ?? row.parentId ?? "");
+      const parent = rows.get(machineFor.get(row.id) ?? attached.get(row.id) ?? row.parentId ?? "");
       if (parent?.garageId) rows.set(row.id, { ...stopped(row, parent.stoppedSince!, now), garageId: parent.garageId, power: parent.power });
     }
   }

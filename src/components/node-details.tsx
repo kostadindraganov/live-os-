@@ -18,6 +18,7 @@ import { KIND, Tile } from "./tile";
 import { WayBack } from "./way-back";
 import { Remind } from "./remind";
 import { BeforeProblem } from "./before-problem";
+import { CodingFacts } from "./coding-facts";
 import { AgentWeekDetails } from "./agent-week";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
@@ -101,7 +102,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const troubledNow = state === "blocked" || state === "snoozed" || state === "unknown" || (state === "ok" && node.issues > 0) || blockedInside > 0;
 
   const facts: [string, string | undefined, LucideIcon?][] = [
-    ["Последна активност през Archestra", coding ? node.lastUsedAt ? ageText(node.lastUsedAt, now) : "Неизвестно" : undefined, History],
+    ["Последна активност през Archestra", coding ? node.lastUsedAt ? ageText(node.lastUsedAt, now) : "Не се чете" : undefined, History],
     ["Скилове", skills?.toString(), WandSparkles],
     ["Роля", agent ? node.role : undefined, Users],
     ["Модел / combo", agent ? node.modelName ?? "Не се чете" : undefined, Layers],
@@ -123,7 +124,11 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   ];
 
   return (
-    <section key={node.id} aria-labelledby="node-title" className="reveal sheet" style={{ "--glaze": tint } as CSSProperties} data-testid="node-panel">
+    <section key={node.id} aria-labelledby="node-title" className={coding ? "coding-screen reveal sheet" : "reveal sheet"} style={{ "--glaze": tint } as CSSProperties} data-testid="node-panel">
+      {coding && <button type="button" className="coding-back flex min-h-11 items-center gap-2 px-6 font-semibold lg:hidden"
+        onClick={() => window.history.state?.fromRoster ? window.history.back() : onSelect(parent?.id ?? null)}>
+        <ArrowLeft aria-hidden="true" className="size-5" />Назад
+      </button>}
       {/* The same building or sign as on the map, on a wash of its own colour. */}
       <div className="rounded-t-[1.25rem] bg-[linear-gradient(color-mix(in_oklab,var(--glaze)_30%,#fff),#fff)] px-6 pt-4">
         <div className="flex items-start justify-between">
@@ -138,7 +143,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
           <h2 id="node-title" ref={title} tabIndex={-1} className="scroll-mt-24 text-3xl leading-tight font-bold break-words outline-none">
             {node.label}
           </h2>
-          <p className="text-soft wrap-anywhere">{coding ? `${parent?.label ?? "Неразпределени"} · ${node.codingType ?? "Други"}` :
+          <p className="text-soft wrap-anywhere">{coding ? `${parent?.label ?? "Кодери по машини"} · ${node.codingType ?? "Други"}` :
             <>{KIND_LABEL[node.kind][0]}{parent && ` в ${parent.label}`}</>}</p>
           {agent && <AgentScore id={node.id} />}
         </div>
@@ -164,6 +169,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
       </div>
       <Remind key={`remind ${node.id}`} node={node} />
+      {coding && <CodingFacts node={node} now={now} />}
       {(node.about || agent) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
       {hub && <AgentRoster agents={agents} now={now} onSelect={onSelect} />}
       {cause && <button type="button" data-cause={cause.id} onClick={() => onSelect(cause.id)}

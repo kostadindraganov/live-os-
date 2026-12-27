@@ -12,7 +12,7 @@ import {
 import { PILLARS, PILLAR_IDS, isCore, isOperator, isPillar } from "@/lib/pillars";
 import type { ProblemStatus } from "@/lib/repair";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
-import { publicId, scrubDeep } from "./scrub";
+import { publicId, scrub, scrubDeep } from "./scrub";
 import { readWeek } from "./agent-week";
 import { readRatings } from "./audit";
 import { readBackups } from "./backups";
@@ -129,6 +129,11 @@ export class SnapshotKeeper extends Keeper {
       const observedAt = new Date(Math.min(Date.parse(parsed.data.observedAt), latest)).toISOString();
       const prior = this.nodes.get(id)?.node;
       const row = parsed.data;
+      if (row.codingAccess) {
+        const a = row.codingAccess;
+        row.codingAccess = { ...a, mcp: a.mcp?.map(scrub), skills: a.skills?.map(scrub) };
+      }
+      if (row.factory === "unassigned" && row.kind === "system") row.label = "Кодери по машини";
       if (isCore(id)) {
         row.garageId = undefined;
         row.factory = undefined;
@@ -228,7 +233,8 @@ export class SnapshotKeeper extends Keeper {
     // A child app, stopped worker or disconnected inventory entry is never a garage entry.
     const owners = new Set(all.filter((n) => n.garageId === n.id && n.state === "stopped" && n.power !== "running" &&
       !isCore(n.id) && n.id !== "vault" && n.factory !== "unassigned" && n.kind !== "agent" &&
-      (n.parentId === null && connected.has(n.id) || n.kind === "mcp" && n.parentId === "archestra")).map((n) => n.id));
+      (n.parentId === null && connected.has(n.id) || n.kind === "mcp" && n.parentId === "archestra" ||
+        n.kind === "host" && n.parentId === "factory/unassigned" && connected.has(n.parentId))).map((n) => n.id));
     for (const n of all) if (n.garageId && !owners.has(n.garageId)) n.garageId = undefined;
     const parentOf = new Map(all.map((n) => [n.id, n.parentId]));
     const underVault = (id: string): boolean => {
