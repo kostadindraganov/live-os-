@@ -93,13 +93,13 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   }, []);
 
   const { unknown, notConnected, blocked } = summarize(nodes, now);
-  const stopped = nodes.filter((n) => n.garageId === n.id);
+  const stopped = nodes.filter((n) => n.garageId === n.id && !n.mapHidden);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
     blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
-  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !listOnly(n.id) && !n.garageId).length - MAX_EXTRA);
+  const hidden = Math.max(0, tree.top.filter((n) => !WIDE.spots[n.id] && !n.factory && !listOnly(n.id, n.mapChoice) && !n.garageId && !n.mapHidden).length - MAX_EXTRA);
 
   /** On a phone and a tablet the open part takes the whole screen. The page itself scrolls, nothing inside it. */
   const open = panelKey !== undefined;

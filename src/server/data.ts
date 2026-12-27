@@ -4,6 +4,7 @@ import { dedupe } from "@/lib/dedupe";
 import { groupFailures } from "./causes";
 import { db } from "./db";
 import { env } from "./env";
+import { MAP_OWNER, withMapVisibility } from "./map-visibility";
 import { withSnoozes } from "./snoozes";
 import { FeedKeeper, SnapshotKeeper } from "./keepers";
 import { Poller } from "./poller";
@@ -46,7 +47,7 @@ export async function getStatus(): Promise<StatusView> {
   const view = snapshot.view();
   return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly,
     // Poll health describes this read. The last accepted observations have their own deadlines.
-    nodes: withSnoozes(db(), groupFailures(view.nodes, now), now) };
+    nodes: withMapVisibility(db(), MAP_OWNER, mode, withSnoozes(db(), groupFailures(view.nodes, now), now)) };
 }
 
 /** What changed lately. Asked only under a problem, so it does not travel with every look at the map. */

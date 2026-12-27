@@ -32,7 +32,7 @@ export function ProfileMenu() {
       </button>
       {open && (
         <div id="profile-menu" role="group" aria-label="Профил и настройки"
-          className="absolute top-full right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] divide-y divide-edge overflow-hidden rounded-2xl bg-white text-ink shadow-float">
+          className="absolute top-full right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-[calc(100dvh-9rem)] divide-y divide-edge overflow-y-auto overscroll-contain rounded-2xl bg-white text-ink shadow-float">
           {Rows ? <Rows /> : (
             <p role="status" className="p-4 text-lg">{failed ? <>Менюто не се зареди. <button type="button" onClick={retry} className="btn btn-plain mt-2">Опитай пак</button></> : "Зареждам…"}</p>
           )}

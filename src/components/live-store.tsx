@@ -85,6 +85,8 @@ export function LiveProvider({ initial, csrfToken, children }: { initial: Status
   );
 
   usePolling<StatusView>("/api/status", (status) => {
+    // Do not let an in-flight poll undo a newer server-confirmed visibility change.
+    if (status && status.serverNow < store.getState().status.serverNow) return;
     store.setState(status ? { status, now: Date.parse(status.serverNow), online: true } : { online: false });
   });
 

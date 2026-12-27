@@ -59,7 +59,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
   const query = search.trim().toLocaleLowerCase("bg");
   const groups = (node ? [node] : tree.top).flatMap((n) => {
     const view = factoryView(tree, n, now);
-    if (!view || (!node && view.state === "stopped")) return [];
+    if (!view) return [];
     const members = view.members.filter(({ node: agent }) =>
       `${n.label} ${n.about ?? ""} ${agent.codingType} ${agent.label}`.toLocaleLowerCase("bg").includes(query));
     return members.length || !query ? [{ ...view, members }] : [];
