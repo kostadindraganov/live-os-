@@ -128,7 +128,8 @@ const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its manag
 export function agentProfile(a: Record<string, unknown>): Partial<Row> {
   const model = isObject(a.model) ? a.model : undefined;
   const status = text(a.status, 20)?.toLowerCase();
-  const stopped = a.enabled === false || status === "disabled" || status === "stopped";
+  const stopped = a.enabled === false || status === "disabled" || status === "stopped" || status === "archived" ||
+    a.archived === true || !!time(a.archivedAt) || /^\s*\[archived\]/i.test(String(a.name));
   const blocked = status === "blocked" || status === "error";
   return {
     role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 240) ?? (a.description === null || a.description === "" ? "Без описание в Archestra." : undefined),
@@ -1093,6 +1094,6 @@ export async function proxmox(t: Target): Promise<Reading> {
       const id = count(g.vmid);
       if (!id || g.template === 1 || g.template === true) return [];
       const state = online.has(g.node) && (g.status === "running" || g.status === "stopped") ? g.status : undefined;
-      return [{ id, name: typeof g.name === "string" ? g.name : "", state }];
+      return [{ id, kind: g.type === "lxc" ? "lxc" : "qemu", name: typeof g.name === "string" ? g.name : "", state }];
     }) };
 }

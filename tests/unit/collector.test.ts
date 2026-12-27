@@ -816,7 +816,7 @@ describe("collector: what counts as traffic", () => {
       if (query.has("ids")) {
         if (query.get("agentTypes") !== "mcp_gateway") return { status: 400 };
         return { body: { data: [
-          { id: uuid(1), toolsCount: tools, tools: [{ name: CANARY, catalogId: uuid(1) }] },
+          { id: uuid(1), toolsCount: tools, tools: tools ? [{ name: CANARY, catalogId: uuid(1) }] : [] },
           { id: uuid(2), toolsCount: 60, tools: [] },
         ] } };
       }
@@ -884,6 +884,48 @@ describe("collector: what counts as traffic", () => {
     expect(data.get("client/sf-unlisted")?.machine).toBeUndefined();
     expect(data.get("client/sf-codex")?.machine).toBeUndefined();
     expect(data.get("client/sf-cursor")?.machine).toBe("other");
+  });
+
+  it("keeps the registered factory in its slot with a stopped LXC and no active gateway, without putting it into the garage", async () => {
+    const { c } = start();
+    const data = [agent(1, "sf-claude", { agentType: "mcp_gateway", slug: "sf-claude" })];
+    routes["/arch/api/agents"] = () => ({ body: { data, pagination: {} } });
+    const snapshot = new SnapshotKeeper();
+    const read = async (n: number) => {
+      later(n); await c.cycle(); snapshot.ingest(status(c));
+      const tree = buildTree(snapshot.view().nodes);
+      const factory = tree.byId.get("factory/marshal");
+      expect(factory).toBeDefined();
+      expect(factory?.garageId).toBeUndefined();
+      expect(snapshot.view().links.some((r) => r.to === factory?.id)).toBe(false);
+      expect(feed(c).items.some((r) => r.nodeId === factory?.id && String(r.id).startsWith("garage/"))).toBe(false);
+      return factoryView(tree, factory!, Date.now());
+    };
+    expect(await read(0)).toMatchObject({ state: "stopped", working: false, total: 0, label: "Спряна" });
+    expect(await read(1)).toMatchObject({ state: "stopped", total: 0 });
+    data.push(agent(2, "Legacy", { agentType: "mcp_gateway", slug: "marshal-legacy", factory: "marshal", enabled: false }));
+    expect(await read(2)).toMatchObject({ state: "stopped", total: 1 });
+    routes["/prox/api2/json/cluster/resources"] = () => ({ status: 503 });
+    expect(await read(3)).toMatchObject({ state: "unknown", working: false });
+    routes["/prox/api2/json/cluster/resources"] = () => ({ body: { data: [{ type: "node", node: "test", status: "online" },
+      { vmid: 118, type: "qemu", node: "test", name: "another", status: "stopped" }] } });
+    expect(await read(4)).toMatchObject({ state: "unknown" });
+  });
+
+  it("distinguishes a contradictory zero from measured zero and from the count of standalone coders", async () => {
+    const { c } = start();
+    const entries = [agent(1, "sf-claude", { slug: "sf-claude", agentType: "mcp_gateway", toolsCount: 0 }),
+      agent(2, "External", { agentType: "mcp_gateway", slug: "external", labels: [{ key: "codingAgentId", value: "outside" }, { key: "machine", value: "vm-7" }] }),
+      agent(3, "Agent", { metadata: { codingAgentId: "outside" } })];
+    routes["/arch/api/agents"] = (req) => ({ body: { data: req.url?.includes("ids=") ? [{ id: uuid(1), toolsCount: 31, tools: [] }] : entries, pagination: {} } });
+    routes[`/arch/api/agents/${uuid(1)}/skills`] = () => ({ body: { skillIds: [], skills: [{ name: "First" }, { name: "Second" }], mcpSkills: [] } });
+    await c.cycle();
+    expect(find(c, "client/sf-claude")).toMatchObject({ toolsCount: 0, codingAccess: { toolsCount: 31, skillsGap: "unreadable" } });
+    routes["/arch/api/agents"] = (req) => ({ body: { data: req.url?.includes("ids=") ? [{ id: uuid(1), toolsCount: 0, tools: [{ catalogId: uuid(1) }] }] : entries, pagination: {} } });
+    later(1); await c.cycle();
+    expect(find(c, "client/sf-claude")).toMatchObject({ codingAccess: { toolsGap: true } });
+    expect(status(c).nodes.filter((n) => n.factory === "unassigned" && n.kind === "agent")).toHaveLength(1);
+    expect(status(c).nodes.filter((n) => n.factory === "codeden" && n.kind === "agent")).toHaveLength(1);
   });
 
   it("groups 50 dedicated gateways and profiles on six machines once, measures real work and parks only one VM", async () => {

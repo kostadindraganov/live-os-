@@ -2,7 +2,8 @@ import "server-only";
 import type { Problem } from "@/lib/repair";
 import type { ActivityView, FeedItem, NodeView, SourceHealth, StatusView } from "@/lib/contract";
 import { LABELS, oldAudit } from "@/lib/scores";
-import { KIND_LABEL, STATE_LABEL, type Tree, buildTree, descendants, sourceProblem, stateOf, summarize, topAncestor } from "@/lib/state";
+import { factoryView } from "@/lib/coding";
+import { isStale, KIND_LABEL, STATE_LABEL, type Tree, buildTree, descendants, sourceProblem, stateOf, summarize, topAncestor } from "@/lib/state";
 import { scrub } from "../scrub";
 
 /** What the server tells the agent with each question. It comes from our own snapshot, never from the browser. */
@@ -87,7 +88,7 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
     състояния: {
       изправни: status.nodes.filter((n) => stateOf(n, now) === "ok").length,
       с_проблем: blocked.length, заглушени: snoozed.length, спрени: stopped.length,
-      без_свежи_данни: unknown.length, още_не_свързани: notConnected.length, с_дребни_грешки: withIssues.length,
+      непотвърдени: unknown.length, без_свежи_данни: unknown.filter((n) => n.observedAt && isStale(n.observedAt, now)).length, още_не_свързани: notConnected.length, с_дребни_грешки: withIssues.length,
     },
     агенти: {
       общо: agents.length,
@@ -95,7 +96,7 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
       с_проблем: some(agents.filter((n) => stateOf(n, now) === "blocked").map((n) => n.label), MANY),
       спрени: agents.filter((n) => stateOf(n, now) === "stopped").length,
     },
-    системи: some(tree.top.map((n) => `${n.label}: ${STATE_LABEL[stateOf(n, now)]}`), MANY),
+    системи: some(tree.top.map((n) => `${n.label}: ${STATE_LABEL[factoryView(tree, n, now)?.state ?? stateOf(n, now)]}`), MANY),
     с_проблем: some(blocked.map((n) => ({ име: place(n), причина: cut(n.blockedReason, 200) ?? "не е посочена" })), MANY),
     заглушени_от_костадин_но_още_стоят: some(snoozed.map((n) => ({ име: place(n), причина: cut(n.blockedReason, 200) ?? "не е посочена" })), MANY),
     с_дребни_грешки: some(withIssues.map(place), MANY),

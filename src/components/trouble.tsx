@@ -3,7 +3,7 @@
 import { BellOff, ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
-import { type Tree, ageText, stateOf, summarize } from "@/lib/state";
+import { type Tree, ageText, isStale, stateOf, summarize } from "@/lib/state";
 import { blockedNote, where } from "@/lib/incident-note";
 import { SIGN } from "./channel-level";
 import { useLive, useTree } from "./live-store";
@@ -13,6 +13,11 @@ import { StateTile } from "./tile";
 const day = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
+  if (node.observedAt && !isStale(node.observedAt, now)) {
+    const why = node.power === "unknown" ? "Машината не е потвърдена от Proxmox." : node.catalogOnly ? "Няма потвърдена работа." :
+      node.answerCheck ? "Няма потвърден отговор." : undefined;
+    if (why) return `${where(tree, node)}${why} Проверка ${ageText(node.observedAt, now)}.`;
+  }
   const fresh = node.observedAt && stateOf({ ...node, kind: "other" }, now) !== "unknown";
   return `${where(tree, node)}${fresh ? "Още няма завършено пускане." : `Последни данни ${node.observedAt ? ageText(node.observedAt, now) : ""}.`}`;
 }
@@ -42,7 +47,7 @@ export function TroubleGroups() {
   );
   const folded = [
     { id: "snoozed", title: "Заглушени", Icon: BellOff, list: snoozed, note: (n: NodeView) => `Напомняне на ${day.format(n.snoozedUntil)}. ${blockedNote(tree, n, now)}` },
-    { id: "unknown", title: "Без свежи данни", Icon: CircleHelp, list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
+    { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
   ];
   return (

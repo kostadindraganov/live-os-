@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 import { CORE_IDS, PILLARS, isCore, isOperator, isPillar } from "../src/lib/pillars.ts";
 import type { Item, Link, Row } from "./readers.mts";
 
-export interface Guest { id: number; name: string; state?: "running" | "stopped" }
+const MARSHAL = "factory/marshal";
+const MARSHAL_LXC = 118;
+export interface Guest { id: number; kind?: "lxc" | "qemu"; name: string; state?: "running" | "stopped" }
 type Seen = Row & { observedAt: string };
 type Sample = { id: number; at: string; state: "running" | "stopped" };
 interface Location { sample?: Sample; since?: string; owner?: string }
@@ -20,6 +22,11 @@ function lookup(guests: Guest[], bindings: Map<number, string[]>) {
     if (exact) {
       const possible = exact.length === 1 && byId.get(exact[0]!.id);
       return possible && possible.length === 1 ? possible[0] : undefined;
+    }
+    // Explicit operator assignments win. The registered container is not identified by its mutable host name.
+    if (id === MARSHAL && byId.has(MARSHAL_LXC) && !bindings.has(MARSHAL_LXC)) {
+      const hosts = byId.get(MARSHAL_LXC)!;
+      return hosts.length === 1 && hosts[0]!.kind === "lxc" ? hosts[0] : undefined;
     }
     const alias = id === "factory/codeden" ? "CODE-FACTORY" : id === "factory/marshal" ? "marshal" : undefined;
     const names = new Set([name, alias].flatMap((s) => s ? [s.trim().toLowerCase()] : []));
@@ -53,6 +60,20 @@ export class GarageRouting {
     }
     // A linked TrueForge can exist without a direct TrueForge API target.
     if (links.has("trueforge") && !rows.has("trueforge")) rows.set("trueforge", { id: "trueforge", kind: "system", state: "ok", observedAt: now });
+
+    // An empty roster is not evidence that the factory disappeared. With no active gateway this
+    // known station stays on the map, never a garage entry, a fictitious link or a running worker.
+    if (!links.has(MARSHAL)) {
+      const prior = rows.get(MARSHAL);
+      const station = { id: MARSHAL, label: "Kokimoto Factory", factory: "marshal" as const, kind: "system" as const, state: "ok" as const };
+      const host = match(station);
+      if (prior || host || rows.has("factory/codeden")) {
+        const power = host?.state ?? "unknown";
+        rows.set(MARSHAL, { ...station, state: power === "stopped" ? "stopped" : "ok", power, active: false,
+          observedAt: now, unproven: power === "unknown",
+          about: `${host?.kind === "lxc" ? `Proxmox · LXC ${host.id}. ` : ""}Няма потвърдена активна MCP връзка.` });
+      }
+    }
 
     const next = new Map<string, Location>();
     const owners = new Map<number, string>();

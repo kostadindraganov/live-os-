@@ -161,7 +161,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
           : coding && node.observedAt && isStale(node.observedAt, now) ? "Данните за състоянието са остарели. Показани са последните сведения за профила."
-          : coding && node.power === "unknown" ? "Няма прясно потвърждение за състоянието на машината."
+          : node.power === "unknown" ? "Proxmox не потвърждава състоянието на машината. Регистрацията в Archestra не доказва, че работи."
           : coding ? "Няма потвърдена работа през последните 5 минути. Регистрацията сама по себе си не е активност."
           : node.answerCheck ? "Няма потвърден скорошен отговор. Наличието в каталога не е проверка."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>

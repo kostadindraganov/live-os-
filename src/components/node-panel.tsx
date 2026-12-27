@@ -25,7 +25,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, snoozed, unknown, withIssues, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, stopped, unknown, withIssues, notConnected } = summarize(nodes, now);
   const rest = snoozed.length + unknown.length + withIssues.length;
   // Keep the actual incident count, but do not spill individual workers onto the main screen.
   const rows = [...new Set(blocked.map((n) => n.factory && n.parentId ? tree.byId.get(n.parentId) ?? n : n))];
@@ -35,12 +35,13 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
       <h2 id="attention-title" tabIndex={-1} className="flex scroll-mt-4 items-center gap-3 text-2xl font-bold outline-none">
         <span>Критични грешки {blocked.length > 0 && <span className="num ml-1 inline-grid min-w-8 place-items-center rounded-full bg-blocked px-2 text-white">{blocked.length}</span>}</span>
       </h2>
+      {(unknown.length > 0 || stopped.length > 0) && <p className="mt-2 text-soft">Отделно: непотвърдени {unknown.length} · спрени {stopped.length}</p>}
       {blocked.length === 0 ? (
         <p className="mt-4 text-lg text-soft">
           {doubt ? `${doubt}. Не знаем дали нещо чака.`
             : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
             : snoozed.length > 0 ? `Няма нови критични грешки. Заглушени: ${snoozed.length}.`
-            : unknown.length > 0 ? "Няма критични грешки. За част от системите обаче няма свежи данни."
+            : unknown.length > 0 ? "Няма критични грешки. Не всички състояния са потвърдени."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
       ) : (

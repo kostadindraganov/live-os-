@@ -277,6 +277,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const ids = tree.top.filter((n) => !n.garageId && !n.mapHidden).map((n) => n.id);
   const units = dockOrder(tree, now);
+  const totalUnits = (tree.children.get("archestra") ?? []).filter(isUnit).length;
   const unitIds = units.map((n) => n.id);
   const [showAll, setShowAll] = useState(false);
   const [known] = useState(() => new Set([...ids, ...unitIds]));
@@ -324,7 +325,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         })}
         {units.length > 0 && (
           <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
-            MCP сървъри към Archestra <span className="num font-medium text-soft">{units.length}</span>
+            MCP сървъри към Archestra <span className="num font-medium text-soft">{units.length}{units.length < totalUnits && ` от ${totalUnits}`}</span>
             {stopped > 0 && <span>, {stopped === 1 ? "1 спрян" : `${stopped} спрени`}</span>}
           </h2>
         )}

@@ -24,7 +24,8 @@ export function CodingFacts({ node, now }: { node: NodeView; now: number }) {
   const access = at && at <= now + MAX_CLOCK_SKEW_MS && now - at <= 600_000 ? node.codingAccess : undefined;
   const noAccess = node.gatewayAmbiguous ? reasons.ambiguous : !node.gatewayName ? "няма отделен gateway в данните" :
     node.codingAccess ? "проверката на правата е остаряла" : "няма получена проверка за този gateway";
-  const skills = access?.skillsCount ?? access?.skills?.length;
+  const skills = access?.skillsGap ? undefined : access?.skillsCount ?? access?.skills?.length;
+  const different = access?.toolsCount !== undefined && node.toolsCount !== undefined && node.toolsCount !== access.toolsCount;
   const logGap = node.codingLogGap && reasons[node.codingLogGap];
   const dayGap = !fresh ? "данните са остарели" : node.codingDayGap ? reasons[node.codingDayGap] : "няма индивидуален отчет от Archestra";
   return <section className="mt-4" data-testid="coding-facts">
@@ -33,12 +34,17 @@ export function CodingFacts({ node, now }: { node: NodeView; now: number }) {
       {row("Машина", node.machine ?? missing("липсва еднозначна машина в профила"))}
       {row("Тип", node.codingType && node.codingType !== "Други" ? node.codingType : missing("няма зададен тип"))}
       {row("MCP gateway", node.gatewayName ?? missing(noAccess))}
-      {row("Инструменти", node.toolsCount ?? access?.toolsCount ?? missing("няма брой в профила на Archestra"))}
+      {different ? <>
+        {row("Инструменти · списък", node.toolsCount)}
+        {row("Инструменти · детайл", access.toolsCount)}
+      </> : row("Инструменти", access?.toolsGap ? missing("броят не съвпада с получените инструменти") :
+        node.toolsCount ?? access?.toolsCount ?? missing("няма брой в профила на Archestra"))}
       {node.profileToolsCount !== undefined && row("Инструменти в профила", node.profileToolsCount)}
       {row("Зададени скилове", skills ?? missing(access?.skillsGap ? reasons[access.skillsGap] : access ? reasons.unreadable : noAccess))}
     </dl>
+    {different && <p className="mt-2 text-soft">Двата прочита на Archestra се различават. Точният брой не е потвърден.</p>}
     {node.machine && <p className="mt-2 text-soft">Непотвърден произход · {node.machineByFactory ? "по конфигурацията на kokimoto-SF" : "по етикет на машината"}.</p>}
-    {access?.allSkills && <p className="mt-2 text-soft">Включен е и автоматичен достъп до скилове.</p>}
+    {access?.allSkills && <p className="mt-2 text-soft">Автоматичният достъп е включен. Броят по-горе е само за изрично зададени скилове.</p>}
     <dl>
       {!!access?.skills?.length && row("Скилове", access.skills.join(", "))}
       {access && row("MCP сървъри", access.mcp?.join(", ") || (access.mcp?.length === 0 ? "Няма свързани" :

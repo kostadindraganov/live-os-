@@ -61,7 +61,7 @@ export const NARROW: Plan = {
   },
   extra: [],
   cols: 3,
-  dock: { cols: 3, shown: 9, head: 0.6, row: 0.72, tail: 0.35, trunk: 33.3 },
+  dock: { cols: 3, shown: 9, head: 0.6, row: 0.8, tail: 0.35, trunk: 33.3 },
 };
 
 const WORKSHOP = ["factory/codeden", "factory/unassigned", "factory/marshal"];

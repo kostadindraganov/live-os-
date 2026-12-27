@@ -52,7 +52,7 @@ function codingAgent(profile: Member, gateway?: Member): Row & { factory: Factor
   const { row } = profile;
   const factory = profile.declared ?? gateway?.declared ?? (profile.alias || gateway?.alias ? "codeden" : "unassigned");
   const statuses = [profile.status, gateway?.status];
-  const stopped = profile.disabled || gateway?.disabled || statuses.some((s) => s === "stopped" || s === "disabled");
+  const stopped = row.state === "stopped" || profile.disabled || gateway?.disabled || statuses.some((s) => s === "stopped" || s === "disabled");
   const failed = statuses.some((s) => s === "error" || s === "failed" || s === "blocked");
   const busy = statuses.some((s) => s === "busy" || s === "active" || s === "working");
   const available = statuses.some((s) => s && ["ok", "idle", "ready", "free"].includes(s));
@@ -119,7 +119,8 @@ export function groupProfiles(members: Member[]) {
     }
     rows.push(agent);
     // A profile alone is not an MCP connection. VM power never comes from a gateway label.
-    if (gateway || member.gateway) {
+    const connection = gateway ?? (member.gateway ? member : undefined);
+    if (connection && !(agent.factory === "marshal" && (connection.disabled || connection.status === "disabled"))) {
       links.push({ from: agent.id, to: agent.parentId!, active: false });
     }
   };

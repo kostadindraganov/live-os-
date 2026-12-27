@@ -32,7 +32,7 @@ const Count = z.number().int().nonnegative().max(100_000);
 const ReadGap = z.enum(["denied", "unreachable", "unreadable"]);
 const CodingAccess = z.object({
   at: Time, mcp: Names, skills: Names, allSkills: z.boolean().optional(),
-  toolsCount: Count.optional(), skillsCount: Count.optional(),
+  toolsCount: Count.optional(), skillsCount: Count.optional(), toolsGap: z.literal(true).optional(),
   skillsGap: ReadGap.optional(), mcpGap: ReadGap.or(z.literal("partial")).optional(),
 });
 const CodingLog = z.object({ calls: Count, failed: Count, unclear: Count });

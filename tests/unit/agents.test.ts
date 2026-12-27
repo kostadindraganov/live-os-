@@ -37,3 +37,9 @@ it("uses distinct role symbols and falls back to a neutral bot", () => {
   expect(new Set(names.map(roleIcon)).size).toBe(23);
   expect(roleIcon("N/A")).toBe(Bot);
 });
+
+it("archived profiles are stopped even when the catalogue lists them as active", () => {
+  for (const entry of [{ name: "[ARCHIVED] Old" }, { archived: true }, { status: "archived" }]) {
+    expect(agentProfile({ status: "active", ...entry }).state).toBe("stopped");
+  }
+});
