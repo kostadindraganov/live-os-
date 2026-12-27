@@ -130,6 +130,10 @@ export class SnapshotKeeper extends Keeper {
       const observedAt = new Date(Math.min(Date.parse(parsed.data.observedAt), latest)).toISOString();
       const prior = this.nodes.get(id)?.node;
       const row = parsed.data;
+      if (id === "omnigraph/graph/brain") {
+        valid.set(id, SourceNode.parse({ id, parentId: "omnigraph", kind: "store", label: "brain", state: row.state, observedAt }));
+        continue;
+      }
       if (row.codingAccess) {
         const a = row.codingAccess;
         row.codingAccess = { ...a, mcp: a.mcp?.map(scrub), skills: a.skills?.map(scrub) };

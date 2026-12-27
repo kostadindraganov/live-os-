@@ -120,7 +120,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
     ["Спрени вътре", stoppedInside > 0 ? String(stoppedInside) : undefined],
-    ...(node.stats ?? []).map((stat): [string, string] => [stat.label, stat.value]),
+    ...(node.id === "omnigraph" ? [] : node.stats ?? []).map((stat): [string, string] => [stat.label, stat.value]),
   ];
 
   return (

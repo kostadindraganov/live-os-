@@ -10,6 +10,7 @@ import { FeedKeeper, SnapshotKeeper } from "./keepers";
 import { Poller } from "./poller";
 import { fetchJson } from "./sources/http";
 import { mockFeed, mockSnapshot } from "./sources/mock";
+import { isAllowedSourceUrl } from "./source-url";
 import { storageView } from "./storage";
 
 function createStore() {
@@ -60,7 +61,10 @@ export async function getHistory() {
 export async function getStorage(nodeId: string) {
   const { snapshot, statusPoller, mode } = store();
   await statusPoller.refresh();
-  return storageView(snapshot.storage, nodeId, mode, statusPoller.health, Date.now());
+  const detail = storageView(snapshot.storage, nodeId, mode, statusPoller.health, Date.now());
+  const board = process.env.LIVEOS_BOARD_ORIGIN;
+  if (nodeId === "omnigraph" && board && isAllowedSourceUrl(board) && new URL(board).origin === board) detail.boardUrl = board;
+  return detail;
 }
 
 export async function getBackups() {

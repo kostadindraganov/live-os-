@@ -718,10 +718,12 @@ export async function trueforge(t: Target): Promise<Reading> {
 export interface ToolCall { name: string; args?: Json; onlyIfListed?: boolean }
 
 /** One MCP session, many tool calls. A failed call is returned as its error, the rest still run. */
-export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown | Error)[]> {
+export async function callEach(t: Target, calls: ToolCall[], signal?: AbortSignal): Promise<(unknown | Error)[]> {
   const headers: Record<string, string> = { Accept: "application/json, text/event-stream", ...(t.key ? { Authorization: `Bearer ${t.key}` } : {}) };
   const send = async (id: number | null, method: string, params: Json) => {
-    const answer = await request(t.url, headers, { jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params });
+    if (signal?.aborted) throw new ReadError("unreachable", "metadata deadline");
+    const answer = await request(t.url, headers, { jsonrpc: "2.0", ...(id === null ? {} : { id }), method, params },
+      signal ? 1024 * 1024 : undefined, signal);
     const session = answer.headers.get("mcp-session-id");
     if (session) headers["Mcp-Session-Id"] = session;
     if (id === null) return undefined;
@@ -748,7 +750,7 @@ export async function callEach(t: Target, calls: ToolCall[]): Promise<(unknown |
         const structured = result.structuredContent;
         // Some servers wrap the answer: {results: [...]}, {result: [...]} or {result: "<json>"}.
         // Baalda's cursor is a sibling of results. Unwrapping that array silently loses the next page.
-        if (call.name.startsWith("baalda__") && isObject(structured.result)) results.push(structured.result);
+        if ((call.name.startsWith("baalda__") || call.name.startsWith("omnigraph__")) && isObject(structured.result)) results.push(structured.result);
         else if (call.name.startsWith("baalda__") && Array.isArray(structured.results)) results.push(structured);
         else if (Array.isArray(structured.results)) results.push(structured.results);
         else if (Array.isArray(structured.result)) results.push(structured.result);
@@ -984,7 +986,7 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     ? {
         state: "ok",
         stats: stat("Графи", graphRows.count),
-        children: graphRows.rows.flatMap((g) => row("omnigraph", "graph", g.graph_id, storageName(g.display_name ?? g.graph_id), { kind: "store", state: "ok" })),
+        children: graphRows.rows.flatMap((g) => row("omnigraph", "graph", g.graph_id, g.graph_id === "brain" ? "brain" : storageName(g.display_name ?? g.graph_id), { kind: "store", state: "ok" })),
       }
     : failed("OmniGraph");
 
