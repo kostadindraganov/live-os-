@@ -119,9 +119,23 @@
   .coding-back { position: sticky; top: 0; z-index: 1; width: 100%; padding-block: .75rem; background: white; }
 }
 
-/* Keep the launcher to the left of the open graph sidebar on a wide screen. */
+/* Keep the bottom control clear of the balance, including the single-column tablet layout. */
+@media (max-width: 63.99rem) {
+  #main:has([data-testid="supplies"]) + [data-float-stack] {
+    position: static;
+    margin: -9rem 1rem calc(5rem + env(safe-area-inset-bottom));
+  }
+}
+/* Reserve the start of a lazy detail. The close/retry controls are real, not placeholders. */
+[data-panel-loading="true"] {
+  min-height: min(22rem, 55dvh);
+  background: linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 5.5rem / 64% 1.3rem no-repeat,
+    linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 8.5rem / 82% 1rem no-repeat,
+    linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 10.5rem / 72% 1rem no-repeat, white;
+}
+/* A selected detail or the brief should not sit under the floating chat button. */
 @media (min-width: 64rem) {
-  body:has(#main [data-omni]) [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.5rem); }
+  body:has(#main [data-map-folded="true"]) [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.5rem); }
 }
 
 /* Only the chat log scrolls. Short screens and an on-screen keyboard must not crop the composer. */

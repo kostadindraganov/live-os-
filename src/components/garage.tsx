@@ -16,9 +16,9 @@ export function Garage({ rows, select, close }: { rows: NodeView[]; select: (id:
     heading.current?.focus({ preventScroll: true });
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
   }, []);
-  return <section className="reveal" aria-labelledby="garage-title" data-testid="garage">
-    <div className="flex items-center justify-between">
-      <h2 ref={heading} tabIndex={-1} id="garage-title" className="text-2xl font-bold outline-none">Гараж <span className="num">{rows.length}</span></h2>
+  return <section className="sheet reveal p-4 sm:p-5" aria-labelledby="garage-title" data-testid="garage">
+    <div className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-white py-1">
+      <h2 ref={heading} tabIndex={-1} id="garage-title" className="flex items-baseline gap-2 text-2xl font-bold outline-none">Гараж <span className="num">{rows.length}</span></h2>
       <button className="grid size-12 place-items-center rounded-full hover:bg-white" type="button" aria-label="Затвори" onClick={close}><X aria-hidden="true" /></button>
     </div>
     <p className="text-soft">{rows.length ? "Броят е за паркирани машини, не за грешки. Часът е от потвърждаването на спирането, не от последната проверка. Часовете са за София." : "Няма потвърдени спрени възли."}</p>

@@ -18,7 +18,7 @@ export function SuppliesLine() {
     <Tile Icon={Hourglass} color={first?.tone === "problem" ? PROBLEM : first ? "#a53fb8" : "#4a6c96"} />
     <span className="min-w-0 flex-1" data-supplies={first?.tone ?? (blind ? "unread" : "fine")}>
       <span className="block font-semibold">Срокове и запаси</span>
-      <span className="line-clamp-2 text-soft break-words"><Num>{text}</Num></span>
+      <span className="block text-soft wrap-anywhere"><Num>{text}</Num></span>
     </span>
   </>;
 }

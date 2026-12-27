@@ -14,6 +14,13 @@ for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     const panel = page.getByTestId("supplies");
     await expect(panel.getByRole("heading", { name: "Срокове и запаси" })).toBeFocused();
     await expect(panel.locator("[data-supply]")).toHaveCount(4);
+    const chat = page.locator("[data-chat-launcher]");
+    await expect(chat).toBeVisible();
+    const clear = async () => {
+      const c = (await chat.boundingBox())!, p = (await panel.boundingBox())!;
+      return width < 1024 ? c.y >= p.y + p.height : c.x + c.width <= p.x;
+    };
+    await expect.poll(clear).toBe(true);
     // The mock still sends a certificate row; Kostadin does not want it shown.
     await expect(panel).not.toContainText("example.invalid");
     await expect(panel.locator('[data-tone="soon"]')).toHaveCount(2);
@@ -23,6 +30,7 @@ for (const [width, height] of [[375, 812], [1440, 900]] as const) {
     await expect(panel.getByText("Източник").first()).toBeHidden();
     await panel.locator('[data-supply="bonus/sample"] summary').click();
     await expect(panel.locator('[data-supply="bonus/sample"]')).toContainText("Примерна проверка");
+    await expect.poll(clear).toBe(true);
     await expect(panel.locator('[data-supply="bonus/sample"]')).toContainText(/Проверено.*преди 4\d мин/);
     const { violations } = await new AxeBuilder({ page }).analyze();
     expect(violations.map((v) => `${v.id}: ${v.nodes[0]?.html}`)).toEqual([]);

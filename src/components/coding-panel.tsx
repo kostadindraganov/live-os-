@@ -115,12 +115,12 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     {node?.factory === "unassigned" && <button type="button" className="min-h-11 font-semibold underline underline-offset-4"
       onClick={() => window.history.pushState(null, "", "/?view=coding")}>Всички кодиращи агенти</button>}
     {linked && node?.factory !== "unassigned" && <button type="button" onClick={() => select("archestra")} className="min-h-11 font-semibold underline underline-offset-4">Връзка с Archestra</button>}
-    <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-edge pl-3 focus-within:border-ink">
+    {(matches > 0 || !!search) && <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-edge pl-3 focus-within:border-ink">
       <Search className="size-5 shrink-0 text-soft" aria-hidden="true" />
       <input ref={field} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Име, машина или тип"
         aria-label="Търси кодиращ агент" className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-soft [&::-webkit-search-cancel-button]:hidden" />
       {search && <button type="button" className="grid size-11 place-items-center" onClick={() => { setSearch(""); field.current?.focus(); }} aria-label="Изчисти търсенето"><X aria-hidden="true" className="size-5" /></button>}
-    </div>
+    </div>}
     <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : shared && !matches ? "Няма разпознати кодери извън фабриките." : !matches ? "Няма отчетени агенти." : null}</p>
     {groups.map((view) => <div key={view.node.id} data-roster={view.node.factory} className="mt-4">
       <h3 className={all ? "text-xl font-bold" : "sr-only"}>{!all ? "Кодиращи агенти" :

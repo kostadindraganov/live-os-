@@ -233,6 +233,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
       data-core={node.id === "archestra"}
       data-factory={node.factory}
       data-node={node.id}
+      title={unit ? node.label : undefined}
       data-state={state}
       data-root={state === "affected" ? node.cause?.root : undefined}
       aria-pressed={pressed}
@@ -276,7 +277,8 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
   const ids = tree.top.filter((n) => !n.garageId && !n.mapHidden).map((n) => n.id);
   const units = dockOrder(tree, now);
-  const totalUnits = (tree.children.get("archestra") ?? []).filter(isUnit).length;
+  const inventory = (tree.children.get("archestra") ?? []).filter(isUnit);
+  const excluded = inventory.filter(n => n.garageId || n.mapHidden);
   const unitIds = units.map((n) => n.id);
   const [showAll, setShowAll] = useState(false);
   const [known] = useState(() => new Set([...ids, ...unitIds]));
@@ -310,7 +312,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
           style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
           <Building id="garage" state="ok" active={false} />
-          <span className="halo">Гараж<span className="sr-only">, спрени: </span></span>
+          <span className="halo">Гараж <span className="sr-only">, спрени: </span></span>
           <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-hollow px-1 leading-7 text-ink shadow-sm"><span aria-hidden="true">Ⅱ </span>{garage.count}</span>
         </button>}
         {[...tree.top, ...units].map((node) => {
@@ -325,11 +327,16 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         })}
         {units.length > 0 && (
           <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
-            MCP сървъри към Archestra <span className="font-medium text-soft tabular-nums">· на картата: {units.length} от {totalUnits}
+            MCP сървъри към Archestra <span className="font-medium text-soft tabular-nums">· на картата: {units.length} от {inventory.length}
               {blocked > 0 && ` · с проблем: ${blocked}`}{stopped > 0 && ` · спрени: ${stopped}`}</span>
           </h2>
         )}
       </div>
+      {!!excluded.length && <details className="over-map mt-2 text-soft" data-mcp-excluded>
+        <summary className="cursor-pointer py-3 font-semibold wrap-anywhere underline">Извън картата: {excluded.length} MCP{excluded.length === 1 && ` · ${excluded[0]!.label} (${excluded[0]!.garageId ? "в гаража" : "скрит"})`}</summary>
+        {excluded.map(n => <button key={n.id} type="button" data-excluded={n.id} onClick={() => onSelect(n.id)} className="block min-h-12 text-left wrap-anywhere hover:underline">
+          {n.label} · {n.garageId ? "в гаража" : "скрито от настройките"}</button>)}
+      </details>}
       {foldable.length < 2 && (
         <button
           type="button"
