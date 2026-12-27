@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { metricText } from "@/lib/observation";
 import { logProblems, visibility } from "@/components/archestra-log";
 import type { ActionEvent, NodeView, Sight } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
@@ -190,6 +191,14 @@ describe("state", () => {
     expect(logProblems([inner, wrapper], T0).recent).toEqual([inner]);
     expect(events).toHaveLength(4);
     expect(inner).not.toHaveProperty("occurrences");
+  });
+
+  it("groups an exact generic error for one named operation but preserves every original and the latest action id", () => {
+    const call: ActionEvent = { id: "a", from: "actions", result: "failed", at: iso(T0), who: "Ops", nodeId: "ops-scripts",
+      what: "Ползва инструмент от Register", why: "Инструментът върна грешка. Подробностите са в Archestra." };
+    const events = [call, { ...call, at: iso(T0 - 60_000), id: "b" }, { ...call, id: "c", who: "Other" }];
+    expect(logProblems(events, T0).recent).toEqual([{ ...call, occurrences: 2 }, events[2]]);
+    expect(events.map(e => e.id)).toEqual(["a", "b", "c"]);
   });
 
   it("keeps unrelated or ambiguous failures and guardrails reports separate", () => {
@@ -678,4 +687,8 @@ it("one recent root keeps its ten effects when a poll fails or is unreadable, bu
   const expired = (await getStatus()).nodes;
   expect(expired.some((v) => v.cause)).toBe(false);
   expect(expired.filter((v) => stateOf(v, Date.now()) === "unknown")).toHaveLength(11);
+});
+
+it("formats metric strings without rounding cash, dates or durations", () => {
+  expect(["3400000", "$1200.20", "0.21", "20:05", "v1.2", "32 от 55"].map(metricText)).toEqual(["3\u00a0400\u00a0000", "$1\u00a0200,20", "0,21", "20:05", "v1.2", "32 от 55"]);
 });

@@ -150,6 +150,9 @@ test("a stopped MCP comes first, is red and is counted once; a new one appears b
   await expect(page.getByRole("heading", { name: /MCP сървъри към Archestra/ })).toContainText("на картата: 21 от 21 · с проблем: 1");
   await expect(page.locator('[data-node="archestra"]')).toContainText("1 проблем вътре"); // Researcher only
   await expect(page.locator('.map-unit[data-node="archestra/mcp/aaa-new"]')).toBeVisible();
+  await next(nodes => nodes.map(n => n.id === "archestra/mcp/github" ? { ...n, label: "ARTEX", garageId: n.id, state: "stopped" } : n), 60);
+  await expect(page.locator(".map-sign")).toContainText("19 от 20");
+  await expect(page.locator("[data-mcp-excluded] summary")).toContainText("ARTEX (в гаража)");
 });
 
 test("connected systems have different colours, the others none, and only stopped ones are red", async ({ page }) => {

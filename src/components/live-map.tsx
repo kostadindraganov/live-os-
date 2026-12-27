@@ -235,6 +235,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
       data-core={node.id === "archestra"}
       data-factory={node.factory}
       data-node={node.id}
+      title={unit ? node.label : undefined}
       data-state={state}
       data-root={state === "affected" ? node.cause?.root : undefined}
       aria-pressed={pressed}
@@ -340,6 +341,11 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
           </h2>
         )}
       </div>
+      {!!excluded.length && <details className="over-map mt-2 text-soft" data-mcp-excluded>
+        <summary className="cursor-pointer py-3 font-semibold wrap-anywhere underline">Извън картата: {excluded.length} MCP{excluded.length === 1 && ` · ${excluded[0]!.label} (${excluded[0]!.garageId ? "в гаража" : "скрит"})`}</summary>
+        {excluded.map(n => <button key={n.id} type="button" data-excluded={n.id} onClick={() => onSelect(n.id)} className="block min-h-12 text-left wrap-anywhere hover:underline">
+          {n.label} · {n.garageId ? "в гаража" : "скрито от настройките"}</button>)}
+      </details>}
       {foldable.length < 2 && (
         <button
           type="button"

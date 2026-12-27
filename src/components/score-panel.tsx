@@ -1,5 +1,6 @@
 "use client";
 
+import { PagedList } from "./paged-list";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { LABELS, auditDate, points, type Audit, type Rating, type ScoreId } from "@/lib/scores";
@@ -22,6 +23,7 @@ function Basis({ value }: { value: Rating }) {
 function Agents({ audit }: { audit?: Audit | null }) {
   const nodes = useLive((s) => s.status.nodes);
   const [filter, setFilter] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const byId = new Map(audit?.agents.map((a) => [a.nodeId, a]));
   const agents = nodes.filter((n) => n.kind === "agent").map(({ id, label }) => ({ id, label, value: byId.get(id) }))
     .sort((a, b) => (a.value?.score ?? Infinity) - (b.value?.score ?? Infinity) || a.label.localeCompare(b.label, "bg", { numeric: true }));
@@ -47,12 +49,16 @@ function Agents({ audit }: { audit?: Audit | null }) {
         <h3 className="mt-4 text-xl font-bold">Най-ниски оценки</h3>
         <ul data-lowest className="mt-2 divide-y divide-edge rounded-xl bg-hollow px-3">{first.map(render)}</ul>
       </>}
-      {agents.length > 12 && <input value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Потърси агент" placeholder="Потърси агент"
-        className="mt-4 min-h-12 w-full rounded-xl border border-edge bg-white px-3 text-base placeholder:text-soft" />}
+      {(agents.length > 12 || filter) && <div className="mt-4 flex items-center gap-2">
+        <input ref={input} value={filter} onChange={(e) => setFilter(e.target.value)} aria-label="Потърси агент" placeholder="Потърси агент"
+          className="min-h-12 min-w-0 flex-1 rounded-xl border border-edge bg-white px-3 text-base placeholder:text-soft" />
+        {!!filter && <button type="button" className="size-12 p-3" aria-label="Изчисти търсенето" onClick={() => { setFilter(""); input.current?.focus(); }}>
+          <X aria-hidden="true" /></button>}
+      </div>}
       {q && !rest.length && <p className="mt-3" role="status">Няма съвпадения.</p>}
       {!!rest.length && <>
         <h3 className="mt-4 text-xl font-bold">{q ? "Съвпадения" : first.length ? "Останали агенти" : "Всички агенти"}</h3>
-        <ul className="mt-2 divide-y divide-edge">{rest.map(render)}</ul>
+        <PagedList key={q} label="Оценки на агенти" items={rest} render={render} />
       </>}
       {byId.size > covered && <p className="mt-1 text-soft">Оценки извън текущия списък: {byId.size - covered}</p>}
     </>}

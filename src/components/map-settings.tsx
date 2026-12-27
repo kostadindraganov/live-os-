@@ -6,7 +6,7 @@ import { useState } from "react";
 import type { NodeView, StatusView } from "@/lib/contract";
 import { isCore } from "@/lib/pillars";
 import { isUnit, mapAncestor, stateOf } from "@/lib/state";
-import { leaveToLogin, useLive, useLiveStore, useTree } from "./live-store";
+import { MAP_CHANNEL, applyStatus, leaveToLogin, useLive, useLiveStore, useTree } from "./live-store";
 
 function useChange() {
   const store = useLiveStore();
@@ -19,7 +19,12 @@ function useChange() {
       if (response.status === 401) return leaveToLogin();
       if (!response.ok) throw new Error("refused");
       const status: StatusView = await response.json();
-      store.setState({ status, now: Date.parse(status.serverNow), online: true });
+      applyStatus(store, status);
+      try {
+        const channel = new BroadcastChannel(MAP_CHANNEL);
+        channel.postMessage("refresh");
+        channel.close();
+      } catch { /* Other tabs still have their normal refresh. The write already succeeded. */ }
       setState("ready");
     } catch { setState("failed"); }
   };
@@ -35,6 +40,7 @@ type Choice = Pick<NodeView, "id" | "label" | "mapHidden" | "gatewayName"> & { n
 export function MapSettings() {
   const { change, saving, notice } = useChange();
   const [search, setSearch] = useState("");
+  const [hiddenOnly, setHiddenOnly] = useState(false);
   const { nodes, mapExtras } = useLive((s) => s.status);
   const tree = useTree();
   const initial = new Set(useLiveStore().getInitialState().status.nodes.map((n) => n.id));
@@ -54,7 +60,8 @@ export function MapSettings() {
   const sort = (a: Choice, b: Choice) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg", { numeric: true });
   const choices = [...buildings, ...units, ...figures];
   const query = search.trim().toLocaleLowerCase("bg");
-  const matches = (n: Choice) => [n.label, n.gatewayName].join(" ").toLocaleLowerCase("bg").includes(query);
+  const hidden = choices.filter(n => n.mapHidden).length;
+  const matches = (n: Choice) => (!hiddenOnly || !!n.mapHidden) && [n.label, n.gatewayName].join(" ").toLocaleLowerCase("bg").includes(query);
   const group = (name: string, values: Choice[]) => {
     const options = values.filter(matches).sort(sort);
     if (!options.length) return null;
@@ -76,14 +83,18 @@ export function MapSettings() {
     <div className="mx-3 my-2 flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-edge px-2 focus-within:border-ink">
       <Search className="size-5 shrink-0 text-soft" aria-hidden="true" />
       <input type="search" aria-label="Търси в настройките на картата" placeholder="Търси по име" value={search}
-        onChange={(e) => setSearch(e.target.value)} className="min-h-11 min-w-0 flex-1 outline-none placeholder:text-soft" />
-      <span className="text-sm font-semibold text-soft tabular-nums">{query ? `Намерени: ${choices.filter(matches).length + locked.filter(matches).length}` : `Скрити: ${choices.filter((n) => n.mapHidden).length}`}</span>
+        onChange={(e) => { setSearch(e.target.value); setHiddenOnly(false); }} className="min-h-11 min-w-0 flex-1 outline-none placeholder:text-soft" />
+      {query ? <span className="text-sm font-semibold text-soft tabular-nums">Намерени: {choices.filter(matches).length + locked.filter(matches).length}</span> :
+        <button type="button" aria-pressed={hiddenOnly} onClick={() => setHiddenOnly(!hiddenOnly)}
+          className="min-h-11 shrink-0 rounded-lg px-1 text-sm font-semibold text-soft tabular-nums underline aria-pressed:bg-ink aria-pressed:text-white">
+          {hiddenOnly ? `Всички · скрити: ${hidden}` : `Скрити: ${hidden}`}
+        </button>}
     </div>
     <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-2" data-setting-list>
       {group("Показвай на картата", buildings)}
       {group("MCP сървъри", units)}
       {group("Фигури в сградите", figures)}
-      {!choices.some(matches) && !locked.some(matches) && <p role="status">Няма съвпадения.</p>}
+      {!choices.some(matches) && !locked.some(matches) && <p role="status">{hiddenOnly ? "Няма скрити системи." : "Няма съвпадения."}</p>}
       {locked.some(matches) && <div className="rounded-lg bg-ground p-3">
         <p className="flex items-center gap-2 font-semibold"><LockKeyhole className="size-4" aria-hidden="true" />Винаги видими</p>
         <p className="mt-1 text-soft">{locked.filter(matches).map((n) => n.label).join(", ")}</p>

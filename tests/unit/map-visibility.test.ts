@@ -51,5 +51,13 @@ it("saves display choices per account and mode; neither collector fields nor the
   expect(buildTree(data).children.get("factory/codeden")?.map((n) => n.id)).toEqual(["worker"]);
   expect(changeMapVisibility(db, "one", "live", nodes, { reset: true })).toBe(true);
   expect(hidden()).toEqual(["vault"]);
+  // A power transition cannot mutate the operator's preference or send a core operator to the garage.
+  for (const state of ["stopped", "ok"]) {
+    const at = new Date(Date.parse(k.generatedAt!) + 1000).toISOString();
+    k.ingest({ version: 1, generatedAt: at, nodes: [row("openmausbot", { state, observedAt: at, garageId: "openmausbot", mapHidden: true })] }, Date.parse(at));
+    const op = withMapVisibility(db, "one", "live", k.view().nodes).nodes.find(n => n.id === "openmausbot");
+    expect(op).toMatchObject({ state, mapChoice: true });
+    expect(op?.mapHidden || op?.garageId).toBeFalsy();
+  }
   db.close();
 });

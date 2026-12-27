@@ -1,5 +1,6 @@
 "use client";
 
+import { PagedList } from "./paged-list";
 import { ChevronDown, ChevronRight, Clock, Database, FolderSearch, HardDrive, History, type LucideIcon, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { sizeText } from "@/lib/backups";
@@ -67,7 +68,6 @@ function Shelves({ list, onSelect }: { list: Shelf[]; onSelect: (id: string) => 
 }
 
 function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: number; open: boolean; own: boolean; told: string | null; onSelect: (id: string) => void }) {
-  const [all, setAll] = useState(false);
   const [query, setQuery] = useState("");
   const tree = useTree();
   const target = tree.byId.get(own ? "" : group.nodeId ?? "");
@@ -98,11 +98,12 @@ function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: 
         </ul>}
         {!nested && (group.items.length > FIRST || query) && <>
           <input type="search" aria-label={`Търси в ${group.name}`} placeholder="Име или категория" value={query}
-            onChange={(e) => { setQuery(e.target.value); setAll(false); }} className="mb-2 min-h-12 w-full rounded-xl border border-edge px-3 text-base" />
+            onChange={(e) => setQuery(e.target.value)} className="mb-2 min-h-12 w-full rounded-xl border border-edge px-3 text-base" />
           {q && <p className="text-soft" role="status">{filtered.length ? `Намерени: ${filtered.length}` : "Няма съвпадения."}</p>}
         </>}
-        {nested ? <Shelves list={shelf} onSelect={onSelect} /> : <ul className="divide-y divide-edge">{(all ? filtered : filtered.slice(0, FIRST)).map((item, i) => <Item key={`${i} ${item.name}`} item={item} now={now} onSelect={onSelect} />)}</ul>}
-        {!nested && !all && filtered.length > FIRST && <button type="button" onClick={() => setAll(true)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Покажи още {filtered.length - FIRST}</button>}
+        {nested ? <Shelves list={shelf} onSelect={onSelect} /> :
+          <PagedList key={q} items={filtered} label={group.name} size={FIRST} className="divide-y divide-edge"
+            render={(item, i) => <Item key={`${i} ${item.name}`} item={item} now={now} onSelect={onSelect} />} />}
         {known && <button type="button" onClick={() => onSelect(known.id)} className="btn btn-plain mt-2 mb-3 w-full !text-base">Отвори {known.label}</button>}
       </details>
     </li>
@@ -136,6 +137,10 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
     : "Чета какво има вътре…"}</p>{plain}</>;
 
   const { summary: s, mode } = view;
+  if (!graph && (!online || (s.checkedAt && isStale(s.checkedAt, now) && s.status !== "stale"))) {
+    return <section data-storage="stale" className="mt-6" role="status"><h3 className="text-xl font-bold">Какво пази</h3>
+      <p>Няма свежи данни за каталога. Проверката на услугата е отделна.</p></section>;
+  }
   // A folder or a table without parts of its own is told by the summary alone.
   const groups = view.groups.filter((g, i, list) => !(g.items.length === 1 && g.items[0]!.nodeId === id)
     && (!g.nodeId || list.findIndex((other) => other.nodeId === g.nodeId) === i));
@@ -167,7 +172,7 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
         </div>)}
       </dl>
       {missing.length > 0 && <details className="group mt-2">
-        <summary className="flex min-h-12 list-none items-center gap-2 text-soft [&::-webkit-details-marker]:hidden">Какво не се чете <span className="num">{missing.length}</span>
+        <summary className="flex min-h-12 list-none items-center gap-2 text-soft [&::-webkit-details-marker]:hidden">Непрочетени полета: <span className="num">{missing.length}</span>
           <ChevronDown aria-hidden="true" className="size-5 transition-transform group-open:rotate-180" /></summary>
         <ul className="space-y-1 pb-2">{missing.map(([name, why]) => <li key={name}><strong>{name}:</strong> {why}</li>)}</ul>
       </details>}

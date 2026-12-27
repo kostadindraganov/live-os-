@@ -4,7 +4,7 @@ import type { Item, Link, Row } from "./readers.mts";
 
 const MARSHAL = "factory/marshal";
 const MARSHAL_LXC = 118;
-export interface Guest { id: number; kind?: "lxc" | "qemu"; name: string; state?: "running" | "stopped" }
+export interface Guest { id: number; kind?: "lxc" | "qemu"; name: string; state?: "running" | "stopped"; hostUnconfirmed?: boolean }
 type Seen = Row & { observedAt: string };
 type Sample = { id: number; at: string; state: "running" | "stopped" };
 interface Location { sample?: Sample; since?: string; owner?: string }
@@ -15,23 +15,27 @@ function lookup(guests: Guest[], bindings: Map<number, string[]>) {
   const byName = Map.groupBy(guests, (g) => g.name.trim().toLowerCase());
   const byId = Map.groupBy(guests, (g) => g.id);
   const assigned = Map.groupBy([...bindings].flatMap(([id, names]) => names.map((name) => ({ id, name }))), (r) => r.name);
-  return (row: Row) => {
+  const resolve = (possible: Guest[], missing: "name" | "binding") => {
+    if (possible.length !== 1) return { gap: possible.length ? "ambiguous" as const : missing };
+    const guest = possible[0]!;
+    return { guest, gap: guest.state ? undefined : guest.hostUnconfirmed ? "host" as const : "state" as const };
+  };
+  return (row: Row): { guest?: Guest; gap?: Row["powerGap"] } => {
     const id = row.id;
     const name = isPillar(id) ? PILLARS[id].label : row.label;
     const exact = assigned.get(id) ?? (id.startsWith("client/") || id.startsWith("factory/") ? assigned.get(id.split("/")[1]!) : undefined);
     if (exact) {
-      const possible = exact.length === 1 && byId.get(exact[0]!.id);
-      return possible && possible.length === 1 ? possible[0] : undefined;
+      return exact.length === 1 ? resolve(byId.get(exact[0]!.id) ?? [], "binding") : { gap: "ambiguous" };
     }
     // Explicit operator assignments win. The registered container is not identified by its mutable host name.
     if (id === MARSHAL && byId.has(MARSHAL_LXC) && !bindings.has(MARSHAL_LXC)) {
       const hosts = byId.get(MARSHAL_LXC)!;
-      return hosts.length === 1 && hosts[0]!.kind === "lxc" ? hosts[0] : undefined;
+      return hosts.length === 1 && hosts[0]!.kind === "lxc" ? resolve(hosts, "binding") : { gap: "binding" };
     }
     const alias = id === "factory/codeden" ? "CODE-FACTORY" : id === "factory/marshal" ? "marshal" : undefined;
     const names = new Set([name, alias].flatMap((s) => s ? [s.trim().toLowerCase()] : []));
     const possible = [...names].flatMap((s) => byName.get(s) ?? []);
-    return possible.length === 1 ? possible[0] : undefined;
+    return resolve(possible, "name");
   };
 }
 
@@ -52,7 +56,7 @@ export class GarageRouting {
     // A machine-off reading is direct evidence, not a cascade, and cannot be hidden by COLLECTOR_QUIET.
     for (const id of CORE_IDS) {
       const row = rows.get(id);
-      if (match(row ?? { id, state: "ok" })?.state !== "stopped" && row?.state !== "stopped") continue;
+      if (match(row ?? { id, state: "ok" }).guest?.state !== "stopped" && row?.state !== "stopped") continue;
       const base = row ?? { id, kind: "system", state: "ok", observedAt: now };
       const off = stopped(base, base.stoppedSince ?? now, now);
       rows.set(id, isOperator(id) ? off : { ...off, state: "blocked", stoppedSince: undefined, independentFault: true,
@@ -66,7 +70,7 @@ export class GarageRouting {
     if (!links.has(MARSHAL)) {
       const prior = rows.get(MARSHAL);
       const station = { id: MARSHAL, label: "Kokimoto Factory", factory: "marshal" as const, kind: "system" as const, state: "ok" as const };
-      const host = match(station);
+      const host = match(station).guest;
       if (prior || host || rows.has("factory/codeden")) {
         const power = host?.state ?? "unknown";
         rows.set(MARSHAL, { ...station, state: power === "stopped" ? "stopped" : "ok", power, active: false,
@@ -92,7 +96,8 @@ export class GarageRouting {
     const rank = (n: Row) => n.factory ? 0 : n.kind === "mcp" ? 2 : 1;
     for (const row of candidates.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id))) {
       const host = machines.has(row.id);
-      const guest = !freshLinks || freshLinks.has(host ? row.parentId! : row.id) ? match(row) : undefined;
+      const linked = !freshLinks || freshLinks.has(host ? row.parentId! : row.id);
+      const { guest, gap } = !linked ? { gap: "link" as const } : !guests ? { gap: "source" as const } : match(row);
       const previous = this.locations.get(row.id);
       const sample: Sample | undefined = guest?.state ? { id: guest.id, state: guest.state, at: now } : undefined;
       const last = previous?.sample;
@@ -108,17 +113,18 @@ export class GarageRouting {
       if (since && owner) {
         if (!previous?.since && owner === row.id) this.notify(row, now);
         const parked = stopped(row, since, now);
-        rows.set(row.id, { ...parked, garageId: owner, power: sample?.state === "stopped" ? "stopped" : "unknown" });
+        rows.set(row.id, { ...parked, garageId: owner, power: sample?.state === "stopped" ? "stopped" : "unknown",
+          powerGap: sample?.state === "running" ? "confirm_start" : gap });
       } else if (!host && (guest || previous?.sample || row.kind !== "mcp")) {
         // Registration is not health. A real fault remains red while the VM status is uncertain.
         const power = sample?.state === "running" ? "running" : "unknown";
-        rows.set(row.id, { ...row, power, unproven: row.unproven || power === "unknown" });
+        rows.set(row.id, { ...row, power, powerGap: sample?.state === "stopped" ? "confirm_stop" : gap, unproven: row.unproven || power === "unknown" });
       }
     }
     this.locations = next;
     for (const row of rows.values()) {
       const parent = rows.get(machineFor.get(row.id) ?? attached.get(row.id) ?? row.parentId ?? "");
-      if (parent?.garageId) rows.set(row.id, { ...stopped(row, parent.stoppedSince!, now), garageId: parent.garageId, power: parent.power });
+      if (parent?.garageId) rows.set(row.id, { ...stopped(row, parent.stoppedSince!, now), garageId: parent.garageId, power: parent.power, powerGap: parent.powerGap });
     }
   }
 

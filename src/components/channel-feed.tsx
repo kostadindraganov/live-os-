@@ -74,7 +74,7 @@ function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "
           <span className="text-soft"><Num>{ageText(item.occurredAt, now)}</Num></span>
         </p>
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
-          <Heading className="text-xl leading-snug font-bold break-words">{item.title}</Heading>
+          <Heading className="text-xl leading-snug font-bold break-words">{lesson ? item.title.replace(/^#{1,6}\s+/u, "") : item.title}</Heading>
           {item.body && <Body text={item.body} detail={detail} lesson={lesson} />}
           {report && (detail || item.level !== "info") && <p className="mt-2 rounded-lg bg-hollow p-3 text-soft">
             Докладът е за {clock.format(Date.parse(item.occurredAt))}. {node
@@ -112,6 +112,8 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const snapshot = useLive((s) => s.status.source);
   const online = useLive((s) => s.online);
   const { channel, source } = view;
+  const mapReady = useLive(s => s.status.source.state === "ok" && !doubtAbout(s.status.source, s.now, s.online));
+  const critical = channel === "alerts" && mapReady ? [...byId.values()].filter(n => stateOf(n, now) === "blocked") : [];
   const { known, waiting } = useApprovalNotices();
   const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : channel === "learning"
     ? view.items.map((i) => ({ ...i, title: lessonText(i.title) || "Урок", source: lessonText(i.source) || "Учене" })) : view.items;
@@ -160,6 +162,10 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       </div>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
       {channel === "alerts" && <><Inbox inline /><HiddenProblems />
+        {critical.length > 0 && <Link href="/channels/diagnostics" className="mt-3 block min-h-12 rounded-xl bg-blocked-wash p-3 text-blocked-deep wrap-anywhere">
+          <strong>Критични сега: {critical.length}</strong> · {critical.slice(0, 3).map(n => n.label).join(", ")}{critical.length > 3 && "…"}
+          <span className="block underline">Към диагностиката</span>
+        </Link>}
         {marked.size > 0 && <label className="mt-4 flex min-h-12 items-center gap-3">
           <input type="checkbox" className="size-5" checked={hideTests} onChange={(e) => setHideTests(e.target.checked)} />
           Скрий маркираните тестове ({marked.size})

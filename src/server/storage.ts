@@ -81,11 +81,16 @@ export function readStorage(raw: unknown, latest: number, nodes: ReadonlyMap<str
     if (groups.flatMap(g => g.items).length > 240 || groups.some(g => (g.nodeId && storageRoot(g.nodeId) !== root) ||
         (g.count !== null && g.count < g.items.length) || (!g.gap && g.count !== g.items.length) ||
         g.items.some(i => (i.nodeId && storageRoot(i.nodeId) !== root) || (i.updatedAt && Date.parse(i.updatedAt) > checked + MAX_CLOCK_SKEW_MS)))) continue;
+    // An empty group list is not an explicit empty bank/collection/volume list.
+    if (!gap && !groups.length && (root === "brain" || root === "corpus" || root === "coolify")) continue;
     if (root === "vault") {
       // Deliberately narrower than other catalogues, even for an over-generous or older collector.
-      if (groups.length > 1 || (!groups.length && !gap) || groups.some(g => g.name !== "Сейф" || g.nodeId ||
-          g.items.some(i => !i.category || !/^[a-z][a-z0-9_-]{0,31}$/.test(i.category)))) continue;
-      for (const g of groups) g.items = g.items.map(({ name, category }) => ({ name, category }));
+      if (groups.length > 1 || (!groups.length && !gap) || groups.some(g => g.name !== "Сейф" || g.nodeId)) continue;
+      for (const g of groups) {
+        const visible = g.items.flatMap(({ name, category }) => category && /^[a-z][a-z0-9_-]{0,31}$/.test(category) ? [{ name, category }] : []);
+        if (visible.length !== g.items.length) g.gap ??= "hidden";
+        g.items = visible;
+      }
     }
     out[root] = { checkedAt: new Date(checked).toISOString(), groups, gap };
     if (root === "omnigraph") {

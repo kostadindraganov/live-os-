@@ -42,6 +42,9 @@ export type CodingLog = z.output<typeof CodingLog>;
 export type CodingDay = z.output<typeof CodingDay>;
 export type CodingAccess = z.output<typeof CodingAccess>;
 
+const PowerGap = z.enum(["source", "link", "binding", "name", "ambiguous", "host", "state", "confirm_start", "confirm_stop"]);
+export type PowerGap = z.output<typeof PowerGap>;
+
 const SourceNodeShape = z.object({
   id: Id,
   parentId: Id.nullable().default(null),
@@ -55,6 +58,7 @@ const SourceNodeShape = z.object({
   /** Last confirmed location is independent of whether power can be measured right now. */
   garageId: Id.optional(),
   power: z.enum(["running", "stopped", "unknown"]).optional(),
+  powerGap: PowerGap.optional().catch(undefined),
   active: z.boolean().default(false),
   /** With `active`: at least one of those uses ended in an error. */
   failed: z.boolean().optional(),

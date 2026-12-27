@@ -1,5 +1,6 @@
 "use client";
 
+import { PagedList } from "./paged-list";
 import {
   ArrowLeft, ChevronDown, Clock, Hash, History, Layers, type LucideIcon, OctagonX, Timer, TriangleAlert, Users, WandSparkles, Wrench, X,
 } from "lucide-react";
@@ -8,8 +9,9 @@ import { bgNumber, formatMetric } from "@/lib/numbers";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
+import { issueLabel, measurementNote, metricText, unknownReason } from "@/lib/observation";
 import { isStorageNode } from "@/lib/storage";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, isStale, scopeText, stateOf } from "@/lib/state";
+import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { Building, glazeOf } from "./miniature";
 import { useLive, useTree } from "./live-store";
@@ -57,9 +59,8 @@ function Kinds({ kind, items, onSelect }: { kind: NodeView["kind"]; items: NodeV
           onChange={(e) => setQuery(e.target.value)} aria-label={`Търси в ${title}`} placeholder="Име или тип" />
         {q && <p role="status" className="text-soft">{shown.length ? `Намерени: ${shown.length}` : "Няма съвпадения."}</p>}
       </>}
-      <ul className="divide-y divide-edge pb-2">
-        {shown.map((child) => <NodeRow key={child.id} node={child} onSelect={onSelect} prefix={type(child)} />)}
-      </ul>
+      <PagedList key={q} items={shown} label={title} className="divide-y divide-edge pb-2"
+        render={child => <NodeRow key={child.id} node={child} onSelect={onSelect} prefix={type(child)} />} />
     </details>
   );
 }
@@ -70,6 +71,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const tree = useTree();
   const title = useRef<HTMLHeadingElement>(null);
   const state = stateOf(node, now);
+  const note = measurementNote(node);
   const impacted = [...tree.byId.values()].filter((n) => n.cause?.root === node.id && stateOf(n, now) === "affected");
   const cause = state === "affected" && node.cause ? tree.byId.get(node.cause.root) : undefined;
   const parent = node.parentId ? tree.byId.get(node.parentId) : undefined;
@@ -129,13 +131,13 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", coding ? undefined : node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
     ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
     ["Код от последното пускане", node.exitCode?.toString(), Hash],
-    ["Инструменти", coding ? undefined : node.toolsCount?.toString() ?? (agent ? "Не се чете" : undefined), Wrench],
+    ["Инструменти", coding ? undefined : node.toolsCount !== undefined ? metricText(String(node.toolsCount)) : agent ? "Не се чете" : undefined, Wrench],
     ["Обхват", scopeText(node.scope), Users],
-    ["Дребни грешки", node.issues > 0 ? String(node.issues) : undefined, TriangleAlert],
+    [issueLabel(node), node.issues > 0 ? metricText(String(node.issues)) : undefined, TriangleAlert],
     ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
     ["Спрени вътре", stoppedInside > 0 ? String(stoppedInside) : undefined],
-    ...(node.id === "omnigraph" ? [] : node.stats ?? []).filter((s) => node.id !== "corpus" || s.label !== "Таблици").map((stat): [string, string] => [stat.label, stat.value]),
+    ...(node.id === "omnigraph" || node.id === "vault" ? [] : node.stats ?? []).filter((s) => node.id !== "corpus" || s.label !== "Таблици").map((stat): [string, string] => [stat.label, metricText(stat.value)]),
   ];
 
   return (
@@ -165,6 +167,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       </div>
 
       <div className="px-6 pt-4 pb-6">
+      {(stored || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
       {coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
         <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
       {state === "blocked" && (
@@ -173,16 +176,9 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {state === "blocked" && node.reminder && <p className="mt-4 text-lg font-bold">Напомняне: алармата беше заглушена. {node.reminder === "changed" ? "Причината вече е друга." : "Проблемът още стои."}</p>}
       {state === "snoozed" && <p className="mt-4 rounded-xl border-l-4 border-edge bg-hollow px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>}
       {(state === "blocked" || state === "affected" || state === "snoozed") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
-      {state === "unknown" && (
-        <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
-          : node.observedAt && isStale(node.observedAt, now) ? `Данните за състоянието са остарели. Последна проверка ${ageText(node.observedAt, now)}.`
-          : node.power === "unknown" ? "Proxmox не потвърждава състоянието на машината. Регистрацията в Archestra не доказва, че работи."
-          : coding ? "Няма потвърдена работа през последните 5 минути. Регистрацията сама по себе си не е активност."
-          : node.answerCheck ? "Няма потвърден скорошен отговор. Наличието в каталога не е проверка."
-          : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
-      )}
+      {state === "unknown" && <p className="mt-2 text-lg">{unknownReason(node, now)}</p>}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
-      {node.kind === "client" && node.label.toUpperCase() === "QM" && <p className="mt-2 text-soft">Това е клиентът на Archestra. Пробата на модела QM в 9Router не проверява тази машина.</p>}
+      {note && <p className="mt-2 text-soft">{note}</p>}
       {coding && <CodingFacts node={node} now={now} />}
       <div className="empty:hidden">
         <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
@@ -232,7 +228,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         <div className="mt-8">
           <h3 className="text-xl font-bold">{KIND_LABEL.host[1]} <span className="num font-medium text-soft">{hosts.length}</span></h3>
           <ul className="mt-2 divide-y divide-edge">
-            {hosts.map((host) => <NodeRow key={host.id} node={host} onSelect={onSelect} note={host.stats?.map((s) => `${s.label}: ${s.value}`).join(". ")} />)}
+            {hosts.map((host) => <NodeRow key={host.id} node={host} onSelect={onSelect} note={host.stats?.map((s) => `${s.label}: ${metricText(s.value)}`).join(". ")} />)}
           </ul>
         </div>
       )}

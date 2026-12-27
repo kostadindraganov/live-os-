@@ -51,8 +51,10 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
 
   /** The control that opened the panel. Moving around inside the panel does not change it. */
   const opener = useRef<string | null>(null);
+  const mapScroll = useRef<number | null>(null);
   const openFrom = (kind: "node" | "row") => (id: string) => {
-    opener.current = `[data-${kind}="${CSS.escape(id)}"]`;
+    if (matchMedia("(max-width: 63.99rem)").matches) mapScroll.current = window.scrollY;
+    opener.current = `[data-${kind}="${CSS.escape(id)}"], [data-excluded="${CSS.escape(id)}"]`;
     select(id);
   };
   const openOnMapId = selectedId ? mapAncestor(tree, selectedId)?.id : undefined;
@@ -77,7 +79,10 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
     const heading = find("#attention-title");
     if (selectedId === null) {
       // Closed by button or by Back: go back to where it was opened, else to its building, else to the list.
-      (find(opener.current) ?? (closed === "@brief" ? find("#brief-open") : null) ?? find(`[data-node="${CSS.escape(closed)}"]`) ?? heading)?.focus();
+      const origin = find(opener.current);
+      if (origin && mapScroll.current !== null) window.scrollTo(0, mapScroll.current);
+      (origin ?? (closed === "@brief" ? find("#brief-open") : null) ?? find(`[data-node="${CSS.escape(closed)}"]`) ?? heading)?.focus();
+      mapScroll.current = null;
       opener.current = null;
     } else if (document.activeElement === document.body) {
       // The open part was removed by a refresh and took the focus with it.

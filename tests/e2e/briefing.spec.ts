@@ -99,6 +99,7 @@ test("a missing source is not a quiet factory", async ({ page }) => {
   await expect(brief.getByRole("button", { name: "Затвори" })).toBeInViewport();
   await expect(page.getByTestId("briefing")).toContainText("Бордът не се чете.");
   await expect(page.getByTestId("briefing")).not.toContainText("Нищо ново");
+  await expect(page.getByTestId("briefing").getByText("Непълни данни", { exact: true })).toHaveCount(0);
 });
 
 test("planted: two stalled tasks, current work excluded, Explain is an unsent support draft", async ({ page }) => {
@@ -270,7 +271,11 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   }
   await strip.locator('[data-score="agents"]').press("Enter");
   const list = page.getByTestId("score-agents");
-  await expect(list.locator("li")).toHaveCount(52);await expect(list).toContainText("Със скор: 51 от 52");
+  await expect(list.locator("li")).toHaveCount(28);
+  await list.getByRole("button", { name: "Следваща страница" }).click();
+  await expect(list.locator("li")).toHaveCount(27);
+  await expect(list).toContainText("26–49 от 49");
+  await expect(list).toContainText("Със скор: 51 от 52");
   await expect(list.locator("[data-lowest] li")).toHaveText([/Агент 0$/, /Агент 10$/, /Агент 20$/]);
   await expect(panel.locator("time")).toHaveAttribute("datetime", auditAt);
   await expect(list.locator("li").filter({ hasText: "Проверител" })).toContainText("Няма скор");
@@ -278,6 +283,9 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   await page.screenshot({ animations: "disabled", path: `test-results/shots/score-panel-${width}.png` });
   await list.getByRole("textbox").fill("Агент 50"); await expect(list.locator("li")).toHaveCount(1);
   await expect(list).toContainText("10 / 10");
+  await list.getByRole("button", { name: "Изчисти търсенето" }).click();
+  await expect(list.getByRole("textbox")).toBeFocused();
+  await expect(list.locator("li")).toHaveCount(28);
   await panel.getByRole("button", { name: "Затвори" }).click();
   await openProfile(page);
   await page.getByRole("button", { name: "Табло", exact: true }).click();

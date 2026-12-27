@@ -8,7 +8,9 @@ test("each system answers \"can I go back\", with the details behind a tap", asy
   await expect(way).toContainText("Връщането е изпробвано само преди последния архив");
   await expect(way).toHaveAttribute("data-way", "untested");
   await way.locator("summary").click();
-  await expect(way).toContainText("Backup machine");
+  await expect(way).toContainText("Архив на машина");
+  await expect(way).toContainText("Видян в отчета");
+  await expect(way).toContainText("а не кога е изпробвано връщане");
   await expect(way).toContainText("8,4 GB");
   await page.screenshot({ path: "test-results/shots/backups-375.png", fullPage: true });
   for (const [id, answer] of [["register", "untested"], ["corpus", "none"], ["coolify", "unknown"]]) {

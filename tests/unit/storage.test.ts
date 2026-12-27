@@ -34,6 +34,17 @@ it("ignores legacy Baalda note data and derives direct counts from validated fol
   expect(JSON.stringify(store.storage)).not.toContain(hidden);
 });
 
+it("a missing catalogue group is not a measured zero or proof of read access", () => {
+  for (const id of ["brain", "corpus", "coolify"] as const) {
+    expect(view(id, { groups: [] }).summary).toMatchObject({ status: "unreadable", count: null });
+  }
+  expect(view("register", registerInventory([], [], false)).summary).toMatchObject({ status: "ok", count: 0 });
+  const legacy = view("vault", { groups: [{ name: "Сейф", count: 2, items: [{ name: hidden }, { name: "Mail", category: "smtp" }] }] });
+  expect(legacy.summary).toMatchObject({ status: "partial", count: 2, reason: expect.stringContaining("1 от 2") });
+  expect(legacy.groups[0]?.items).toEqual([{ name: "Mail", category: "smtp" }]);
+  expect(JSON.stringify(legacy)).not.toContain(hidden);
+});
+
 it("an unavailable bank list is not a genuine zero", () => {
   expect(view("brain", brainInventory({ banks: [], total: 0 })).summary).toMatchObject({ status: "ok", count: 0 });
   expect(view("brain", brainInventory({ error: hidden, banks: [] })).summary).toMatchObject({ status: "unreadable", count: null });

@@ -37,6 +37,7 @@ Live OS asks at most once every 20 seconds, and only while someone has the site 
 | `label` | yes | Shown name, up to 60 characters. The map shows two lines of it, the details show all. Not needed for the 14 known systems: they keep their own names. |
 | `kind` | no | `system` `agent` `bot` `model` `mcp` `client` `script` `service` `host` `store` `skill`. Anything else shows as "Друго". |
 | `state` | yes | `ok`, `blocked` (a real problem, red) or `stopped` (off, not a failure for optional systems). CORE stops become blocked except for Nod and OpenMausBot; explicit CORE removal is a failure. |
+| `powerGap` | no | Reason only for fresh `power:unknown`: `source` (no current guest inventory), `link` (no current gateway inventory), `name`, `binding`, `ambiguous`, `host` (not confirmed online), `state`, `confirm_start` or `confirm_stop` (awaiting a second reading). No guest IDs, host names or diagnostic payloads. Does not change routing. |
 | `power`, `garageId` | no | `running`, `stopped` or `unknown` from the [VM checks](../collector/README.md#2d-garage). Unknown power does not move a node. Only the linked stopped representative with `garageId === id` counts. Companions use its ID. |
 | `observedAt` | yes | **When this item was really checked**, not when the file was written. Older than 3 minutes shows as "Неизвестно". |
 | `active` | no | `true` only if there was real traffic since the last snapshot. Drives the cobalt colour and the pulse. |

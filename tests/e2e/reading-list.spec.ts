@@ -69,6 +69,9 @@ test("a lesson has a real end and only its explicit safe source opens in another
 
 test("an explicit test may be filtered; the alarm counter and critical event remain", async ({ page }) => {
   await show(page, "alerts", [{ title: "[Test] Проба", level: "attention" }, { title: "[Test] Критичен", level: "blocked" }]);
+  const current = page.getByRole("link", { name: /Критични сега:/ });
+  await expect(current).toHaveAttribute("href", "/channels/diagnostics");
+  await expect(current).toContainText("Researcher");
   const count = page.locator("[data-alarms]");
   await expect(count).toContainText("2 аларми");
   await page.getByLabel(/Скрий маркираните тестове/).check();
