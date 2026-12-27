@@ -241,6 +241,16 @@ const SHAPES: Record<string, ReactNode> = {
       </g>
     </>
   ),
+  // Two terminals sharing a single workstation, regardless of the number of coding gateways.
+  "factory/unassigned": <>
+    <Box x={-37} y={-28} w={65} d={52} h={6} />
+    <Box x={-30} y={-14} z={6} w={56} d={7} h={42} />
+    <OnLeft x={-25} y={-7} z={15} w={46} h={28} />
+    <path d={`M${P(-18, -7, 36)} L${P(-9, -7, 29)} L${P(-18, -7, 22)} M${P(-3, -7, 22)} L${P(11, -7, 22)}`} stroke="white" strokeWidth={4} fill="none" />
+    <Box x={-19} y={4} z={6} w={36} d={12} h={3} />
+    <Box x={-36} y={-23} z={6} w={12} d={37} h={32} />
+    <OnLeft x={-34} y={14} w={8} z={28} h={4} />
+  </>,
   "factory/codeden": [-1, 0, 1].map((i) => {
     const x = 23 * i - 11, h = 32 - 8 * i;
     return <g key={i}>

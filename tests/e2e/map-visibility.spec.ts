@@ -67,6 +67,12 @@ test("375px: only map systems have switches, choices survive a new session, hidd
   await expect(page.locator("[data-coding-agent]")).toHaveCount(50);
   await page.getByRole("searchbox").fill("Тест 0");
   await expect(page.locator('[data-coding-agent="worker-0"]')).toBeVisible();
+  await page.keyboard.press("Escape");
+  await building("factory/unassigned").click();
+  await expect(page.locator("[data-coding-agent]")).toHaveCount(40);
+  await page.getByRole("searchbox").fill("Тест 0");
+  await page.locator('[data-coding-agent="worker-0"]').click();
+  await expect(page.getByTestId("coding-facts")).toContainText("Не се чете");
   const other = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {
     await login(other, site);

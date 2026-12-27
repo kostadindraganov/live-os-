@@ -27,18 +27,24 @@ Archestra: no manual list. A gateway in personal scope without a read grant for 
 account is not visible to it and cannot be invented: create new gateways with organization
 read/use grants (or grant the collector account read) and they appear within a minute.
 
-What the map can and cannot say: agents, gateways, combos and TrueForge agents are "Изправно" when the system lists them.
+A gateway listing alone is not proof that its VM or a coding session is running.
 Archestra, 9Router and TrueForge do not report whether an agent or model really answers. MCP servers and Coolify apps do carry a health state.
 
 ## Coding agents
 
-`/api/agents` is read on the existing one-minute cycle. No new endpoint, grant, probe or write.
+Stage 1 is read-only: no VM script or new permission. For each coding worker use **one dedicated Archestra MCP gateway**. Set `codingAgentId` to a stable unique identifier, `codingType` to the CLI name (e.g. `Pi CLI`) and `machine` to the exact VM hostname. These are inventory labels, not proof of origin: **Непотвърден произход**. Never put secrets, paths or IP addresses in them.
 `coding.mts` reads these optional fields directly, from metadata or from key/value labels:
 
 - Set `factory` on the gateway or agent: `codeden` (also `kokimoto-SF`, `CODE-FACTORY`) or `marshal` (`Kokimoto Factory`). `codingType` is the display group, e.g. `Claude Code`. Explicit ownership beats the fallback.
-- The five exact legacy aliases `sf-claude`, `sf-codex`, `sf-opencode`, `sf-cursor`, `sf-agy` belong to CodeDen. Any other `sf-` name only suggests coding. Unrecognised ownership and coding workers without a home go to **Неразпределени**, never another building. Ordinary clients still stand on their own.
+- The five exact legacy aliases `sf-claude`, `sf-codex`, `sf-opencode`, `sf-cursor`, `sf-agy` belong to CodeDen. Any other `sf-` name only suggests coding. Unrecognised ownership and coding workers without a home go to **Кодери по машини**, never another building. Ordinary clients still stand on their own.
 - If both records exist, use the same `codingAgentId` or an explicit `gatewayId` / `gatewaySlug` on the agent or `agentId` on the gateway. An exact shared ID or slug also works. A type alone never merges two workers. Both callers resolve to the agent in the log; only one row and the later `lastUsedAt` are shown.
 - Do not set `factoryStatus`: it is not proof of machine power. Stopping an individual worker does not park the building.
+
+### Stage 1 evidence and limits
+
+- A real `tools/call` or a directly reported call/session timestamp within five minutes is work. Process `busy`, `running`, `tools/list`, and [`lastUsedAt`](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/types/agent.ts#L221-L227) alone are not. The existing 100-call log is a window, not every local CLI action. The latest confirmed time survives its event leaving the window. No permissions bypass: calls missing from that window are not inferred.
+- Only unambiguous measurements from [agent usage](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/types/usage-statistics.ts#L311-L354) are attributed. Do not divide shared costs, join by type, treat a null agent ID as a gateway or invent zeros. `subscriptionCost` is an estimate at API prices, separate from `billedCost`. No CLI-local burn is inferred.
+- The main list remains `includeTools=false`. Per minute, at most eight dedicated gateways rotate through [one ID-filtered read](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/agent.ts#L233-L243) and [gateway skill assignments](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/types/agent-skill.ts#L160-L171), with a shared two-second deadline. Only mapped MCP catalogue names and skill names are shown. Warm-up for 50 gateways: up to seven cycles for these details, not for discovery. Cache in memory only, expiring after ten minutes. Missing permissions or unsupported responses mean **Не се чете**. No tool/prompt bodies or configurations are forwarded. A parked coding VM is one garage entry; its agents are still searchable.
 
 ## 2D garage
 
@@ -78,7 +84,7 @@ about our key always wins. Only when they say nothing and `ARCHESTRA_COLLECTOR_R
 
 A successful read is not proof of coverage. The site shows the events even with unknown scope and does not declare the log clear.
 `log:admin` and `guardrailsLog:admin` allow broader access to log content. Do not add them just to remove a warning.
-The agent list requests `includeTools=false` and uses only `toolsCount`. Tool names are not part of profiles or cached rows.
+The discovery list requests `includeTools=false`. See the bounded, coding-only projection above. Tool names are not part of profiles or cached rows.
 See upstream [agents](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/agent.ts#L302-L310),
 [tool calls](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/mcp-tool-call.ts)
 and [Guardrails](https://github.com/archestra-ai/archestra/blob/16e227a69909586bba284be2b240dc81fdb5c1df/platform/backend/src/routes/openappa-external-consults/openappa-external-consults.routes.ts#L138).

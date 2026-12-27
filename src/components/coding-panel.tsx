@@ -1,6 +1,6 @@
 "use client";
 
-import { Bot, ChevronRight, Search, X } from "lucide-react";
+import { ArrowLeft, Bot, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { factoryView, type FactoryView } from "@/lib/coding";
 import type { NodeView } from "@/lib/contract";
@@ -17,7 +17,7 @@ function Roster({ view, select }: { view: FactoryView; select: Select }) {
   const figures = new Set(view.members.slice(0, MAX_PEGS));
   const priority = view.members.filter((m) => m.priority);
   const types = Map.groupBy(view.members.filter((m) => !m.priority), (m) => m.node.codingType ?? "Други");
-  const rows = (members: FactoryView["members"], showType = false) => (
+  const rows = (members: FactoryView["members"]) => (
     <ul className="divide-y divide-edge">{members.map((m) => {
       const { node, label, state, working } = m;
       return <li key={node.id}>
@@ -26,9 +26,9 @@ function Roster({ view, select }: { view: FactoryView; select: Select }) {
           {figures.has(m) && <span className="hidden sm:block" data-figure=""><Tile Icon={Bot} className="size-10" color={glazeOf(view.node.id)} /></span>}
           <span className="min-w-0 flex-1">
             <span className="block font-bold wrap-anywhere">{node.label}</span>
-            <span className={`flex items-center gap-1.5 ${state === "blocked" ? "font-semibold text-blocked-deep" : working ? "text-cobalt" : "text-soft"}`}>
+            <span className={`flex flex-wrap items-center gap-1.5 ${state === "blocked" ? "font-semibold text-blocked-deep" : working ? "text-cobalt" : "text-soft"}`}>
               <StateMark state={state} active={working} className="size-4" />{label}
-              {showType && <span className="font-normal text-soft wrap-anywhere">· {node.codingType}</span>}
+              <span className="rounded-md bg-hollow px-1.5 text-base font-semibold text-soft wrap-anywhere">{node.codingType ?? "Не се чете"}</span>
             </span>
           </span>
           <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
@@ -37,8 +37,18 @@ function Roster({ view, select }: { view: FactoryView; select: Select }) {
       </li>;
     })}</ul>
   );
+  if (view.node.factory === "unassigned") {
+    // Sorted members feed insertion order: a machine with a problem is itself first.
+    const machines = Map.groupBy(view.members, (m) => m.node.machine?.toLowerCase() ?? "");
+    return [...machines].map(([machine, members]) => <section key={machine} className="mt-4" data-machine={machine}>
+      <h4 className="flex items-center justify-between gap-2 border-b border-edge pb-1 text-lg font-bold wrap-anywhere">
+        {members[0]?.node.machine ?? "Машина: Не се чете"}<span className="num font-normal text-soft">{members.length}</span>
+      </h4>
+      {rows(members)}
+    </section>);
+  }
   return <>
-    {priority.length > 0 && <div className="mt-2">{rows(priority, true)}</div>}
+    {priority.length > 0 && <div className="mt-2">{rows(priority)}</div>}
     {[...types].map(([type, members]) => <div key={type} className="mt-4">
       <h4 className="border-b border-edge pb-1 font-bold wrap-anywhere">{type} <span className="font-normal text-soft">
         {priority.some((m) => m.node.codingType === type) && "· още "}<span className="num">{members.length}</span>
@@ -48,7 +58,7 @@ function Roster({ view, select }: { view: FactoryView; select: Select }) {
   </>;
 }
 
-/** A building opens just its roster. The filter searches all working buildings and the unassigned queue in one panel. */
+/** A building opens just its roster. The filter includes parked and hidden factories too. */
 export function CodingPanel({ node, select }: { node?: NodeView; select: Select }) {
   const tree = useTree();
   const now = useLive((s) => s.now);
@@ -57,11 +67,15 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
   const field = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase("bg");
-  const groups = (node ? [node] : tree.top).flatMap((n) => {
+  const machine = node?.kind === "host" && node.parentId === "factory/unassigned";
+  // A search started from the shared icon also finds workers in hidden factories, without counting them on the icon.
+  const all = !node || (node.factory === "unassigned" && !!query);
+  const sources = all ? tree.top : machine ? tree.top.filter((n) => n.factory === "unassigned") : [node];
+  const groups = sources.flatMap((n) => {
     const view = factoryView(tree, n, now);
     if (!view) return [];
-    const members = view.members.filter(({ node: agent }) =>
-      `${n.label} ${n.about ?? ""} ${agent.codingType} ${agent.label}`.toLocaleLowerCase("bg").includes(query));
+    const members = view.members.filter(({ node: agent }) => (!machine || agent.garageId === node.id) &&
+      [n.label, n.about, agent.codingType, agent.label, agent.machine].join(" ").toLocaleLowerCase("bg").includes(query));
     return members.length || !query ? [{ ...view, members }] : [];
   }).sort((a, b) => (a.members[0]?.rank ?? 4) - (b.members[0]?.rank ?? 4) || (b.members[0]?.at ?? 0) - (a.members[0]?.at ?? 0));
   const matches = groups.reduce((n, group) => n + group.members.length, 0);
@@ -73,7 +87,10 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     else if (title.current && title.current.getBoundingClientRect().top < 0) title.current.scrollIntoView({ block: "nearest" });
   }, []);
 
-  return <section aria-labelledby="node-title" className="reveal sheet p-4 sm:p-6" data-testid="coding-panel">
+  return <section aria-labelledby="node-title" className="coding-screen reveal sheet p-4 sm:p-6" data-testid="coding-panel">
+    <button type="button" className="coding-back -mt-2 flex min-h-11 items-center gap-2 font-semibold lg:hidden" onClick={() => select(null)}>
+      <ArrowLeft aria-hidden="true" className="size-5" />Назад
+    </button>
     <div className="flex items-start justify-between gap-2">
       <h2 id="node-title" tabIndex={-1} ref={title} className="scroll-mt-24 text-2xl leading-tight font-bold wrap-anywhere outline-none">
         {node?.label ?? "Кодиращи агенти"}
@@ -83,22 +100,27 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
       </button>
     </div>
     {node?.about && <p className="text-soft">{node.about}</p>}
-    {linked && <button type="button" onClick={() => select("archestra")} className="min-h-11 font-semibold underline underline-offset-4">Връзка с Archestra</button>}
+    {node?.factory === "unassigned" && <button type="button" className="min-h-11 font-semibold underline underline-offset-4"
+      onClick={() => window.history.pushState(null, "", "/?view=coding")}>Всички кодиращи агенти</button>}
+    {linked && node?.factory !== "unassigned" && <button type="button" onClick={() => select("archestra")} className="min-h-11 font-semibold underline underline-offset-4">Връзка с Archestra</button>}
     <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-edge pl-3 focus-within:border-ink">
       <Search className="size-5 shrink-0 text-soft" aria-hidden="true" />
-      <input ref={field} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Търси по име или тип"
+      <input ref={field} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Име, машина или тип"
         aria-label="Търси кодиращ агент" className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-soft [&::-webkit-search-cancel-button]:hidden" />
       {search && <button type="button" className="grid size-11 place-items-center" onClick={() => { setSearch(""); field.current?.focus(); }} aria-label="Изчисти търсенето"><X aria-hidden="true" className="size-5" /></button>}
     </div>
     <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : !matches ? "Няма отчетени агенти." : null}</p>
     {groups.map((view) => <div key={view.node.id} data-roster={view.node.factory} className="mt-4">
-      <h3 className={node ? "sr-only" : "text-xl font-bold"}>{node ? "Кодиращи агенти" :
+      <h3 className={all ? "text-xl font-bold" : "sr-only"}>{!all ? "Кодиращи агенти" :
         <button type="button" onClick={() => select(view.node.id)} className="flex min-h-11 w-full items-center justify-between gap-2 hover:underline">
           {view.node.label}<ChevronRight aria-hidden="true" className="size-5" />
         </button>}</h3>
-      <p className="flex items-center gap-2 font-semibold tabular-nums"><StateMark state={view.mark} active={view.working} />
+      {view.node.factory === "unassigned" ? <p className="font-semibold tabular-nums">
+        {view.members.length} общо · {view.members.filter((m) => m.working).length} работят
+        <span className="block font-normal text-soft">Непотвърден произход · по етикетите в Archestra</span>
+      </p> : <p className="flex items-center gap-2 font-semibold tabular-nums"><StateMark state={view.mark} active={view.working} />
         {view.problems ? view.label : `${view.label} · Агенти: ${view.total}`}
-      </p>
+      </p>}
       {view.node.power === "running" && view.members.every((m) => m.state === "unknown") &&
         <p className="text-soft">Машината работи. Няма данни за агентите.</p>}
       <Roster view={view} select={select} />
