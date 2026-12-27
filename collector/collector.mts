@@ -4,6 +4,7 @@ import { GarageRouting, type GarageMemory, type Guest } from "./garage.mts";
 import { machineBackups } from "./backups.mts";
 import { STORAGE_ROOTS, type StorageSnapshot } from "../src/lib/storage.ts";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { OmniGraphMeter, type GraphMemory } from "./omnigraph.mts";
 import { History, type HistoryMemory } from "./history.mts";
 import { type Change, Changes, type ChangesMemory } from "./changes.mts";
 import { readAudit, readAuditGateway } from "./audit.mts";
@@ -98,6 +99,7 @@ export class Collector {
   private readonly garage = new GarageRouting();
   private readonly codingGrants = new CodingGrants();
   private readonly history = new History();
+  private readonly graphs = new OmniGraphMeter();
   private readonly answers = new AnswerChecks();
   private lastMade = 0;
   private readonly certificates: Certificates;
@@ -191,7 +193,7 @@ export class Collector {
       const measuring = source.name === "pillars" ? { from: Date.now(), to: Infinity } : null;
       if (measuring) this.ownCalls = [...this.ownCalls.slice(-9), measuring];
       try {
-        const reading = await source.read().finally(() => { if (measuring) measuring.to = Date.now(); });
+        const reading = await source.read();
         if (source.name === "proxmox") guests = reading.guests;
         for (const root of STORAGE_ROOTS) {
           const read = reading.storage?.[root];
@@ -203,6 +205,9 @@ export class Collector {
             return items.length === group.items.length ? group : { ...group, items, gap: "limited" as const };
           });
           storage[root] = { checkedAt: startedAt, groups, gap: groups.length < read.groups.length ? "limited" : read.gap };
+        }
+        if (measuring && archestra && storage.omnigraph) {
+          storage.omnigraph.graphStats = await this.graphs.read(archestra, this.config.gatewaySlug, storage.omnigraph, now).catch(() => null);
         }
         let logScope: LogScope | undefined;
         if (archestra && (source.sight === "actions" || source.sight === "guardrails")) {
@@ -221,6 +226,8 @@ export class Collector {
         }
         this.memory.set(source.name, { ...before, fails: before.fails + 1, trouble, failingSince: before.failingSince ?? startedAt });
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
+      } finally {
+        if (measuring) measuring.to = Date.now();
       }
     }));
     const freshRows = (name: string) => {
@@ -465,7 +472,7 @@ export class Collector {
     if (!this.config.stateFile) return false;
     try {
       const next = `${this.config.stateFile}.new`;
-      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, garage: this.garage.saved, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)), answers: this.answers.memory }), { mode: 0o600 });
+      writeFileSync(next, JSON.stringify({ lastMade: this.lastMade, memory: [...this.memory], changes: this.changes.memory, garage: this.garage.saved, graphs: this.graphs.saved, history: this.history.saved, ownCalls: this.ownCalls.filter((c) => Number.isFinite(c.to)), answers: this.answers.memory }), { mode: 0o600 });
       renameSync(next, this.config.stateFile);
       return true;
     } catch {
@@ -477,13 +484,14 @@ export class Collector {
   private restore(): void {
     if (!this.config.stateFile) return;
     try {
-      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; garage?: GarageMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[]; answers?: AnswerMemory };
+      const saved = JSON.parse(readFileSync(this.config.stateFile, "utf8")) as { lastMade: number; memory: [string, Memory][]; changes?: ChangesMemory; garage?: GarageMemory; graphs?: GraphMemory; history?: HistoryMemory; ownCalls?: { from: number; to: number }[]; answers?: AnswerMemory };
       for (const [name, memory] of saved.memory) {
         // Drop old profile lists before the first poll, including when the upstream stays offline.
         for (const row of memory.rows) if ("toolNames" in row) delete row.toolNames;
         this.memory.set(name, { ...EMPTY, ...memory });
       }
       this.garage.restore(saved.garage);
+      this.graphs.restore(saved.graphs);
       this.changes.restore(saved.changes);
       this.history.restore(saved.history);
       this.ownCalls = saved.ownCalls ?? [];

@@ -3,11 +3,12 @@
 import { ChevronDown, ChevronRight, Clock, Database, FolderSearch, HardDrive, History, type LucideIcon, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { sizeText } from "@/lib/backups";
-import { ageText } from "@/lib/state";
+import { ageText, stateOf } from "@/lib/state";
 import { STORAGE_STATUS_LABEL, type StorageItem, type StorageView } from "@/lib/storage";
 import { type Shelf, counted, shelves } from "@/lib/store-tree";
 import { useLive, usePolling, useTree } from "./live-store";
 import { Num } from "./num";
+import { OmniGraphDetails } from "./omnigraph";
 
 type Group = StorageView["groups"][number];
 const UNITS = { rows: "редове", nodes: "възли", facts: "факти", documents: "документи", notes: "бележки" };
@@ -100,8 +101,18 @@ function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: 
 export function StorageDetails({ id, rest, onSelect }: { id: string; rest: ReactNode; onSelect: (id: string) => void }) {
   const now = useLive((s) => s.now);
   const [view, setView] = useState<StorageView | null>();
-  usePolling<StorageView>(`/api/storage?nodeId=${encodeURIComponent(id)}`, setView, true);
-  const shelf = shelves(useTree(), id, now);
+  // Only a local cached view; even at the slow preference, leave time for the shared 20-second cache.
+  const graph = id === "omnigraph" || id.startsWith("omnigraph/graph/");
+  usePolling<StorageView>(`/api/storage?nodeId=${encodeURIComponent(id)}`, setView, true, graph ? 30_000 : undefined);
+  const tree = useTree();
+  const online = useLive((s) => s.online && s.status.source.state === "ok");
+  const omni = tree.byId.get("omnigraph");
+  const offline = !online || !omni || stateOf(omni, now) !== "ok";
+  if (graph && view !== undefined &&
+      (offline || !view || view.graphStats !== undefined || view.summary.status === "stale" || view.summary.status === "unreadable")) {
+    return <OmniGraphDetails view={view} now={now} offline={offline} />;
+  }
+  const shelf = shelves(tree, id, now);
   const plain = counted(shelf) ? <div data-shelves className="mt-6"><h3 className="text-xl font-bold">Какво има вътре</h3><div className="mt-2 border-y border-edge"><Shelves list={shelf} onSelect={onSelect} /></div></div> : rest;
   if (!view) return <><p role="status" className="mt-6 text-soft">{view === null ? "Подробностите за хранилището не се заредиха. Опитваме пак сами." : "Чета какво има вътре…"}</p>{plain}</>;
 

@@ -47,6 +47,9 @@ export default defineConfig({
   reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : [["list"]],
   use: { baseURL: "http://localhost:3101", locale: "bg-BG", timezoneId: "Europe/Sofia", trace: "retain-on-failure" },
   webServer: [
+    // Isolate the five-minute graph timeline from the other private storage tests.
+    { command: "node tests/e2e/fake-source.mjs 3199", url: "http://localhost:3199/ready", reuseExistingServer: false },
+    app(3129, { LIVEOS_DATA_MODE: "live", ARCHESTRA_STATUS_URL: "http://localhost:3199/status", ARCHESTRA_READ_KEY: "e2e-read-key", LIVEOS_BOARD_ORIGIN: "https://board.invalid" }),
     // Owner preferences must not leak into any other spec's database or source.
     { command: "node tests/e2e/fake-source.mjs 3197", url: "http://localhost:3197/ready", reuseExistingServer: false },
     app(3127, { LIVEOS_DATA_MODE: "live", ARCHESTRA_STATUS_URL: "http://localhost:3197/status", ARCHESTRA_READ_KEY: "e2e-read-key" }),
