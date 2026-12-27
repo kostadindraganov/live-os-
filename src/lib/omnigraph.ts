@@ -1,5 +1,8 @@
 /** Only this fixed inventory may be requested. The private graph has no journal or metadata drill-down. */
 export const GRAPHS = ["agent-work", "engineering", "brain", "archive"] as const;
+// Codes only. Never relay messages or metadata from a failed request.
+export const GRAPH_ISSUES = ["discovery", "catalogue", "snapshot", "journal", "denied", "timeout", "offline", "invalid", "pending"] as const;
+export type GraphIssue = typeof GRAPH_ISSUES[number];
 export type GraphName = typeof GRAPHS[number];
 export const GRAPH_POLL = 5 * 60_000;
 export const GRAPH_STALE = GRAPH_POLL + 60_000;

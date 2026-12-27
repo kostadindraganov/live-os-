@@ -3,7 +3,7 @@ import type { DataMode, SourceHealth, SourceNode } from "@/lib/contract";
 import { MAX_CLOCK_SKEW_MS, STALE_AFTER_MS } from "@/lib/state";
 import { STORAGE_GAPS, STORAGE_ROOTS, type StorageGap, type StorageList, type StorageRoot,
   type StorageSnapshot, type StorageStatus, type StorageView } from "@/lib/storage";
-import { GRAPH_STALE } from "@/lib/omnigraph";
+import { GRAPH_ISSUES, GRAPH_STALE, type GraphIssue } from "@/lib/omnigraph";
 import { readGraphStats } from "./omnigraph";
 import { storageName } from "./storage-name";
 import { scrub } from "./scrub";
@@ -90,14 +90,17 @@ export function readStorage(raw: unknown, latest: number, nodes: ReadonlyMap<str
     out[root] = { checkedAt: new Date(checked).toISOString(), groups, gap };
     if (root === "omnigraph") {
       const pillar = nodes.get(root);
-      const values = (raw as { omnigraph?: { graphStats?: unknown } }).omnigraph?.graphStats;
+      const payload = (raw as { omnigraph?: { graphStats?: unknown; graphIssue?: unknown } }).omnigraph;
+      const values = payload?.graphStats;
+      const issue = z.enum(GRAPH_ISSUES).safeParse(payload?.graphIssue).data;
       const stopped = nodes.size && (!pillar || pillar.state !== "ok" || pillar.power === "stopped" || latest - Date.parse(pillar.observedAt) > STALE_AFTER_MS);
       const stats = values !== undefined && !stopped && !gap ? readGraphStats(values, latest) : null;
       if (stopped || (values !== undefined && !stats)) {
-        out[root] = { checkedAt: new Date(checked).toISOString(), groups: [], gap: gap ?? "unreadable", graphStats: null };
+        out[root] = { checkedAt: new Date(checked).toISOString(), groups: [], gap: gap ?? "unreadable", graphStats: null,
+          graphIssue: stopped ? undefined : issue, listedGraphs: stopped || gap ? undefined : groups[0]?.count ?? undefined };
         continue;
       }
-      if (stats) out[root].graphStats = stats;
+      if (stats) { out[root].graphStats = stats; out[root].graphIssue = issue; }
       for (const g of groups) g.items = g.items.map((item) => {
         const row = stats?.graphs.find((r) => item.nodeId === `omnigraph/graph/${r.id}`);
         if (item.nodeId === "omnigraph/graph/brain") return { name: "brain", nodeId: item.nodeId,
@@ -134,6 +137,18 @@ const sum = (values: (number | null | undefined)[]) => {
   return Number.isSafeInteger(total) ? total : null;
 };
 
+const GRAPH_REASON: Record<GraphIssue, string> = {
+  discovery: "Няма разпознати графове от omnigraph__graphs.",
+  catalogue: "Списъкът с инструменти (tools/list) не се прочете докрай.",
+  snapshot: "В шлюза на колектора липсва omnigraph__snapshot. Броят възли и връзки е неизвестен.",
+  journal: "В шлюза на колектора липсва omnigraph__commits_list. Записванията са неизвестни.",
+  denied: "Archestra отказа достъп при измерването.",
+  timeout: "Времето за измерване изтече. Показваме само получените данни.",
+  offline: "Няма връзка с източника на статистиката.",
+  invalid: "Отговорът за статистиката не съдържа разпознаваеми данни.",
+  pending: "Изчакваме следващото измерване. Статистиката се проверява през пет минути.",
+};
+
 export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode, health: SourceHealth, now: number): StorageView {
   const root = storageRoot(nodeId)!;
   const [source, unit, about] = INFO[root];
@@ -150,7 +165,8 @@ export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode
     const stats = read.graphStats;
     if (!stats || now - Date.parse(stats.checkedAt) > GRAPH_STALE) {
       result.graphStats = null;
-      summary.reason = "Не се чете: няма актуална статистика от OmniGraph през Archestra.";
+      const listed = nodeId === root && read.listedGraphs !== undefined ? `Открити графове: ${read.listedGraphs}. ` : "";
+      summary.reason = listed + (read.graphIssue ? GRAPH_REASON[read.graphIssue] : "Няма актуална статистика от OmniGraph през Archestra.");
       return result;
     }
     const graphs = nodeId === root ? stats.graphs : stats.graphs.filter((g) => `omnigraph/graph/${g.id}` === nodeId);
@@ -162,7 +178,8 @@ export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode
       summary.status = !good.length ? "unreadable" : good.length !== graphs.length || good.some((g) => g.id !== "brain" && !g.writes) ? "partial" : "ok";
       summary.count = nodeId === root ? good.length || null : graphs[0]?.counts?.nodes ?? null;
       if (nodeId !== root) summary.unit = "възли";
-      summary.reason = summary.status === "ok" ? null : "Не всички графове и дневници се четат през Archestra.";
+      summary.reason = summary.status === "ok" ? null : read.graphIssue && nodeId === root
+        ? GRAPH_REASON[read.graphIssue] : "Не всички графове и дневници се четат през Archestra.";
       return result;
     }
   }

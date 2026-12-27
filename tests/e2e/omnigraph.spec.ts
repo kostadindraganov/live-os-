@@ -13,9 +13,10 @@ test("OmniGraph · real collector, authenticated sidebar, first day, new receipt
   const lab = await omniSource(start);
   try {
     let collector = lab.collector();
-    const publish = async (at: number) => {
+    const publish = async (at: number, unknownMachine = false) => {
       await collector.cycle(at);
       const snapshot = JSON.parse(collector.documents!.status);
+      if (unknownMachine) snapshot.nodes.find((n: { id: string }) => n.id === "omnigraph").power = "unknown";
       expect((await request.post(`${source}/documents`, { data: { "/status": snapshot } })).ok()).toBe(true);
       return snapshot.generatedAt;
     };
@@ -91,6 +92,19 @@ test("OmniGraph · real collector, authenticated sidebar, first day, new receipt
     await page.setViewportSize({ width: 1440, height: 900 });
     await pageFit();
     await page.getByTestId("node-panel").screenshot({ path: "test-results/shots/omni-desktop.png" });
+    // A pending VM check is not an outage of the separate graph API.
+    await show(await publish(Date.now(), true));
+    await expect(page.locator('[data-node="omnigraph"]')).toHaveAttribute("data-state", "unknown");
+    await expect(work).toContainText("39 възли");
+    lab.data.missing = true;
+    collector = lab.collector();
+    await show(await publish(Date.now()));
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect(panel).toContainText("Открити графове: 4");
+    await expect(panel).toContainText("omnigraph__snapshot");
+    await expect(panel).not.toContainText(/39 възли|sync-worker|WorkItem/);
+    await pageFit();
+    await panel.screenshot({ path: "test-results/shots/omni-tool-375.png" });
     lab.data.stopped = true;
     await show(await publish(Date.now()));
     await page.setViewportSize({ width: 375, height: 812 });

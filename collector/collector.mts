@@ -207,7 +207,9 @@ export class Collector {
           storage[root] = { checkedAt: startedAt, groups, gap: groups.length < read.groups.length ? "limited" : read.gap };
         }
         if (measuring && archestra && storage.omnigraph) {
-          storage.omnigraph.graphStats = await this.graphs.read(archestra, this.config.gatewaySlug, storage.omnigraph, now).catch(() => null);
+          const sample = storage.omnigraph;
+          sample.graphStats = await this.graphs.read(archestra, this.config.gatewaySlug, sample, now).catch(() => null);
+          sample.graphIssue = this.graphs.issue;
         }
         let logScope: LogScope | undefined;
         if (archestra && (source.sight === "actions" || source.sight === "guardrails")) {

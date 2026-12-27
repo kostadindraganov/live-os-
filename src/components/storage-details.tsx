@@ -3,7 +3,7 @@
 import { ChevronDown, ChevronRight, Clock, Database, FolderSearch, HardDrive, History, type LucideIcon, TriangleAlert } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { sizeText } from "@/lib/backups";
-import { ageText, stateOf } from "@/lib/state";
+import { ageText, isStale } from "@/lib/state";
 import { STORAGE_STATUS_LABEL, type StorageItem, type StorageView } from "@/lib/storage";
 import { type Shelf, counted, shelves } from "@/lib/store-tree";
 import { useLive, usePolling, useTree } from "./live-store";
@@ -107,7 +107,8 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
   const tree = useTree();
   const online = useLive((s) => s.online && s.status.source.state === "ok");
   const omni = tree.byId.get("omnigraph");
-  const offline = !online || !omni || stateOf(omni, now) !== "ok";
+  // A missing independent VM/answer check is not a failed read. A stale, blocked or stopped source still wins.
+  const offline = !online || !omni?.observedAt || isStale(omni.observedAt, now) || omni.state !== "ok" || omni.power === "stopped";
   if (graph && view !== undefined &&
       (offline || !view || view.graphStats !== undefined || view.summary.status === "stale" || view.summary.status === "unreadable")) {
     return <OmniGraphDetails view={view} now={now} offline={offline} />;

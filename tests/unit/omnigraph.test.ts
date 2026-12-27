@@ -129,3 +129,46 @@ it("bounds the entire stats batch, not each read, when the upstream stalls", asy
   expect(view.summary).toMatchObject({ status: "unreadable", count: null });
   console.info(`OmniGraph stalled batch: ${ms} ms`);
 });
+
+
+it("recognises a second tools page and a JSON object envelope, never a near-match", async () => {
+  lab.data.paged = lab.data.wrapped = true;
+  const { stats } = await run().cycle(0);
+  expect(stats?.graphs.filter((g) => g.counts)).toHaveLength(4);
+  expect(lab.calls.every((c) => c.name.startsWith("omnigraph__"))).toBe(true);
+  expect(lab.calls).toHaveLength(7);
+});
+
+it("separates an absent tool, incomplete catalogue, explicit refusal and missing journal without raw responses", async () => {
+  const { cycle } = run();
+  lab.data.missing = true;
+  const first = await cycle(0);
+  expect(first.view.summary.reason).toContain("omnigraph__snapshot");
+  expect(first.view.summary.reason).toContain("Открити графове: 4");
+  expect(first.view.summary.count).toBeNull();
+  expect(lab.calls).toHaveLength(0);
+  expect((await cycle(60_000)).view.summary.reason).toEqual(first.view.summary.reason);
+  lab.data.paged = lab.data.loop = true;
+  const pages = lab.data.pages;
+  const loop = await cycle(GRAPH_POLL);
+  expect(loop.view.summary.reason).toContain("tools/list");
+  expect(lab.data.pages - pages).toBeLessThanOrEqual(5);
+  expect(JSON.stringify(loop.snap)).not.toContain("page-only-canary");
+  lab.data.missing = lab.data.paged = lab.data.loop = false;
+  lab.data.deny = true;
+  expect((await cycle(2 * GRAPH_POLL)).view.summary.reason).toContain("отказа");
+  lab.data.deny = lab.data.journals = false;
+  const partial = await cycle(3 * GRAPH_POLL);
+  expect(partial.view.summary).toMatchObject({ status: "partial", count: 4 });
+  expect(partial.view.summary.reason).toContain("omnigraph__commits_list");
+  lab.data.journals = true;
+  expect((await cycle(4 * GRAPH_POLL)).view.summary.reason).toBeNull();
+});
+
+it("keeps all four measurements when the first optional journal stalls", async () => {
+  lab.data.journalHang = true;
+  const { ms, view } = await run().cycle(0);
+  expect(ms).toBeLessThan(2000);
+  expect(view.summary).toMatchObject({ status: "partial", count: 4 });
+  expect(view.summary.reason).toContain("Времето за измерване изтече");
+});
