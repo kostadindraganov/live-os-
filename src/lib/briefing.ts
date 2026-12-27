@@ -12,6 +12,8 @@ export interface Briefing {
   at: number;
   lead: string;
   groups: BriefGroup[];
+  diagnosis: { at: string; critical: number; unconfirmed: number; stale: number; stopped: number; limited: boolean } | null;
+  sources: { changes: string | null; approvals: string | null; board: string | null };
   missing: string[];
   work: { at: string; origin: "board" | "notify"; partial: boolean; rows: StalledTask[] } | null;
 }

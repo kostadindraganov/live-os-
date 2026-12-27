@@ -60,7 +60,7 @@ export function SuppliesPanel({ close }: { close: () => void }) {
   }, []);
   return (
     <section aria-labelledby="supplies-title" data-testid="supplies" className="reveal sheet p-6">
-      <div className="flex items-start justify-between gap-2">
+      <div className="sticky top-0 z-10 flex items-start justify-between gap-2 bg-white py-1">
         <h2 id="supplies-title" ref={title} tabIndex={-1} className="scroll-mt-16 text-3xl leading-tight font-bold outline-none">Срокове и запаси</h2>
         <button type="button" onClick={close} aria-label="Затвори" className="-mt-1 -mr-2 grid size-12 shrink-0 place-items-center rounded-full hover:bg-hollow"><X aria-hidden="true" className="size-6" /></button>
       </div>

@@ -80,7 +80,7 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
     else if ((title.current?.getBoundingClientRect().top ?? 0) < 0) title.current?.scrollIntoView({ block: "nearest" });
   }, [id]);
   return <section className="reveal sheet p-5 sm:p-6" aria-labelledby="score-title" data-old={old} data-testid="score-panel">
-    <div className="flex items-start justify-between gap-3">
+    <div className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-white py-1">
       <h2 ref={title} tabIndex={-1} id="score-title" className="scroll-mt-16 text-3xl leading-tight font-bold outline-none">{id === "jarvis" ? "Muse / Jarvis" : LABELS[id]}</h2>
       <button type="button" onClick={close} className="-mt-2 -mr-2 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-hollow" aria-label="Затвори"><X className="size-6" aria-hidden="true" /></button>
     </div>

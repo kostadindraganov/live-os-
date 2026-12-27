@@ -21,7 +21,7 @@ const change = (dt: number): FeedItem => ({
 const work = { origin: "board", generatedAt: iso(), tasks: [], partial: false };
 const input = (): Parameters<typeof makeBriefing>[0] => ({
   visit: { since: T - 1000, opened: T - 100 },
-  status: { mode: "live", nodes: [], source: healthy, links: [], serverNow: iso() },
+  status: { mode: "live", nodes: [{ id: "hub", label: "Core", kind: "system", state: "ok", observedAt: iso(), parentId: null, issues: 0, active: false }], source: healthy, links: [], serverNow: iso() },
   feed: { items: [], source: healthy, work: readWork(work, T) },
   approvals: { mode: "live", serverNow: iso(), source: healthy, items: [] },
 });
@@ -53,6 +53,18 @@ describe("Докато ме нямаше", () => {
     const result = makeBriefing(x, T);
     expect(result.groups.map((g) => g.rows.map((r) => r.label))).toEqual([["Промяна -999"], ["Промяна -100"]]);
     expect(result.lead).toBe("Нови проблеми: 1");
+  });
+
+  it("includes current incidents outside the visit and marks an uncovered end of the feed", () => {
+    const x = input();
+    const row = x.status.nodes[0]!;
+    x.status.nodes = [{ ...row, id: "coolify", state: "blocked", observedAt: iso(-40_000) },
+      { ...row, id: "client/qm", power: "unknown" }, { ...row, state: "stopped" }];
+    expect(makeBriefing(x, T)).toMatchObject({ lead: "Критични сега: 1", diagnosis: { critical: 1, unconfirmed: 1, stopped: 1 },
+      groups: [{ rows: [{ nodeId: "coolify" }] }] });
+    x.feed.source = { ...healthy, generatedAt: iso(-500) };
+    x.feed.items = [change(-600)];
+    expect(makeBriefing(x, T).lead).toBe("Нови проблеми: поне 1");
   });
 
   it("only says nothing new for a complete interval and never extrapolates stale data", () => {

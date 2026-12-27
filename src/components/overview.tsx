@@ -146,7 +146,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
         </ul>
         </div>
       </div>
-      <aside className={`over-map ${open ? "" : "max-lg:mt-8"}`} aria-label="Подробности">
+      <aside className={`over-map min-w-0 ${open ? "lg:sticky lg:top-4 lg:self-start" : "max-lg:mt-8"}`} aria-label="Подробности">
         {score ? ScorePanel ? <ScorePanel id={score} close={() => select(null)} />
           : <Loading failed={scoreFailed} retry={retryScore} close={() => select(null)} />
           : stock ? <SuppliesPart close={() => select(null)} />

@@ -57,11 +57,14 @@ test("two visits: real changes, pending and blocked now; sidebar focus and a rea
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible(); await page.keyboard.press("Escape");
   const button = page.locator("#brief-open");
-  await expect(button).toContainText("Нови проблеми: 1");
+  await expect(button).toContainText("Нови проблеми: поне 1"); // The feed was sampled before the second visit.
   await button.click();
   await expect(button).toHaveAttribute("aria-expanded", "true");
   const sidebar = page.getByTestId("briefing");
   await expect(sidebar).toContainText("Справка към");
+  await expect(sidebar.locator("[data-brief-diagnosis]")).toContainText("Критични: 2");
+  await expect(sidebar).toContainText("края на периода");
+  await expect(sidebar.getByRole("button", { name: /Archestra/ })).toHaveCount(1);
   await expect(page.locator("#brief-title")).toBeFocused();
   for (const text of ["Нови проблеми", "Оправени проблеми", "Чакат одобрение сега", "Завършени задачи", "Блокирани агенти сега"]) {
     await expect(sidebar.getByRole("heading", { name: new RegExp(text) })).toBeVisible();
@@ -84,7 +87,16 @@ test("two visits: real changes, pending and blocked now; sidebar focus and a rea
 
 test("a missing source is not a quiet factory", async ({ page }) => {
   await login(page, "http://localhost:3103");
+  const brief = page.getByTestId("briefing");
+  const report = await (await page.request.get("http://localhost:3103/api/briefing")).json();
+  await page.route("**/api/briefing", (r) => r.fulfill({ json: { ...report, lead: "Непълни данни", since: report.at - 3600000 } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+  await expect(page.locator("#brief-open")).toContainText("Непълни данни");
   await page.locator("#brief-open").click();
+  await expect(brief.getByText(/^Непълни данни\.?$/)).toHaveCount(1);
+  await expect(brief.getByRole("link", { name: "Провери източниците" })).toHaveAttribute("href", "/channels/diagnostics");
+  await page.evaluate(() => scrollTo(0, 480));
+  await expect(brief.getByRole("button", { name: "Затвори" })).toBeInViewport();
   await expect(page.getByTestId("briefing")).toContainText("Бордът не се чете.");
   await expect(page.getByTestId("briefing")).not.toContainText("Нищо ново");
 });
@@ -150,6 +162,7 @@ test("garage: ten stopped, details, actual restart and deletion on the map", asy
   await page.locator(".map").screenshot({ path: "test-results/shots/garage-375.png" });
   await expect(page.locator('[data-node^="park-"]')).toHaveCount(0);
   await garage.click();
+  await expect(page.getByTestId("garage").getByRole("heading")).toHaveText("Гараж 10");
   await expect(page.getByTestId("garage").locator("li")).toHaveCount(10);
   await page.getByTestId("garage").getByRole("button", { name: /Машина 0.*от/ }).click();
   await expect(page.locator("#node-title")).toHaveText("Машина 0");

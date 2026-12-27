@@ -97,7 +97,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     <button type="button" className="coding-back -mt-2 flex min-h-11 items-center gap-2 font-semibold lg:hidden" onClick={() => select(null)}>
       <ArrowLeft aria-hidden="true" className="size-5" />Назад
     </button>
-    <div className="flex items-start justify-between gap-2">
+    <div className="flex items-start justify-between gap-2 bg-white py-2 lg:sticky lg:top-0 lg:z-10">
       <h2 id="node-title" tabIndex={-1} ref={title} className="scroll-mt-24 text-2xl leading-tight font-bold wrap-anywhere outline-none">
         {node?.label ?? "Кодиращи агенти"}
       </h2>
