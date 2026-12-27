@@ -208,3 +208,49 @@ test("HTTP collector to UI: adjacent factories, sf-claude inventory without rece
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await page.screenshot({ path: "test-results/shots/sf-codex-full-375.png", fullPage: true });
 });
+
+test("checked but disconnected: LXC 118 stays next to the coding icon, zero outside is scoped, two conflicting counts stay visible", async ({ page, request }) => {
+  await login(page, site);
+  const old = await (await page.request.get(`${site}/api/status`)).json() as { nodes: { id: string }[] };
+  const snapshot = await sfSnapshot(true);
+  const removed = old.nodes.map((n) => n.id).filter((id) => !isPillar(id) && !snapshot.nodes.some((n) => n.id === id));
+  await request.post(`${source}/documents`, { data: { "/status": { ...snapshot, removed } } });
+  await expect.poll(async () => (await (await page.request.get(`${site}/api/status?fresh`)).json()).source.generatedAt,
+    { timeout: 8000 }).toBe(snapshot.generatedAt);
+  await page.reload();
+  const factory = page.locator('[data-node="factory/marshal"]');
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(factory).toHaveAttribute("data-state", "stopped");
+    await expect(factory).toContainText("Спряна");
+    await expect(factory.locator(".bld")).toHaveAttribute("data-active", "false");
+    await factory.evaluate((e) => e.scrollIntoView({ block: "center" }));
+    const row = await page.locator(".map [data-factory]").evaluateAll((all) => all.map((e) => ({
+      id: e.getAttribute("data-factory"), y: e.getBoundingClientRect().top, x: e.getBoundingClientRect().left })).sort((a, b) => a.x - b.x));
+    expect(row.map((n) => n.id)).toEqual(["codeden", "unassigned", "marshal"]);
+    expect(new Set(row.map((n) => n.y)).size).toBe(1);
+    await page.screenshot({ path: `test-results/shots/factory-off-${width}.png` });
+  }
+  await factory.click();
+  await expect(page.getByTestId("coding-panel")).toContainText("LXC 118");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-node="factory/unassigned"]').click();
+  await expect(page.getByTestId("coding-panel")).toContainText("Във фабриките: 5");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-node="client/qm"]').click();
+  await expect(page.getByTestId("node-panel")).toContainText("Proxmox не потвърждава");
+  await page.keyboard.press("Escape");
+  await page.locator('[data-node="factory/codeden"]').click();
+  await page.locator('[data-coding-agent="client/sf-claude"]').click();
+  await expect(page.getByTestId("gateway-inventory")).toContainText("списък0");
+  await expect(page.getByTestId("gateway-inventory")).toContainText("детайл31");
+  await page.screenshot({ path: "test-results/shots/factory-counts-375.png" });
+});
+
+test("legacy panel URLs resolve to the existing service", async ({ page }) => {
+  await login(page);
+  for (const [alias, label] of [["router", "9Router"], ["duckdb", "База DuckDB / Corpus"], ["safe", "Сейф"]]) {
+    await page.goto(`/?node=${alias}`);
+    await expect(page.locator("#node-title")).toHaveText(label!);
+  }
+});

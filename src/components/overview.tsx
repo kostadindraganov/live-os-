@@ -41,7 +41,8 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   const doubt = doubtAbout(source, now, online);
   const tree = useTree();
   const params = useSearchParams();
-  const selectedId = params.get("node");
+  const rawId = params.get("node");
+  const selectedId = rawId && !tree.byId.has(rawId) ? new Map([["router", "ninerouter"], ["duckdb", "corpus"], ["safe", "vault"]]).get(rawId) ?? rawId : rawId;
   const away = !!report && !selectedId && params.get("view") === "brief";
   const select = (id: string | null) => {
     const fromRoster = params.get("view") === "coding" || selectedId?.startsWith("factory/") || selectedId?.startsWith("machine/");
@@ -96,7 +97,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   const stopped = nodes.filter((n) => n.garageId === n.id && !n.mapHidden);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
-    blocked.length > 0 && unknown.length > 0 && `Без свежи данни: ${unknown.length}.`,
+    blocked.length > 0 && unknown.length > 0 && `Непотвърдено състояние: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
 

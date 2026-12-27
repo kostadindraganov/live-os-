@@ -134,6 +134,7 @@ export function StorageDetails({ id, rest, onSelect }: { id: string; rest: React
       <p className={s.status === "unreadable" ? "mt-1 font-semibold text-blocked-deep" : "mt-1 text-soft"}>{STORAGE_STATUS_LABEL[s.status]}</p>
       <p className="mt-1 text-lg">{s.about}</p>
       {mode === "mock" && <p className="mt-2 font-semibold">Примерни данни, не живо измерване.</p>}
+      {unread && <p className="mt-1 text-soft">Услугата и достъпът до данните се проверяват отделно.</p>}
       {s.reason && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
       <dl className="mt-4 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] gap-x-4 gap-y-3 text-lg">
         {main.map(([name, value, Icon]) => value && <div key={name} className="contents">

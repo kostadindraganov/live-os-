@@ -50,7 +50,8 @@ function grantFacts(at: string, profile: unknown, profileGap: Trouble | undefine
   // Agent list references can include delegations, which toolsCount deliberately excludes.
   const direct = tools?.filter((t) => !t.delegateToAgentId && !t.delegateToA2aConnectionId);
   if (record.toolsCount === undefined && direct?.length) record.toolsCount = direct.length;
-  if (record.toolsCount === 0) record.mcp = [];
+  if (record.toolsCount === 0 && direct?.length) record.toolsGap = true;
+  if (record.toolsCount === 0 && !direct?.length) record.mcp = [];
   else if (direct?.length) {
     const refs = direct.map((t) => typeof t.catalogId === "string" ? catalogue.get(`archestra/mcp/${t.catalogId}`) : undefined);
     record.mcp = names(refs);
@@ -63,7 +64,10 @@ function grantFacts(at: string, profile: unknown, profileGap: Trouble | undefine
     const skills = Array.isArray(data.skills) ? data.skills : [];
     const extra = Array.isArray(data.mcpSkills) ? data.mcpSkills : [];
     const total = (Array.isArray(data.skillIds) ? data.skillIds.length : skills.length) + extra.length;
-    record.skillsCount = total;
+    // Do not present "no assignments" if the response itself lists assignments.
+    if (Array.isArray(data.skills) && Array.isArray(data.skillIds) && data.skillIds.length !== skills.length) {
+      record.skillsGap = "unreadable";
+    } else record.skillsCount = total;
     if (typeof data.accessAllSkills === "boolean") record.allSkills = data.accessAllSkills;
     const labels = [...skills, ...extra].map((s) => object(s) ? s.name : undefined);
     if (labels.length || total === 0) record.skills = names(labels);

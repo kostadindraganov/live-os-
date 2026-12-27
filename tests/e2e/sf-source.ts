@@ -4,7 +4,7 @@ import { Collector } from "../../collector/collector.mts";
 import { readConfig } from "../../collector/config.mts";
 
 /** Real reader → join → skills and usage → snapshot. Only the upstream HTTP responses are simulated. */
-export async function sfSnapshot() {
+export async function sfSnapshot(disconnected = false) {
   const id = (i: number) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`;
   const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
   const gateways = ["sf-claude", "sf-codex", "sf-cursor", "sf-opencode", "sf-agy", "marshal-code", "pi", "qm"].map((slug, i) => ({
@@ -12,6 +12,7 @@ export async function sfSnapshot() {
     lastUsedAt: ago(2), labels: slug === "marshal-code" ? [{ key: "factory", value: "marshal" }, { key: "codingType", value: "Codex" }]
       : slug === "pi" ? [{ key: "machine", value: "VM-2" }, { key: "codingType", value: "Pi CLI" }] : [],
   }));
+  if (disconnected) gateways.splice(5, 2); // no marshal MCP gateway or standalone coder
   const profile = { id: id(21), name: "Codex A", agentType: "agent", gatewayId: id(2), toolsCount: 4, status: "idle" };
   const server = createServer((req, res) => {
     const { pathname, searchParams } = new URL(req.url!, "http://localhost");
@@ -21,7 +22,7 @@ export async function sfSnapshot() {
       const ids = searchParams.get("ids")?.split(",");
       const data = ids ? gateways.filter((g) => ids.includes(g.id)).map((g) => ({ ...g,
         tools: Array.from({ length: g.toolsCount }, (_, i) => ({ catalogId: id(91 + i % 2), name: "LEAK-CANARY" })) }))
-        : [...gateways, profile];
+        : [...gateways.map((g) => disconnected && g.slug === "sf-claude" ? { ...g, toolsCount: 0 } : g), profile];
       return send({ data, pagination: { hasNext: false } });
     }
     if (pathname.startsWith("/api/agents/") && pathname.endsWith("/skills")) return send({
@@ -42,7 +43,8 @@ export async function sfSnapshot() {
       { kind: "agent", agentId: id(21), requests: 3, toolCalls: 6, sessions: 1, failedRequests: 1, totalTokens: 310, billedCost: 1, subscriptionCost: 0.23 },
     ] });
     if (pathname === "/api2/json/cluster/resources") return send({ data: [{ type: "node", node: "lab", status: "online" },
-      ...["CODE-FACTORY", "marshal", "VM-2", "QM"].map((name, i) => ({ type: "qemu", name, node: "lab", vmid: 120 + i, status: "running" }))] });
+      ...(disconnected ? [{ type: "lxc", node: "lab", name: "factory", vmid: 118, status: "stopped" }] : []),
+      ...(disconnected ? ["CODE-FACTORY"] : ["CODE-FACTORY", "marshal", "VM-2", "QM"]).map((name, i) => ({ type: "qemu", name, node: "lab", vmid: 120 + i, status: "running" }))] });
     return send({}, 403); // including the global skills catalogue; a separate read of assignments is allowed
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

@@ -181,6 +181,7 @@ export function verdict(nodes: NodeView[], now: number, doubt: string | null): s
   if (notConnected.length === nodes.length) return doubt ?? "Още няма свързани системи";
   if (blocked.length > 0) return plural(blocked.length, "проблем", "проблема");
   if (unknown.length > 0) {
+    if (unknown.some((n) => n.observedAt && !isStale(n.observedAt, now))) return `Непотвърдено състояние: ${unknown.length}`;
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }
   if (doubt) return doubt;
@@ -194,7 +195,7 @@ export function headline(nodes: NodeView[], now: number, doubt: string | null): 
   const { blocked, snoozed, unknown, notConnected } = summarize(nodes, now);
   if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "проблем" : "проблема" };
   if (doubt || notConnected.length === nodes.length) return { tone: "doubt", count: null, text: "Неясно" };
-  if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: "без данни" };
+  if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: unknown.some((n) => n.observedAt && !isStale(n.observedAt, now)) ? "неясни" : "без данни" };
   // Quiet is not fixed.
   if (snoozed.length > 0) return { tone: "doubt", count: snoozed.length, text: "заглушени" };
   return { tone: "fine", count: null, text: "Наред" };

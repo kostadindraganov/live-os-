@@ -34,7 +34,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
   const results = useRef<HTMLUListElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const q = search.trim().toLocaleLowerCase("bg");
-  const filtered = agents.filter((n) => `${n.label} ${n.role ?? ""}`.toLocaleLowerCase("bg").includes(q))
+  const filtered = agents.filter((n) => (!compare || !week || (byAgent.get(n.id)?.runs ?? 0) > 0) && `${n.label} ${n.role ?? ""}`.toLocaleLowerCase("bg").includes(q))
     .toSorted((a, b) => Number(stateOf(b, now) === "blocked") - Number(stateOf(a, now) === "blocked") || a.label.localeCompare(b.label, "bg", { numeric: true }));
   const shown = filtered.slice(0, limit);
   const clear = () => { setSearch(""); setLimit(PAGE); field.current?.focus(); };
@@ -57,7 +57,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
       {!shown.length && <p className="mt-4 text-soft">Няма съвпадения.</p>}
       {week && <label className="mt-2 flex min-h-12 cursor-pointer items-center gap-3">
         <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} className="size-5" />
-        <span>Работа за 7 дни{week.complete ? "" : " · частични данни"}</span>
+        <span>Работа за 7 дни · само с изпълнения{week.complete ? "" : " · частични данни"}</span>
       </label>}
       <ul ref={results} className="mt-2 divide-y divide-edge">
         {shown.map((agent) => {

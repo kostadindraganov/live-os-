@@ -79,6 +79,8 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     return members.length || !query ? [{ ...view, members }] : [];
   }).sort((a, b) => (a.members[0]?.rank ?? 4) - (b.members[0]?.rank ?? 4) || (b.members[0]?.at ?? 0) - (a.members[0]?.at ?? 0));
   const matches = groups.reduce((n, group) => n + group.members.length, 0);
+  const inFactories = !matches && !query && node?.factory === "unassigned" ? [...tree.byId.values()].filter((n) =>
+    n.kind === "agent" && n.factory && n.factory !== "unassigned").length : undefined;
   const linked = node && links.some((l) => l.to === node.id && l.from === "archestra");
 
   useEffect(() => {
@@ -109,7 +111,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
         aria-label="Търси кодиращ агент" className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-soft [&::-webkit-search-cancel-button]:hidden" />
       {search && <button type="button" className="grid size-11 place-items-center" onClick={() => { setSearch(""); field.current?.focus(); }} aria-label="Изчисти търсенето"><X aria-hidden="true" className="size-5" /></button>}
     </div>
-    <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : !matches ? "Няма отчетени агенти." : null}</p>
+    <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : inFactories !== undefined ? `Няма разпознати кодери извън фабриките. Във фабриките: ${inFactories}.` : !matches ? "Няма отчетени агенти." : null}</p>
     {groups.map((view) => <div key={view.node.id} data-roster={view.node.factory} className="mt-4">
       <h3 className={all ? "text-xl font-bold" : "sr-only"}>{!all ? "Кодиращи агенти" :
         <button type="button" onClick={() => select(view.node.id)} className="flex min-h-11 w-full items-center justify-between gap-2 hover:underline">
@@ -119,7 +121,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
         {view.members.length} общо · {view.members.filter((m) => m.working).length} работят
         <span className="block font-normal text-soft">Непотвърден произход · по етикетите в Archestra</span>
       </p> : <p className="flex items-center gap-2 font-semibold tabular-nums"><StateMark state={view.mark} active={view.working} />
-        {view.problems ? view.label : `${view.label} · Агенти: ${view.total}`}
+        {view.problems || !view.total ? view.label : `${view.label} · Агенти: ${view.total}`}
       </p>}
       {view.node.power === "running" && view.members.every((m) => m.state === "unknown") &&
         <p className="text-soft">Машината работи. Няма данни за агентите.</p>}

@@ -77,7 +77,7 @@ export function MapSettings() {
       <Search className="size-5 shrink-0 text-soft" aria-hidden="true" />
       <input type="search" aria-label="Търси в настройките на картата" placeholder="Търси по име" value={search}
         onChange={(e) => setSearch(e.target.value)} className="min-h-11 min-w-0 flex-1 outline-none placeholder:text-soft" />
-      <span className="text-sm font-semibold text-soft tabular-nums">Скрити: {choices.filter((n) => n.mapHidden).length}</span>
+      <span className="text-sm font-semibold text-soft tabular-nums">{query ? `Намерени: ${choices.filter(matches).length + locked.filter(matches).length}` : `Скрити: ${choices.filter((n) => n.mapHidden).length}`}</span>
     </div>
     <div className="min-h-0 overflow-y-auto overscroll-contain px-3 pb-2" data-setting-list>
       {group("Показвай на картата", buildings)}

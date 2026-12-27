@@ -9,6 +9,6 @@ export function FactoryCaption({ view }: { view: FactoryView }) {
   return <span className={`halo mt-1 max-w-full rounded bg-white/90 text-base leading-tight font-semibold text-balance tabular-nums ${
     problems ? "text-blocked" : working ? "text-cobalt" : "text-soft"}`}>
     <StateMark state={view.mark} active={working} className={`mr-1 size-4 align-text-bottom ${view.mark === "unknown" ? "hidden sm:inline" : "inline"}`} />{label}
-    {!problems && <span className="block font-medium text-soft">{total} {total === 1 ? "агент" : "агента"}</span>}
+    {!problems && total > 0 && <span className="block font-medium text-soft">{total} {total === 1 ? "агент" : "агента"}</span>}
   </span>;
 }
