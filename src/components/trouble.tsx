@@ -4,6 +4,7 @@ import { BellOff, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock, Tri
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
 import { type Tree, ageText, isStale, stateOf, summarize } from "@/lib/state";
+import { issueLabel, unknownReason } from "@/lib/observation";
 import { blockedNote, where } from "@/lib/incident-note";
 import { SIGN } from "./channel-level";
 import { useLive, useTree } from "./live-store";
@@ -13,13 +14,8 @@ import { StateTile } from "./tile";
 const day = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
-  if (node.observedAt && !isStale(node.observedAt, now)) {
-    const why = node.power === "unknown" ? "Машината не е потвърдена от Proxmox." : node.catalogOnly ? "Няма потвърдена работа." :
-      node.answerCheck ? "Няма потвърден отговор." : undefined;
-    if (why) return `${where(tree, node)}${why} Проверка ${ageText(node.observedAt, now)}.`;
-  }
-  const fresh = node.observedAt && stateOf({ ...node, kind: "other" }, now) !== "unknown";
-  return `${where(tree, node)}${fresh ? "Още няма завършено пускане." : `Последни данни ${node.observedAt ? ageText(node.observedAt, now) : ""}.`}`;
+  const checked = node.observedAt && !isStale(node.observedAt, now) ? ` Проверка ${ageText(node.observedAt, now)}.` : "";
+  return `${where(tree, node)}${unknownReason(node, now)}${checked}`;
 }
 
 /** Everything that is wrong now. What is stopped is in the open, the rest is a count that opens on a tap, one at a time. */
@@ -50,7 +46,7 @@ export function TroubleGroups() {
     { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unconfirmed, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "stale", title: "Данни над 3 минути", Icon: Clock, list: stale, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "stopped", title: "Спрени", Icon: CirclePause, list: stopped, note: (n: NodeView) => `${where(tree, n)}${n.stoppedSince ? `Спиране: ${ageText(n.stoppedSince, now)}.` : "Без потвърдено начало."} Проверка ${ageText(n.observedAt!, now)}.` },
-    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
+    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `${issueLabel(n)}: ${n.issues}.`}` },
   ];
   return (
     <div className="sheet mt-3 divide-y divide-edge px-4 sm:px-6">

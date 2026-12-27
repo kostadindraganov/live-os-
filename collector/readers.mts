@@ -26,6 +26,7 @@ export interface Row {
   stoppedSince?: string;
   garageId?: string;
   power?: "running" | "stopped" | "unknown";
+  powerGap?: import("../src/lib/contract.ts").PowerGap;
   problemSince?: string;
   about?: string;
   role?: string;
@@ -538,12 +539,14 @@ export async function archestraUsage(t: Target): Promise<Reading> {
   const seen = isObject(byAgent) && isObject(byAgent.totals) && Array.isArray(byAgent.data) ? amount(byAgent.totals.requests) : undefined;
   const whole = seen !== undefined && seen >= requests * 0.9;
   if (!whole) usageGap ??= seen === undefined ? "unreadable" : "partial";
-  const perAgent = !whole ? [] : [...numbers("", Object.fromEntries(AGENT_NUMBERS.map(([, field]) => [field, 0]))),
-    ...list((byAgent as Json).data, "usage by agent").flatMap((r) => { const id = idPart(r.agentId); return id ? numbers(id, r) : []; })];
+  // Only a unique agent row measures usage. A missing row, duplicate or client total cannot establish even zero.
+  const measured = whole ? list((byAgent as Json).data, "usage by agent").filter(r => r.kind !== "client") : [];
+  const perAgent = !whole ? [] : [...numbers("", {}), ...Array.from(Map.groupBy(measured, r => idPart(r.agentId)))
+    .flatMap(([id, rows]) => id && rows.length === 1 ? numbers(id, rows[0]!) : [])];
   // A connected client with no attributable agent ID is not a zero-cost agent. Never split totals by name or type.
-  const days = !whole ? [] : list((byAgent as Json).data, "usage by agent").flatMap((r) => {
+  const days = measured.flatMap((r) => {
     const agent = idPart(r.agentId);
-    if (!agent || r.kind === "client") return [];
+    if (!agent) return [];
     return [{ agent, values: { requests: amount(r.requests), sessions: amount(r.sessions), toolCalls: amount(r.toolCalls), failedRequests: amount(r.failedRequests),
       totalTokens: amount(r.totalTokens), billedCost: amount(r.billedCost), subscriptionCost: amount(r.subscriptionCost) } }];
   });
@@ -1133,6 +1136,6 @@ export async function proxmox(t: Target): Promise<Reading> {
       const id = count(g.vmid);
       if (!id || g.template === 1 || g.template === true) return [];
       const state = online.has(g.node) && (g.status === "running" || g.status === "stopped") ? g.status : undefined;
-      return [{ id, kind: g.type === "lxc" ? "lxc" : "qemu", name: typeof g.name === "string" ? g.name : "", state }];
+      return [{ id, kind: g.type === "lxc" ? "lxc" : "qemu", name: typeof g.name === "string" ? g.name : "", state, hostUnconfirmed: !online.has(g.node) }];
     }) };
 }

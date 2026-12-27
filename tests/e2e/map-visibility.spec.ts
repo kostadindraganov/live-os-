@@ -73,6 +73,9 @@ test("account opens on map checkboxes, choices survive a new session, hidden pro
     ["Baalda", "baalda"], ["ops-scripts", "ops-scripts"], ["Kokimoto Factory", "factory/marshal"], ["Тестов MCP", "archestra/mcp/new"]] as const) {
     const icon = id === "garage" ? page.locator("#garage-open") : building(id);
     await toggle(name); await expect(icon).toHaveCount(0);
+    if (name === "Тестов MCP") {
+      await expect(page.locator("[data-mcp-excluded]")).toContainText("Тестов MCP · скрито от настройките");
+    }
     await toggle(name); await expect(icon).toBeVisible();
   }
   const search = menu.getByRole("searchbox");
@@ -89,6 +92,10 @@ test("account opens on map checkboxes, choices survive a new session, hidden pro
   for (const name of ["Nod", "OpenMausBot", "TrueForge", "kokimoto-SF", "QM"]) await toggle(name);
   await toggle("Сейф");
   await expect(page.getByTestId("map-settings")).toContainText("Скрити: 5");
+  await menu.getByRole("button", { name: "Скрити: 5" }).click();
+  await expect(menu.getByRole("checkbox")).toHaveCount(5);
+  await expect(box("OpenMausBot")).not.toBeChecked();
+  await menu.getByRole("button", { name: "Всички · скрити: 5" }).click();
   const audit = await new AxeBuilder({ page }).include("#profile-menu").analyze();
   expect(audit.violations.map((v) => v.id)).toEqual([]);
   await page.screenshot({ path: "test-results/shots/visibility-375.png" });
@@ -242,10 +249,14 @@ test("checked but disconnected: LXC 118 stays next to the coding icon, zero outs
   await expect(page.locator('[data-node="factory/unassigned"]')).not.toContainText("0 общо");
   await expect(page.locator("[data-coder-totals]")).toContainText("Общо кодери: 5");
   await expect(page.getByTestId("coding-panel")).toContainText("Във фабриките: 5 · Извън тях: 0");
+  await expect(page.getByTestId("coding-panel").getByRole("searchbox")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Всички кодиращи агенти" })).toBeVisible();
   await page.screenshot({ path: "test-results/shots/coding-totals-375.png" });
   await page.keyboard.press("Escape");
   await page.locator('[data-node="client/qm"]').click();
   await expect(page.getByTestId("node-panel")).toContainText("Proxmox не потвърждава");
+  await expect(page.getByTestId("node-panel")).toContainText("точно съвпадащо име");
+  await expect(page.getByTestId("node-panel")).toContainText("модела QM в 9Router");
   await page.keyboard.press("Escape");
   await page.locator('[data-node="factory/codeden"]').click();
   await page.locator('[data-coding-agent="client/sf-claude"]').click();

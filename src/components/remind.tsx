@@ -5,7 +5,7 @@ import { useState } from "react";
 import type { NodeView, StatusView } from "@/lib/contract";
 import { MAX_SNOOZE_MS, morning, morningOf } from "@/lib/snooze";
 import { stateOf } from "@/lib/state";
-import { leaveToLogin, useLive, useLiveStore } from "./live-store";
+import { applyStatus, leaveToLogin, useLive, useLiveStore } from "./live-store";
 
 const clock = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Sofia" });
@@ -31,7 +31,7 @@ export function Remind({ node }: { node: NodeView }) {
       if (response.status === 401) return leaveToLogin();
       if (!response.ok) return setState(response.status === 409 ? "changed" : "failed");
       const status = (await response.json()) as StatusView;
-      store.setState({ status, now: Date.parse(status.serverNow), online: true });
+      applyStatus(store, status);
       setOpen(false);
       setState("idle");
     } catch {

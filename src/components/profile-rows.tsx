@@ -6,7 +6,7 @@ import { LogOut, RefreshCw, Settings } from "lucide-react";
 import { useState } from "react";
 import type { StatusView } from "@/lib/contract";
 import { ageText } from "@/lib/state";
-import { REFRESH_EVENT, leaveToLogin, useLive, useLiveStore } from "./live-store";
+import { REFRESH_EVENT, applyStatus, leaveToLogin, useLive, useLiveStore } from "./live-store";
 import { OPTIONS, setPref, usePref } from "./prefs";
 
 function Logout() {
@@ -73,7 +73,7 @@ function Refresh() {
       if (response.status === 401) return leaveToLogin();
       if (!response.ok) throw new Error("refused");
       const status = (await response.json()) as StatusView;
-      store.setState({ status, now: Date.parse(status.serverNow), online: true });
+      applyStatus(store, status);
       window.dispatchEvent(new Event(REFRESH_EVENT)); // the messages and the rest of the screen
       setState("idle");
     } catch {

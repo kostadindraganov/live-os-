@@ -393,7 +393,7 @@ describe("collector: skills, the log, limits and usage", () => {
     await c.cycle();
     const values = (n: number) => (find(c, `archestra/agent/${uuid(n)}`) as { stats?: { value: string }[] }).stats?.map((s) => s.value);
     expect(values(1)).toEqual(["3", "12", "2", "7", "$0.50"]);
-    expect(values(2)).toEqual(["0", "0", "0", "0", "$0.00"]);
+    expect(values(2)).toEqual(Array(5).fill("Не се чете")); // An omitted agent is not a measured zero.
     expect(c.documents!.status).not.toContain(CANARY);
     routes["/arch/api/statistics/agent-usage"] = usage(4); // the factory made 12
     later(1); await c.cycle();
@@ -1029,6 +1029,7 @@ describe("collector: what counts as traffic", () => {
     expect(await cycle(0, "running")).toEqual([]);
     expect(find(c, "coolify")?.state).toBe("blocked");
     expect(await cycle(1, "stopped")).toEqual([]);
+    expect(find(c, "client/qm")).toMatchObject({ power: "unknown", powerGap: "confirm_stop" });
     expect(find(c, "brain")).toMatchObject({ state: "blocked", independentFault: true });
     for (const id of ["nod", "openmausbot"]) expect(find(c, id)).toMatchObject({ state: "stopped", active: false });
     expect(await cycle(2, "offline")).toEqual([]);
@@ -1039,11 +1040,14 @@ describe("collector: what counts as traffic", () => {
     expect(alerts().map((i) => i.nodeId).sort()).toEqual(entries);
     c = start(config).c;
     expect(await cycle(5, "offline")).toEqual(entries);
+    expect(find(c, "client/qm")).toMatchObject({ powerGap: "source" });
     expect(snapshot.view().nodes.filter((n) => n.garageId).every((n) => stateOf(n, Date.now()) === "unknown")).toBe(true);
     expect(await cycle(6, "running")).toEqual(entries);
+    expect(find(c, "client/qm")).toMatchObject({ powerGap: "confirm_start" });
     expect(await cycle(7, "stopped")).toEqual(entries);
     expect(await cycle(8, "running")).toEqual(entries);
     expect(await cycle(9, "running")).toEqual([]);
+    expect(find(c, "client/qm")).not.toHaveProperty("powerGap");
     expect(alerts()).toHaveLength(3);
     expect(await cycle(10, "stopped")).toEqual([]);
     expect(await cycle(11, "stopped")).toEqual(entries);
@@ -1067,6 +1071,9 @@ describe("collector: what counts as traffic", () => {
     later(1.5); await poller.refresh();
     const clients = k.view().nodes.filter((n) => names.includes(n.label));
     expect(clients).toHaveLength(3);
+    expect(clients.find(n => n.label === "Same")).toMatchObject({ powerGap: "ambiguous" });
+    expect(clients.find(n => n.label === "New")).toMatchObject({ powerGap: "name" });
+    expect(clients.find(n => n.label === "Base")).toMatchObject({ powerGap: "name" });
     expect(Date.now() - T0).toBeLessThanOrEqual(120_000);
     expect(clients.every((n) => stateOf(n, Date.now()) === "unknown")).toBe(true);
     later(2); await c.cycle(); await poller.refresh();

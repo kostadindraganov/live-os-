@@ -61,8 +61,12 @@ for (const width of [375, 1440]) test(`${width}px: the summary comes first, what
   await expect(store.locator('[data-store] li')).toHaveCount(1);
   await expect(store).toContainText("граф-13");
   await search.clear();
-  await store.getByRole("button", { name: "Покажи още 4" }).click();
-  await expect(store.locator('[data-store] li')).toHaveCount(16);
+  await store.getByRole("button", { name: "Следваща страница" }).click();
+  await expect(store.locator('[data-store] li')).toHaveCount(4);
+  await expect(store).toContainText("13–16 от 16");
+  await expect(store).toContainText("граф-13");
+  await store.getByRole("button", { name: "Предишна страница" }).click();
+  await expect(store.locator('[data-store] li')).toHaveCount(12);
   await healthy(page, `omnigraph-${width}`);
 });
 
@@ -187,5 +191,7 @@ test("a Register base repeated in two lists has one focusable destination, count
   await healthy(page, "register-qa-375");
   await page.goto("/?node=vault");
   await expect(store).toContainText("0 от 2");
+  await expect(store).toContainText("Непрочетени полета: 2");
+  await expect(store).toContainText("Каталог: Чете се частично");
   await expect(store.locator('[data-store="Сейф"] summary')).toHaveCount(0);
 });

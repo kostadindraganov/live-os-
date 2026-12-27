@@ -33,7 +33,7 @@ export const PILLARS: Record<PillarId, { label: string; about: string }> = {
   "ops-scripts": { label: "ops-scripts", about: "Машината за скриптове. Върти проверките и таймерите без модели." },
   coolify: { label: "Coolify", about: "Пуска и обновява сайтовете и услугите в домашния сървър." },
   proxmox: { label: "Proxmox", about: "Двете физически машини amd и lenovoto, на които работи всичко." },
-  vault: { label: "Сейф", about: "Хранилище за ключове. Виждат се само имена и категории, никога самите стойности." },
+  vault: { label: "Сейф", about: "Хранилище за ключове. Без потвърдена категория се вижда само броят. Стойности не се показват." },
 };
 
 export const isPillar = (id: string): id is PillarId => Object.hasOwn(PILLARS, id);

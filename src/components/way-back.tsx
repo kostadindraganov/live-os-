@@ -11,6 +11,8 @@ import { PROBLEM, Tile } from "./tile";
 const SIGN: Record<Answer, [LucideIcon, string]> = {
   tested: [ShieldCheck, "#1f8a5b"], untested: [HardDriveDownload, "#2485c4"], failed: [OctagonX, PROBLEM], none: [OctagonX, "#6b7a94"], unknown: [CircleHelp, "#6b7a94"],
 };
+const restoreNote = (note?: string) => note && /^backup file(?: is|:)? empty[.!]?$/i.test(note.trim())
+  ? "Файлът на архива е празен." : note ?? "";
 const clock = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" });
 
 /** "Мога ли да се върна": one answer, and behind it when, where, how big, and who says so. */
@@ -42,22 +44,24 @@ export function WayBack({ id }: { id: string }) {
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
       </summary>
       <div className="space-y-4 pb-4" hidden={loading}>
+        {!!found.length && <p className="text-soft">Часовете са за София. Датата на проверката показва кога архивът е видян, а не кога е изпробвано връщане.</p>}
         {found.slice(0, 4).map((b) => (
           <dl key={`${b.kind}${b.at}${b.where}`} className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-soft [&_dd]:text-right [&_dd]:text-ink [&_dd]:wrap-anywhere">
             <dt className="col-span-2 font-bold text-ink">{BACKUP_LABEL[b.kind]}</dt>
-            <dt>Кога</dt><dd>{clock.format(Date.parse(b.at))}</dd>
+            <dt>Създаден</dt><dd>{clock.format(Date.parse(b.at))}</dd>
             <dt>Къде</dt><dd>{b.where}</dd>
             <dt>Размер</dt><dd><Num>{b.sizeBytes === undefined ? "Не се чете" : sizeText(b.sizeBytes)}</Num></dd>
-            <dt>Проверено</dt><dd><Num>{ageText(b.checkedAt, now)}</Num></dd>
+            <dt>Видян в отчета</dt><dd><time dateTime={b.checkedAt}>{clock.format(Date.parse(b.checkedAt))}</time></dd>
             <dt>Източник</dt><dd>{b.source}</dd>
           </dl>
         ))}
         <div>
           <p className="font-bold">Изпробвано връщане</p>
-          <p className="text-soft">{restore ? `${restore.ok ? "Успешно" : "Неуспешно"}, ${clock.format(Date.parse(restore.testedAt))}. ${restore.note ?? ""} Източник: ${restore.source}.` : "Няма запис за опит. Архив, който не е пробван, може и да не се отвори."}</p>
+          <p className="text-soft">{restore ? `${restore.ok ? "Успешно" : "Неуспешно"}, ${clock.format(Date.parse(restore.testedAt))}. ${restoreNote(restore.note)} Източник: ${restore.source}.` : "Няма запис за опит. Архив, който не е пробван, може и да не се отвори."}</p>
         </div>
-        {backups && (backups.machine !== "ok" || !backups.covered.includes(id)) && <p className="text-soft">Backup machine: {backups.machine === "denied" ? "Proxmox отказва на ключа на събирача." : backups.machine === "partial" ? "част от хранилищата не се четат." : backups.machine === "ok" || backups.machine === "off" ? "не е зададено коя машина е на тази система." : "Proxmox не се чете в момента."}</p>}
-        {backups && backups.file !== "ok" && <p className="text-soft">Backup file: {backups.file === "missing" ? "на ops-scripts още няма проверка, която да ги записва." : "файлът от проверката има грешка."}</p>}
+        {backups && (backups.machine !== "ok" || !backups.covered.includes(id)) && <p className="text-soft">Архив на машина: {backups.machine === "denied" ? "Proxmox отказва на ключа на събирача." : backups.machine === "partial" ? "част от хранилищата не се четат." : backups.machine === "ok" || backups.machine === "off" ? "не е зададено коя машина е на тази система." : "Proxmox не се чете в момента."}</p>}
+        {current && backups?.file === "ok" && !found.some(b => b.kind === "file") && <p className="text-soft">В отчета няма файлов архив за тази система.</p>}
+        {backups && backups.file !== "ok" && <p className="text-soft">Файлов архив: {backups.file === "missing" ? "на ops-scripts още няма проверка, която да ги записва." : "файлът от проверката има грешка."}</p>}
         {(!current || backups === null) && <p className="text-soft">{failed || !current ? "Няма актуална справка за архивите." : "Колекторът не е върнал разпознаваем отчет за архивите."}</p>}
       </div>
     </details>

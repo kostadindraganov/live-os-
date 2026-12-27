@@ -8,6 +8,7 @@ import { usePref } from "./prefs";
 
 /** Sent to the page when he asks for fresh data. Every list on the screen then asks again. */
 export const REFRESH_EVENT = "liveos:refresh";
+export const MAP_CHANNEL = "liveos-map-visibility";
 const TICK_MS = 5_000;
 
 interface Live {
@@ -59,6 +60,14 @@ export function usePolling<T>(url: string | null, onResult: (data: T | null) => 
       if (newest === mine) report(data);
     };
 
+    // Only an invalidation crosses tabs. The server rechecks the session and the owner's actual choices.
+    let channel: BroadcastChannel | undefined;
+    if (url === "/api/status") {
+      try {
+        channel = new BroadcastChannel(MAP_CHANNEL);
+        channel.onmessage = () => { if (document.hidden) last = 0; else void run(); };
+      } catch { /* Polling also works when the browser disables cross-tab messages. */ }
+    }
     if (atOnce) void run();
     const timer = setInterval(() => {
       if (!document.hidden) void run();
@@ -70,6 +79,7 @@ export function usePolling<T>(url: string | null, onResult: (data: T | null) => 
     window.addEventListener(REFRESH_EVENT, onRefresh);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
+      channel?.close();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener(REFRESH_EVENT, onRefresh);
@@ -79,16 +89,18 @@ export function usePolling<T>(url: string | null, onResult: (data: T | null) => 
   }, [url, every, atOnce]);
 }
 
+/** A late manual refresh or mutation must obey the same ordering as the periodic poll. */
+export function applyStatus(store: StoreApi<Live>, status: StatusView | null) {
+  if (status && status.serverNow < store.getState().status.serverNow) return;
+  store.setState(status ? { status, now: Date.parse(status.serverNow), online: true } : { online: false });
+}
+
 export function LiveProvider({ initial, csrfToken, children }: { initial: StatusView; csrfToken: string; children: React.ReactNode }) {
   const [store] = useState(() =>
     createStore<Live>(() => ({ status: initial, csrfToken, pulse: { generation: null, map: null }, now: Date.parse(initial.serverNow), online: true })),
   );
 
-  usePolling<StatusView>("/api/status", (status) => {
-    // Do not let an in-flight poll undo a newer server-confirmed visibility change.
-    if (status && status.serverNow < store.getState().status.serverNow) return;
-    store.setState(status ? { status, now: Date.parse(status.serverNow), online: true } : { online: false });
-  });
+  usePolling<StatusView>("/api/status", status => applyStatus(store, status));
 
   useEffect(() => {
     // performance.now() keeps counting correctly even if the device clock jumps.

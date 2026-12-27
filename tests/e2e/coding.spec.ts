@@ -192,7 +192,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 standalone coders on 
   await agents.first().click();
   await expect(page.locator("#node-title")).toHaveText("Кодер 50");
   const info = page.getByTestId("coding-facts");
-  for (const item of ["Непотвърден произход", "VM-2", "14852", "≈ по API цени", "2,35 USD", "Преглед на код", "GitHub, Kaneo", "Локално", "Не се чете"]) {
+  for (const item of ["Непотвърден произход", "VM-2", "14\u00a0852", "≈ по API цени", "2,35 USD", "Преглед на код", "GitHub, Kaneo", "Локално", "Не се чете"]) {
     await expect(info).toContainText(item);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
