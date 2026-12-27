@@ -89,8 +89,10 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
+    // The sticky heading can be visible even when the first workers are above the viewport.
+    const panel = title.current?.closest("section");
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
-    else if (title.current && title.current.getBoundingClientRect().top < 0) title.current.scrollIntoView({ block: "nearest" });
+    else if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
   }, []);
 
   return <section aria-labelledby="node-title" className="coding-screen reveal sheet p-4 sm:p-6" data-testid="coding-panel">

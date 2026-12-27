@@ -318,8 +318,8 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
           style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
           <Building id="garage" state="ok" active={false} />
-          <span className="halo">Гараж <span className="sr-only">, спрени: </span></span>
-          <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-hollow px-1 leading-7 text-ink shadow-sm"><span aria-hidden="true">Ⅱ </span>{garage.count}</span>
+          <span className="halo">Гараж </span>
+          <span className="absolute top-1 right-0 rounded-full bg-hollow px-1 leading-7 whitespace-nowrap text-ink shadow-sm">спрени: <span className="num">{garage.count}</span></span>
         </button>}
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
