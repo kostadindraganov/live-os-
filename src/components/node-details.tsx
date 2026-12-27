@@ -5,7 +5,7 @@ import {
 } from "lucide-react";
 import { type CSSProperties, useEffect, useRef } from "react";
 import type { NodeView } from "@/lib/contract";
-import { codingStatus } from "@/lib/coding";
+import { codingStatus, factoryView } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
 import { isStorageNode } from "@/lib/storage";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, isStale, scopeText, stateOf } from "@/lib/state";
@@ -83,9 +83,8 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const inside = descendants(tree, node.id);
   const blockedInside = inside.filter((n) => stateOf(n, now) === "blocked").length;
   const stoppedInside = inside.filter((n) => stateOf(n, now) === "stopped").length;
-  const linked = links
-    .filter((l) => l.from === node.id || l.to === node.id)
-    .flatMap((l) => tree.byId.get(l.from === node.id ? l.to : l.from) ?? []);
+  const linked = [...new Set(links.filter((l) => l.from === node.id || l.to === node.id)
+    .map((l) => l.from === node.id ? l.to : l.from))].flatMap((id) => tree.byId.get(id) ?? []);
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -106,7 +105,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Скилове", skills?.toString(), WandSparkles],
     ["Роля", agent ? node.role : undefined, Users],
     ["Модел / combo", agent ? node.modelName ?? (coding ? undefined : "Не се чете") : undefined, Layers],
-    ["Проба за отговор", (agent && (!coding || node.answerCheck)) || node.kind === "model" ? !node.answerCheck ? "Без проба"
+    ["Проба за отговор", (agent && (!coding || node.answerCheck)) || node.kind === "model" ? state === "stopped" ? "Спряно" : !node.answerCheck ? "Без проба"
       : node.answerCheck.outcome === "pending" ? "Чака проба" : state === "unknown" ? "Не се потвърждава"
       : node.answerCheck.outcome === "answered" ? "Отговаря" : "Без потвърден отговор" : undefined, Clock],
     ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
@@ -160,19 +159,24 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {(state === "blocked" || state === "affected" || state === "snoozed") && <BeforeProblem key={node.id} node={node} onSelect={onSelect} />}
       {state === "unknown" && (
         <p className="mt-2 text-lg">{node.kind === "script" && !node.lastUsedAt ? "Още няма завършено пускане, затова не знаем дали работи."
-          : coding && node.observedAt && isStale(node.observedAt, now) ? "Данните за състоянието са остарели. Показани са последните сведения за профила."
+          : node.observedAt && isStale(node.observedAt, now) ? `Данните за състоянието са остарели. Последна проверка ${ageText(node.observedAt, now)}.`
           : node.power === "unknown" ? "Proxmox не потвърждава състоянието на машината. Регистрацията в Archestra не доказва, че работи."
           : coding ? "Няма потвърдена работа през последните 5 минути. Регистрацията сама по себе си не е активност."
           : node.answerCheck ? "Няма потвърден скорошен отговор. Наличието в каталога не е проверка."
           : `Може да работи, но няма свежи данни. Последно беше: ${STATE_LABEL[node.state].toLowerCase()}.`}</p>
       )}
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
+      {node.kind === "client" && node.label.toUpperCase() === "QM" && <p className="mt-2 text-soft">Това е клиентът на Archestra. Пробата на модела QM в 9Router не проверява тази машина.</p>}
       {coding && <CodingFacts node={node} now={now} />}
       <div className="empty:hidden">
         <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
       </div>
       <Remind key={`remind ${node.id}`} node={node} />
-      {(node.about || (agent && !coding)) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
+      {agent && node.about && node.about.length > 180 ? <details className="mt-3">
+        <summary className="min-h-12 py-3 text-lg font-semibold">Описание на агента</summary>
+        <p className="text-lg wrap-anywhere">{node.about}</p>
+        {node.about.endsWith("…") && <p className="mt-1 text-soft">Полученото описание е съкратено.</p>}
+      </details> : (node.about || (agent && !coding)) && <p className="mt-4 text-lg wrap-anywhere">{node.about ?? "Описанието не се чете."}</p>}
       {hub && <AgentRoster agents={agents} now={now} onSelect={onSelect} />}
       {cause && <button type="button" data-cause={cause.id} onClick={() => onSelect(cause.id)}
         className="mt-2 flex min-h-12 w-full items-center gap-2 rounded-xl border border-edge bg-white px-4 py-3 text-left font-semibold hover:border-ink">
@@ -228,14 +232,17 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         <div className="mt-8">
           <h3 className="text-xl font-bold">Свързано с</h3>
           <ul className="mt-2 flex flex-wrap gap-2">
-            {linked.map((other) => (
-              <li key={other.id}>
+            {linked.map((other) => {
+              const view = factoryView(tree, other, now);
+              const state = view?.mark ?? stateOf(other, now);
+              return <li key={other.id}>
                 <button type="button" onClick={() => onSelect(other.id)} className="btn btn-plain !px-3 !text-base">
-                  <StateMark state={stateOf(other, now)} active={isActive(other, now)} /> {other.label}
-                  <span className="sr-only">, {STATE_LABEL[stateOf(other, now)]}</span>
+                  <StateMark state={state} active={view?.working ?? isActive(other, now)} /> {other.label}
+                  <span className={view ? "text-soft" : "sr-only"}>, {view?.label ?? STATE_LABEL[state]}</span>
+                  {other.mapHidden && <span className="text-soft">· скрито от картата</span>}
                 </button>
-              </li>
-            ))}
+              </li>;
+            })}
           </ul>
         </div>
       )}

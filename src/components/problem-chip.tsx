@@ -20,8 +20,9 @@ export function ProblemChip() {
   const doubt = doubtAbout(source, now, online);
   const { tone, count, text } = headline(nodes, now, doubt);
   const { Icon, look } = TONE[tone];
+  const label = tone === "problem" ? `Критични грешки: ${count}. Отделно виж спрени и непотвърдени в Диагностика.` : verdict(nodes, now, doubt);
   return (
-    <Link href="/channels/diagnostics" data-problems={tone} title={verdict(nodes, now, doubt)}
+    <Link href="/channels/diagnostics" data-problems={tone} aria-description={label} title={label}
       className={`flex min-h-11 min-w-11 items-center justify-center gap-1.5 rounded-full px-3 font-bold whitespace-nowrap ${look}`}>
       <Icon aria-hidden="true" className="size-5 shrink-0" strokeWidth={2.4} />
       {count !== null && <span className="num">{count}</span>}

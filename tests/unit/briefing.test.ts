@@ -59,6 +59,21 @@ describe("what the agent is told", () => {
     expect((brief(f)!.factory as Record<string, unknown>).скорове_0_до_10).toBe("не се чете");
   });
 
+  it("uses the factory aggregate and never calls fresh-but-unknown workers stale or healthy", () => {
+    const f = facts();
+    const n = f.status.nodes[0]!;
+    f.status.nodes = [
+      { ...n, id: "factory/codeden", label: "kokimoto-SF", factory: "codeden", parentId: null, kind: "system", state: "ok", power: "running" },
+      { ...n, id: "client/one", label: "Профил", parentId: "factory/codeden", factory: "codeden", kind: "agent", state: "ok", catalogOnly: true },
+    ];
+    const b = brief(f, "factory/codeden")!;
+    expect(b.node).toMatchObject({ състояние: "Неизвестно", машина: "работи", кодери: { общо: 1, работят: 0, непотвърдени: 1 } });
+    expect(b.node).not.toHaveProperty("последно_известно_състояние");
+    expect(b.factory).toMatchObject({ състояния: { непотвърдени: 1, без_свежи_данни: 0 }, непотвърдено_състояние: ["Профил (kokimoto-SF)"] });
+    f.status.nodes = [{ ...n, observedAt: new Date(T0 - 46_000).toISOString(), power: "unknown", state: "ok" }];
+    expect(brief(f)!.factory).toMatchObject({ източник_за_картата: "свеж", състояния: { непотвърдени: 1, без_свежи_данни: 0 } });
+  });
+
   it("old data is told as old", () => {
     const old = facts();
     old.status.serverNow = new Date(T0 + 10 * 60_000).toISOString();

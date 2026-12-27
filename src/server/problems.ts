@@ -92,7 +92,7 @@ export function resolveProblem(ref: ProblemRef, facts: ProblemFacts, now = Date.
       const actual = nodeIssue(n);
       if (actual) return observed(actual, valid);
       if (stateOf(n, now) !== "unknown" || !n.observedAt) return null;
-      return observed(issue(ref, n.label, "Няма потвърдени свежи данни.", n.observedAt, "unknown", n.parentId ?? n.id, "Jarvis", n.id), false);
+      return observed(issue(ref, n.label, fresh(n.observedAt, now) ? "Има скорошна проверка, но състоянието не е потвърдено." : "Няма потвърдени свежи данни.", n.observedAt, "unknown", n.parentId ?? n.id, "Jarvis", n.id), false);
     }
     case "task": {
       const task = stalled(feed.work, now).find((t) => t.id === ref.id);

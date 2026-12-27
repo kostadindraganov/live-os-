@@ -81,7 +81,7 @@ export interface Placed {
 export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false, showVault = false): Placed {
   const spots = new Map<string, Spot>();
   // One dedicated row, before discovery overflow. Turning the second factory on does not move the first two.
-  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.25 : 0;
+  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 : 0; // room for the scope label, including at the tablet breakpoint
   const fixed = plan.rows + workshop;
   let next = 0;
   for (const id of ids) {

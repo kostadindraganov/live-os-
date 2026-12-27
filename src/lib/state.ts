@@ -135,17 +135,22 @@ export interface Summary {
   blocked: NodeView[];
   stopped: NodeView[];
   unknown: NodeView[];
+  stale: NodeView[];
+  unconfirmed: NodeView[];
   notConnected: NodeView[];
   withIssues: NodeView[];
 }
 
 export function summarize(nodes: NodeView[], now: number): Summary {
   const pick = (state: NodeState) => nodes.filter((n) => stateOf(n, now) === state);
+  const unknown = pick("unknown");
   return {
     blocked: pick("blocked"),
     snoozed: pick("snoozed"),
     stopped: pick("stopped"),
-    unknown: pick("unknown"),
+    unknown, // Superset for the combined badge. The two diagnostic buckets below are disjoint.
+    stale: unknown.filter((n) => n.observedAt && isStale(n.observedAt, now)),
+    unconfirmed: unknown.filter((n) => n.observedAt && !isStale(n.observedAt, now)),
     notConnected: pick("not_connected"),
     withIssues: nodes.filter((n) => n.issues > 0 && stateOf(n, now) === "ok"),
   };
@@ -177,26 +182,28 @@ export function doubtAbout(source: SourceHealth, now: number, online: boolean): 
 
 /** One sentence that answers "is everything fine?". It never says yes without fresh, complete data. */
 export function verdict(nodes: NodeView[], now: number, doubt: string | null): string {
-  const { blocked, unknown, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
   if (notConnected.length === nodes.length) return doubt ?? "Още няма свързани системи";
   if (blocked.length > 0) return plural(blocked.length, "проблем", "проблема");
   if (unknown.length > 0) {
-    if (unknown.some((n) => n.observedAt && !isStale(n.observedAt, now))) return `Непотвърдено състояние: ${unknown.length}`;
+    if (unconfirmed.length) return `Неясно състояние: ${unknown.length}`;
     return unknown.length === 1 ? "За 1 нещо няма свежи данни" : `За ${unknown.length} неща няма свежи данни`;
   }
   if (doubt) return doubt;
-  const { snoozed } = summarize(nodes, now);
   if (snoozed.length > 0) return `Заглушени проблеми: ${snoozed.length}`;
+  if (withIssues.length || stopped.length) return `С предупреждения: ${withIssues.length}. Спрени: ${stopped.length}.`;
   return notConnected.length > 0 ? "Всичко свързано работи" : "Всичко работи";
 }
 
 /** The same answer in one or two words, for the header. Green only when nothing is in doubt. */
 export function headline(nodes: NodeView[], now: number, doubt: string | null): { tone: "problem" | "doubt" | "fine"; count: number | null; text: string } {
-  const { blocked, snoozed, unknown, notConnected } = summarize(nodes, now);
-  if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "проблем" : "проблема" };
+  const { blocked, snoozed, stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
+  if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "критична" : "критични" };
   if (doubt || notConnected.length === nodes.length) return { tone: "doubt", count: null, text: "Неясно" };
-  if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: unknown.some((n) => n.observedAt && !isStale(n.observedAt, now)) ? "неясни" : "без данни" };
+  if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: unconfirmed.length ? "неясни" : "без данни" };
   // Quiet is not fixed.
   if (snoozed.length > 0) return { tone: "doubt", count: snoozed.length, text: "заглушени" };
+  if (withIssues.length) return { tone: "doubt", count: withIssues.length, text: "за преглед" };
+  if (stopped.length) return { tone: "doubt", count: stopped.length, text: stopped.length === 1 ? "спрян" : "спрени" };
   return { tone: "fine", count: null, text: "Наред" };
 }

@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import { login, openProfile } from "./helpers";
 import { sfSnapshot } from "./sf-source";
 import { isPillar } from "@/lib/pillars";
+import type { Audit } from "@/lib/scores";
 
 const site = "http://localhost:3127";
 const source = "http://localhost:3197";
@@ -75,6 +76,9 @@ test("account opens on map checkboxes, choices survive a new session, hidden pro
     await toggle(name); await expect(icon).toBeVisible();
   }
   const search = menu.getByRole("searchbox");
+  await search.fill("zz-not-a-node");
+  await expect(menu).toContainText("Намерени: 0");
+  await expect(menu).not.toContainText("Скрити:");
   await search.fill("Тест 0");
   await expect(box("Тест 0")).toBeChecked();
   await toggle("Тест 0");
@@ -235,7 +239,10 @@ test("checked but disconnected: LXC 118 stays next to the coding icon, zero outs
   await expect(page.getByTestId("coding-panel")).toContainText("LXC 118");
   await page.keyboard.press("Escape");
   await page.locator('[data-node="factory/unassigned"]').click();
-  await expect(page.getByTestId("coding-panel")).toContainText("Във фабриките: 5");
+  await expect(page.locator('[data-node="factory/unassigned"]')).not.toContainText("0 общо");
+  await expect(page.locator("[data-coder-totals]")).toContainText("Общо кодери: 5");
+  await expect(page.getByTestId("coding-panel")).toContainText("Във фабриките: 5 · Извън тях: 0");
+  await page.screenshot({ path: "test-results/shots/coding-totals-375.png" });
   await page.keyboard.press("Escape");
   await page.locator('[data-node="client/qm"]').click();
   await expect(page.getByTestId("node-panel")).toContainText("Proxmox не потвърждава");
@@ -253,4 +260,39 @@ test("legacy panel URLs resolve to the existing service", async ({ page }) => {
     await page.goto(`/?node=${alias}`);
     await expect(page.locator("#node-title")).toHaveText(label!);
   }
+});
+
+test("27 catalogue rows: parked profiles last, real weekly subset, and separately aged balance and score", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page);
+  const data = await (await page.request.get("/api/status")).json();
+  const at = data.serverNow;
+  const ago = new Date(Date.parse(at) - 45 * 3600_000).toISOString();
+  const people = Array.from({ length: 27 }, (_, i) => ({ id: `archestra/agent/qa-${i}`, parentId: "archestra", kind: "agent", label: i < 5 ? `[ARCHIVED] A${i}` : `Агент ${i}`,
+    observedAt: at, state: i < 5 ? "stopped" : "ok", active: false, issues: 0 }));
+  const weekly = { table: "agent_reports", asOf: at, complete: true, agents: [{ nodeId: people[12]!.id, tasks: 2, runs: 2, done: 2, failed: 0, blocked: 0, running: 0, tokens: 15, costUsd: null }] };
+  const supplies = { rows: [{ kind: "credits", label: "Баланс QA", id: "credits/qa", checkedAt: ago, left: 19, source: "QA" }], file: "ok", rejected: 0 };
+  const audit: Audit = { auditedAt: ago, scores: { system: { score: 8 } }, agents: [], staleAfterHours: 96, cadenceVerified: true, partial: true };
+  await page.route("**/api/status*", (r) => r.fulfill({ json: { ...data, weekly, supplies, audit,
+    nodes: [...data.nodes.filter((n: { kind: string }) => n.kind !== "agent"), ...people] } }));
+  await openProfile(page); await page.getByRole("button", { name: /Обнови сега/ }).click(); await page.keyboard.press("Escape");
+  await expect(page.getByTestId("score-strip")).toContainText("преди 45 часа");
+  await page.locator('[data-node="archestra"]').click();
+  const roster = page.getByTestId("agents");
+  await expect(roster).toContainText("5 от 27");
+  await expect(roster).not.toContainText("ARCHIVED");
+  await roster.getByLabel(/Работа за 7 дни/).check();
+  await expect(roster.locator("[data-agent]")).toHaveCount(1);
+  await expect(roster).toContainText("Агент 12");
+  await roster.getByLabel(/Работа за 7 дни/).uncheck();
+  await roster.getByLabel("Търси по име или роля").fill("[ARCHIVED]");
+  await expect(roster.locator("[data-agent]").first()).toContainText("Спряно");
+  await roster.locator("[data-agent]").first().click();
+  await expect(page.getByTestId("node-panel")).toContainText("Спряно");
+  await page.keyboard.press("Escape");
+  await page.locator("#supplies-open").click();
+  const balance = page.locator('[data-supply="credits/qa"] summary');
+  await expect(balance).toContainText("Последно известно 19");
+  await expect(balance).toContainText("Стара проверка · преди 45 часа");
+  await expect(balance).not.toContainText("Остават");
 });

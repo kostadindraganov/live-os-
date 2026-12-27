@@ -3,6 +3,7 @@
 import { ArrowLeft, Bot, ChevronRight, Search, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { factoryView, type FactoryView } from "@/lib/coding";
+import { isStale } from "@/lib/state";
 import type { NodeView } from "@/lib/contract";
 import { MAX_PEGS, glazeOf } from "./miniature";
 import { useLive, useTree } from "./live-store";
@@ -79,8 +80,11 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     return members.length || !query ? [{ ...view, members }] : [];
   }).sort((a, b) => (a.members[0]?.rank ?? 4) - (b.members[0]?.rank ?? 4) || (b.members[0]?.at ?? 0) - (a.members[0]?.at ?? 0));
   const matches = groups.reduce((n, group) => n + group.members.length, 0);
-  const inFactories = !matches && !query && node?.factory === "unassigned" ? [...tree.byId.values()].filter((n) =>
-    n.kind === "agent" && n.factory && n.factory !== "unassigned").length : undefined;
+  // The shared building is scoped to unassigned workers. The roster (unlike icons) also covers hidden and parked workers.
+  const shared = !query && node?.factory === "unassigned";
+  const inFactories = shared ? tree.top.reduce((sum, parent) => sum + (parent.factory && parent.factory !== "unassigned"
+    ? (tree.children.get(parent.id) ?? []).filter((n) => n.kind === "agent").length : 0), 0) : 0;
+  const hidden = shared ? groups[0]?.members.filter((m) => m.node.mapHidden).length : 0;
   const linked = node && links.some((l) => l.to === node.id && l.from === "archestra");
 
   useEffect(() => {
@@ -102,6 +106,12 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
       </button>
     </div>
     {node?.about && <p className="text-soft">{node.about}</p>}
+    {shared && <div className="mt-3 rounded-xl bg-hollow p-3 tabular-nums" data-coder-totals>
+      <strong>Общо кодери: {inFactories + matches}</strong>
+      <p>Във фабриките: {inFactories} · Извън тях: {matches}</p>
+      <p className="text-base text-soft">Разпознати в Archestra, включително скритите и спрени агенти.</p>
+      {!!hidden && <p>Скрити от общата икона: {hidden}</p>}
+    </div>}
     {node?.factory === "unassigned" && <button type="button" className="min-h-11 font-semibold underline underline-offset-4"
       onClick={() => window.history.pushState(null, "", "/?view=coding")}>Всички кодиращи агенти</button>}
     {linked && node?.factory !== "unassigned" && <button type="button" onClick={() => select("archestra")} className="min-h-11 font-semibold underline underline-offset-4">Връзка с Archestra</button>}
@@ -111,20 +121,24 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
         aria-label="Търси кодиращ агент" className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-soft [&::-webkit-search-cancel-button]:hidden" />
       {search && <button type="button" className="grid size-11 place-items-center" onClick={() => { setSearch(""); field.current?.focus(); }} aria-label="Изчисти търсенето"><X aria-hidden="true" className="size-5" /></button>}
     </div>
-    <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : inFactories !== undefined ? `Няма разпознати кодери извън фабриките. Във фабриките: ${inFactories}.` : !matches ? "Няма отчетени агенти." : null}</p>
+    <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : shared && !matches ? "Няма разпознати кодери извън фабриките." : !matches ? "Няма отчетени агенти." : null}</p>
     {groups.map((view) => <div key={view.node.id} data-roster={view.node.factory} className="mt-4">
       <h3 className={all ? "text-xl font-bold" : "sr-only"}>{!all ? "Кодиращи агенти" :
         <button type="button" onClick={() => select(view.node.id)} className="flex min-h-11 w-full items-center justify-between gap-2 hover:underline">
           {view.node.label}<ChevronRight aria-hidden="true" className="size-5" />
         </button>}</h3>
-      {view.node.factory === "unassigned" ? <p className="font-semibold tabular-nums">
-        {view.members.length} общо · {view.members.filter((m) => m.working).length} работят
+      {view.node.factory === "unassigned" ? !!view.members.length && <p className="font-semibold tabular-nums">
+        Извън фабриките: {view.members.length} · {view.members.filter((m) => m.working).length} работят
         <span className="block font-normal text-soft">Непотвърден произход · по етикетите в Archestra</span>
-      </p> : <p className="flex items-center gap-2 font-semibold tabular-nums"><StateMark state={view.mark} active={view.working} />
-        {view.problems || !view.total ? view.label : `${view.label} · Агенти: ${view.total}`}
-      </p>}
-      {view.node.power === "running" && view.members.every((m) => m.state === "unknown") &&
-        <p className="text-soft">Машината работи. Няма данни за агентите.</p>}
+      </p> : <>
+        <p className="flex items-center gap-2 font-semibold tabular-nums"><StateMark state={view.mark} active={view.working} />
+          {view.problems || !view.total ? view.label : `${view.label} · Агенти: ${view.total}`}
+        </p>
+        {view.node.power && view.node.observedAt && !isStale(view.node.observedAt, now) && <p className="text-soft">
+          {view.node.power === "running" ? "Машината работи." : view.node.power === "stopped" ? "Машината е спряна." : "Машината не е потвърдена от Proxmox."}
+        </p>}
+        {!query && view.total > 0 && <p className="text-soft">Работят сега: {view.activeCount}. Агенти с непотвърдено състояние: {view.members.filter((m) => m.state === "unknown").length}.</p>}
+      </>}
       <Roster view={view} select={select} />
     </div>)}
   </section>;

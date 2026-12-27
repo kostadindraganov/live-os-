@@ -1,6 +1,6 @@
 "use client";
 
-import { BellOff, ChevronDown, ChevronRight, CircleHelp, TriangleAlert } from "lucide-react";
+import { BellOff, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { NodeView } from "@/lib/contract";
 import { type Tree, ageText, isStale, stateOf, summarize } from "@/lib/state";
@@ -27,7 +27,7 @@ export function TroubleGroups() {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, snoozed, unknown, withIssues } = summarize(nodes, now);
+  const { blocked, snoozed, stopped, stale, unconfirmed, withIssues } = summarize(nodes, now);
   const rows = (list: NodeView[], note: (node: NodeView) => string) => (
     <ul className="divide-y divide-edge">
       {list.map((node) => (
@@ -40,14 +40,16 @@ export function TroubleGroups() {
             </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
           </Link>
-          <ProblemActions kind="node" id={node.id} label={node.label} row active={stateOf(node, now) === "blocked"} />
+          {stateOf(node, now) !== "stopped" && <ProblemActions kind="node" id={node.id} label={node.label} row active={stateOf(node, now) === "blocked"} />}
         </li>
       ))}
     </ul>
   );
   const folded = [
     { id: "snoozed", title: "Заглушени", Icon: BellOff, list: snoozed, note: (n: NodeView) => `Напомняне на ${day.format(n.snoozedUntil)}. ${blockedNote(tree, n, now)}` },
-    { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unknown, note: (n: NodeView) => unknownNote(tree, n, now) },
+    { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unconfirmed, note: (n: NodeView) => unknownNote(tree, n, now) },
+    { id: "stale", title: "Данни над 3 минути", Icon: Clock, list: stale, note: (n: NodeView) => unknownNote(tree, n, now) },
+    { id: "stopped", title: "Спрени", Icon: CirclePause, list: stopped, note: (n: NodeView) => `${where(tree, n)}${n.stoppedSince ? `Спиране: ${ageText(n.stoppedSince, now)}.` : "Без потвърдено начало."} Проверка ${ageText(n.observedAt!, now)}.` },
     { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `Работи, но има дребни грешки: ${n.issues}.`}` },
   ];
   return (

@@ -27,6 +27,7 @@ function Line({ item }: { item: Judged }) {
           <span className="min-w-0 flex-1">
             <span className="block font-semibold break-words">{supply.label}</span>
             <span className={`block break-words ${tone === "problem" ? "font-semibold text-blocked-deep" : tone === "soon" ? "font-semibold text-ink" : "text-soft"}`}><Num>{text}</Num></span>
+            {supply.checkedAt && old && <span className="block font-semibold text-soft">Стара проверка · {ageText(supply.checkedAt, now)}</span>}
             {share !== null && <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-hollow shadow-[inset_0_0_0_1px_var(--color-edge)]">
               <span className="block h-full rounded-full" style={{ width: `${share * 100}%`, background: tone === "problem" ? PROBLEM : color }} />
             </span>}

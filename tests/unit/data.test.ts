@@ -4,7 +4,7 @@ import { logProblems, visibility } from "@/components/archestra-log";
 import type { ActionEvent, NodeView, Sight } from "@/lib/contract";
 import { NARROW, WIDE, place } from "@/lib/layout";
 import { CORE_IDS, PILLAR_IDS } from "@/lib/pillars";
-import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, verdict } from "@/lib/state";
+import { STALE_AFTER_MS, ageText, doubtAbout, sourceProblem, stateOf, summarize, verdict } from "@/lib/state";
 import { headline as brief } from "@/lib/state";
 import { scrub } from "@/server/scrub";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
@@ -126,6 +126,18 @@ describe("snapshot keeper", () => {
 describe("state", () => {
   const view = (extra: Partial<NodeView>): NodeView => ({
     id: "n", parentId: null, kind: "system", label: "N", state: "ok", observedAt: iso(T0), active: false, issues: 0, ...extra,
+  });
+
+  it("separates a 51s unknown, a stale read, a stopped worker and one critical fault", () => {
+    const recent = view({ id: "a", power: "unknown", observedAt: iso(T0 - 51_000) });
+    const stale = view({ id: "b", observedAt: iso(T0 - 181_000) });
+    const off = view({ id: "c", state: "stopped" });
+    const rows = [recent, stale, off, view({ state: "blocked" })];
+    expect(summarize(rows, T0)).toMatchObject({ unconfirmed: [recent], stale: [stale], stopped: [off], blocked: [{ id: "n" }] });
+    expect(brief(rows, T0, null)).toMatchObject({ count: 1, text: "критична" });
+    expect(brief([off], T0, null).tone).toBe("doubt");
+    expect(verdict([off], T0, null)).not.toContain("Всичко");
+    expect(brief([view({ issues: 1 })], T0, null).tone).toBe("doubt");
   });
 
   it("turns old data into unknown, even if the last report said blocked", () => {
@@ -453,8 +465,8 @@ describe("review: the documented examples", () => {
     expect(brief([at("ok")], T0, "x")).toMatchObject({ tone: "doubt", text: "Неясно" });
     expect(brief([at("ok", null)], T0, null)).toMatchObject({ tone: "doubt", text: "Неясно" });
     expect(brief([at("ok")], T0 + STALE_AFTER_MS + 1, null)).toMatchObject({ tone: "doubt", count: 1, text: "без данни" });
-    expect(brief([at("blocked")], T0, "x")).toMatchObject({ tone: "problem", count: 1, text: "проблем" });
-    expect(brief([at("blocked"), at("blocked")], T0, null)).toMatchObject({ count: 2, text: "проблема" });
+    expect(brief([at("blocked")], T0, "x")).toMatchObject({ tone: "problem", count: 1, text: "критична" });
+    expect(brief([at("blocked"), at("blocked")], T0, null)).toMatchObject({ count: 2, text: "критични" });
   });
 
   it("still need a label for unknown systems", () => {
