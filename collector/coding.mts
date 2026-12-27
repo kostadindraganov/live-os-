@@ -38,7 +38,7 @@ export function profile(row: Row, data: Json) {
     type: TYPES.get(type.toLowerCase()) ?? (type && type.length <= 40 ? type : undefined),
     inferred: (alias && KNOWN.get(alias)) || TYPES.get(label) || (hint && TYPES.get(hint.slice(3))),
     agentId: field("agentId"), gatewayId: field("gatewayId"), gatewaySlug,
-    power: field("factoryStatus").toLowerCase(), status: string(data.status).toLowerCase(), disabled: data.enabled === false,
+    status: string(data.status).toLowerCase(), disabled: data.enabled === false,
   };
 }
 
@@ -79,13 +79,12 @@ export function groupProfiles(members: Member[]) {
   const links: Link[] = [];
   const removed: string[] = [];
   const joined = new Set<Member>();
-  const power = new Map<Factory, string>();
   const add = (member: Member, gateway?: Member) => {
     const agent = codingAgent(member, gateway);
     rows.push(agent);
-    const factory = agent.factory;
-    for (const signal of [member.power, gateway?.power]) {
-      if (factory !== "unassigned" && (signal === "stopped" || (signal === "running" && !power.has(factory)))) power.set(factory, signal);
+    // A profile alone is not an MCP connection. VM power never comes from a gateway label.
+    if (agent.factory !== "unassigned" && (gateway || member.gateway)) {
+      links.push({ from: agent.id, to: agent.parentId!, active: false });
     }
   };
   for (const a of members) if (!a.gateway) {
@@ -107,17 +106,9 @@ export function groupProfiles(members: Member[]) {
   }
   for (const factory of ["codeden", "marshal", "unassigned"] as const) {
     const agents = rows.filter((r) => r.factory === factory);
-    if (!agents.length && factory === "unassigned") continue;
-    // Marshal is parked by the operator. Only a factory signal can override it, not a listed or idle client.
-    const parked = (power.get(factory) ?? (factory === "marshal" ? "stopped" : "running")) === "stopped";
-    const id = `factory/${factory}`;
-    rows.push({ id, label: HOMES[factory], kind: "system", factory, state: parked ? "stopped" : "ok",
-      catalogOnly: !parked && !agents.length,
+    if (!agents.length) continue;
+    rows.push({ id: `factory/${factory}`, label: HOMES[factory], kind: "system", factory, state: "ok",
       about: factory === "codeden" ? "CodeDen · CODE-FACTORY" : factory === "marshal" ? "marshal" : undefined });
-    for (const agent of agents) {
-      if (parked) { agent.state = "stopped"; agent.busy = undefined; agent.blockedReason = undefined; }
-      else if (factory !== "unassigned") links.push({ from: agent.id, to: id, active: false });
-    }
   }
   return { rows, links, removed };
 }

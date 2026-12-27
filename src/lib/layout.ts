@@ -9,6 +9,7 @@ export interface Plan {
   /** The least height of a row, in rem. The text does not shrink with the map, so on a small map the rows need this much. */
   minRow: number;
   spots: Positions;
+  garage: Spot;
   /** Free places for newly discovered systems. The extra row appears only when used. */
   extra: Spot[];
   extraRows: number;
@@ -31,19 +32,20 @@ export const WIDE: Plan = {
   rows: 4,
   rowRatio: 0.172,
   minRow: 8.5,
+  garage: { x: 90, y: 2.5 },
   // Left: operators. Top: knowledge. Right: models. Bottom: machines. Archestra in the middle.
   spots: {
     nod: { x: 10, y: 0.5 }, brain: { x: 30, y: 0.5 }, register: { x: 50, y: 0.5 },
     corpus: { x: 70, y: 0.5 }, omnigraph: { x: 90, y: 0.5 },
     openmausbot: { x: 10, y: 1.5 }, archestra: { x: 50, y: 2 },
     "ops-scripts": { x: 73, y: 1.45 }, ninerouter: { x: 90, y: 1.5 },
-    trueforge: { x: 10, y: 2.5 }, baalda: { x: 90, y: 2.5 },
+    trueforge: { x: 10, y: 2.5 }, baalda: { x: 90, y: 3.5 },
     coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 },
   },
   extra: [
-    { x: 10, y: 3.5 }, { x: 30, y: 3.5 }, { x: 90, y: 3.5 },
+    { x: 10, y: 3.5 }, { x: 30, y: 3.5 },
     { x: 10, y: 4.5 }, { x: 30, y: 4.5 }, { x: 50, y: 4.5 }, { x: 70, y: 4.5 }, { x: 90, y: 4.5 },
-    { x: 10, y: 5.5 }, { x: 30, y: 5.5 }, { x: 50, y: 5.5 }, { x: 70, y: 5.5 },
+    { x: 10, y: 5.5 }, { x: 30, y: 5.5 }, { x: 50, y: 5.5 }, { x: 70, y: 5.5 }, { x: 90, y: 5.5 },
   ],
   extraRows: 2,
   dock: { cols: 8, shown: 16, head: 0.75, row: 0.85, tail: 0.4, trunk: 37.5 },
@@ -53,6 +55,7 @@ export const NARROW: Plan = {
   rows: 5,
   rowRatio: 0.45,
   minRow: 10,
+  garage: { x: 50, y: 3.5 },
   spots: {
     nod: { x: 17, y: 0.5 }, brain: { x: 50, y: 0.5 }, register: { x: 83, y: 0.5 },
     openmausbot: { x: 17, y: 1.5 }, archestra: { x: 50, y: 1.95 }, corpus: { x: 83, y: 1.5 },
@@ -61,11 +64,10 @@ export const NARROW: Plan = {
     coolify: { x: 17, y: 4.5 }, proxmox: { x: 50, y: 4.5 }, baalda: { x: 83, y: 4.5 },
   },
   extra: [
-    { x: 50, y: 3.5 },
     { x: 17, y: 5.5 }, { x: 50, y: 5.5 }, { x: 83, y: 5.5 },
     { x: 17, y: 6.5 }, { x: 50, y: 6.5 }, { x: 83, y: 6.5 },
     { x: 17, y: 7.5 }, { x: 50, y: 7.5 }, { x: 83, y: 7.5 },
-    { x: 17, y: 8.5 }, { x: 50, y: 8.5 },
+    { x: 17, y: 8.5 }, { x: 50, y: 8.5 }, { x: 83, y: 8.5 },
   ],
   extraRows: 4,
   dock: { cols: 3, shown: 9, head: 0.6, row: 0.72, tail: 0.35, trunk: 33.3 },

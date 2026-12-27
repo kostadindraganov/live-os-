@@ -125,7 +125,7 @@ test("garage: ten stopped, details, actual restart and deletion on the map", asy
   await expect(page.getByRole("dialog")).toBeVisible(); await page.keyboard.press("Escape");
   const base = await (await page.request.get(`${site}/api/status`)).json();
   const stored = new Date(Date.now() - 4 * 3600000).toISOString();
-  const units = Array.from({ length: 10 }, (_, i) => ({ id: `park-${i}`, label: `Машина ${i}`, kind: "mcp", parentId: "archestra", state: "stopped", active: false, issues: 0, observedAt: base.serverNow, stoppedSince: stored }));
+  const units = Array.from({ length: 10 }, (_, i) => ({ id: `park-${i}`, garageId: `park-${i}`, power: "stopped", label: `Машина ${i}`, kind: "mcp", parentId: "archestra", state: "stopped", active: false, issues: 0, observedAt: base.serverNow, stoppedSince: stored }));
   let extra = units;
   await page.route("**/api/status*", (r) => r.fulfill({ json: { ...base, nodes: [...base.nodes, ...extra] } }));
   const refresh = async () => {
@@ -134,7 +134,14 @@ test("garage: ten stopped, details, actual restart and deletion on the map", asy
   await page.clock.install();
   await page.clock.fastForward(65000);await refresh();
   const garage = page.locator("#garage-open");
-  await expect(garage).toContainText("10");
+  await expect(garage).toHaveAccessibleName(/^Гараж\s*, спрени: 10$/);
+  await expect(page.locator(".map #garage-open")).toHaveCount(1);
+  const button = (await garage.boundingBox())!;
+  const router = (await page.locator('[data-node="ninerouter"]').boundingBox())!;
+  expect(Math.min(button.height, button.width)).toBeGreaterThanOrEqual(44);
+  expect(button.x + button.width).toBeLessThan(router.x);
+  expect(Math.abs(button.y - router.y)).toBeLessThan(60);
+  await page.locator(".map").screenshot({ path: "test-results/shots/garage-375.png" });
   await expect(page.locator('[data-node^="park-"]')).toHaveCount(0);
   await garage.click();
   await expect(page.getByTestId("garage").locator("li")).toHaveCount(10);
@@ -143,7 +150,7 @@ test("garage: ten stopped, details, actual restart and deletion on the map", asy
   await page.keyboard.press("Escape");await expect(garage).toBeFocused();
   await expect(page.locator(".map")).toBeVisible();
   await expect(page.locator('[data-node^="park-"]')).toHaveCount(0);
-  extra = [{ ...units[0]!, state: "ok" }, ...units.slice(2)];
+  extra = [{ ...units[0]!, state: "ok", garageId: "", power: "running" }, ...units.slice(2)];
   await page.clock.fastForward(65000);await refresh();
   await expect(garage).toContainText("8");
   await page.getByRole("button", { name: /Покажи всички .* MCP/ }).click();

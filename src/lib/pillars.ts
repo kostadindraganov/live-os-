@@ -4,7 +4,15 @@ export const PILLAR_IDS = [
 ] as const;
 export type PillarId = (typeof PILLAR_IDS)[number];
 
-/** The known systems. They are always on the map, reported or not. */
+/** Discovery and gateway labels cannot change this boundary. The two operators stay on the map even when off. */
+export const CORE_IDS = [
+  "archestra", "brain", "ninerouter", "register", "corpus", "omnigraph", "nod", "openmausbot",
+  "ops-scripts", "coolify", "proxmox", "baalda",
+] as const satisfies readonly PillarId[];
+export const isCore = (id: string) => (CORE_IDS as readonly string[]).includes(id);
+export const isOperator = (id: string) => id === "nod" || id === "openmausbot";
+
+/** Known systems have a permanent identity even before their first report. */
 export const PILLARS: Record<PillarId, { label: string; about: string }> = {
   archestra: {
     label: "Archestra",

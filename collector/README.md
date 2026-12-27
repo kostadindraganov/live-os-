@@ -38,7 +38,13 @@ Archestra, 9Router and TrueForge do not report whether an agent or model really 
 - Set `factory` on the gateway or agent: `codeden` (also `kokimoto-SF`, `CODE-FACTORY`) or `marshal` (`Kokimoto Factory`). `codingType` is the display group, e.g. `Claude Code`. Explicit ownership beats the fallback.
 - The five exact legacy aliases `sf-claude`, `sf-codex`, `sf-opencode`, `sf-cursor`, `sf-agy` belong to CodeDen. Any other `sf-` name only suggests coding. Unrecognised ownership and coding workers without a home go to **Неразпределени**, never another building. Ordinary clients still stand on their own.
 - If both records exist, use the same `codingAgentId` or an explicit `gatewayId` / `gatewaySlug` on the agent or `agentId` on the gateway. An exact shared ID or slug also works. A type alone never merges two workers. Both callers resolve to the agent in the log; only one row and the later `lastUsedAt` are shown.
-- The operator has parked **Kokimoto Factory**. Set `factoryStatus: running` on a member to report the factory's return, or `stopped` to park either building. An explicit stop takes priority. The garage shows one building, not one entry per worker. Individual `idle` / `ready` is free, not stopped. Missing or old runtime evidence is unknown. Only measured traffic can animate a link.
+- Do not set `factoryStatus`: it is not proof of machine power. Stopping an individual worker does not park the building.
+
+## 2D garage
+
+- On each minute's existing Proxmox cluster read, use only non-template VM/LXC guests on an online host. Match the exact name (case-insensitive). The known factory names include `CODE-FACTORY` and `marshal`. Ambiguity is unknown, not a first match. For exceptions use `COLLECTOR_GUESTS` with the stable system ID (examples: `161=client/qm,162=factory/marshal`). Verify the real IDs separately before rollout; these are fictitious. This setting also controls backup attribution.
+- Only linked Archestra clients, factories and installed MCP units can park. A companion MCP, child app or worker is not a second entry. The first stop is provisional; two consecutive readings for the same VM confirm arrival. Two running readings bring it back. Missing, refused, offline-host or stale measurements break a pair but preserve the last location as **Неизвестно**. There is one **Аларми** event per arrival. The normal state file keeps locations, readings and the bounded event history over a restart.
+- CORE is fixed by `CORE_IDS`. A fault, explicit removal or stop stays on the map in red, even with `COLLECTOR_QUIET`. Exception: **Nod** and **OpenMausBot** stay grey and inactive when powered off, red on failure, never in the garage. No separate reserve mode. The visibility preference does not change telemetry.
 
 ## Archestra: reads and coverage
 

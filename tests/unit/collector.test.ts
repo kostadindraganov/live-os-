@@ -761,7 +761,7 @@ describe("collector: what counts as traffic", () => {
     expect(snapshot.activity.events.filter((e) => e.from === "actions").map((e) => e.nodeId)).toEqual([real, real]);
     expect(snapshot.view().links.filter((l) => l.to === id)).toEqual([{ from: "archestra", to: id, active: true }]);
     expect(tree.children.get("factory/unassigned")).toHaveLength(2);
-    expect(tree.byId.get("factory/marshal")?.state).toBe("stopped");
+    expect(tree.byId.get("factory/marshal")?.garageId).toBeUndefined(); // no measured stop
     expect(tree.children.get("factory/marshal")?.map((n) => n.id)).toEqual(["client/sf-agy"]);
     expect(factoryView(tree, tree.byId.get(id)!, Date.now())).toMatchObject({ label: "1 от 5 с грешка", state: "blocked" });
     expect(factoryView(tree, tree.byId.get(id)!, Date.now() + STALE_AFTER_MS + 1)).toMatchObject({ label: "Неизвестно", problems: 0 });
@@ -805,6 +805,78 @@ describe("collector: what counts as traffic", () => {
     expect(after.tree.byId.get(next)?.parentId).toBe("factory/codeden");
     expect(Date.now() - T0).toBeLessThanOrEqual(120_000);
     expect(after.positions).toEqual(before.positions);
+  });
+
+  it("parks on two fresh readings only, survives an outage and restart, and notifies once per transition", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "garage-"));
+    const config = { STATE_DIRECTORY: dir, COLLECTOR_GUESTS: "161=client/qm", COLLECTOR_QUIET: "coolify,nod,brain,openmausbot" };
+    let { c } = start(config);
+    const snapshot = new SnapshotKeeper();
+    const clients = ["TrueForge", "QM", "sf-claude", "sf-codex"].map((name, i) => agent(i + 1, name,
+      { agentType: "mcp_gateway", slug: name.toLowerCase(), factoryStatus: i > 1 ? "stopped" : undefined }));
+    routes["/arch/api/agents"] = () => ({ body: { data: clients, pagination: { hasNext: false } } });
+    const cycle = async (minute: number, power: string) => {
+      later(minute);
+      routes["/prox/api2/json/cluster/resources"] = () => power === "offline" ? { status: 503 } : { body: { data: [
+        { type: "node", node: "lab", status: "online" },
+        ...["trueforge", "exception", "CODE-FACTORY", "brain", "Nod", "OpenMausBot", "qm"].map((name, i) => ({
+          type: i === 0 ? "qemu" : "lxc", vmid: 160 + i, node: "lab", name, status: i === 6 ? "running" : power,
+        })),
+      ] } };
+      await c.cycle();
+      snapshot.ingest(status(c));
+      expect(snapshot.rejected).toBe(0);
+      const { nodes } = snapshot.view();
+      expect(nodes.filter((n) => n.id.startsWith("coolify/") && n.garageId)).toHaveLength(0);
+      return nodes.filter((n) => n.garageId === n.id).map((n) => n.id).sort();
+    };
+    const entries = ["client/qm", "factory/codeden", "trueforge"];
+    const alerts = () => feed(c).items.filter((i) => String(i.id).startsWith("garage/"));
+    expect(await cycle(0, "running")).toEqual([]);
+    expect(find(c, "coolify")?.state).toBe("blocked");
+    expect(await cycle(1, "stopped")).toEqual([]);
+    expect(find(c, "brain")).toMatchObject({ state: "blocked", independentFault: true });
+    for (const id of ["nod", "openmausbot"]) expect(find(c, id)).toMatchObject({ state: "stopped", active: false });
+    expect(await cycle(2, "offline")).toEqual([]);
+    expect(await cycle(3, "stopped")).toEqual([]);
+    expect(await cycle(4, "stopped")).toEqual(entries);
+    expect(find(c, "trueforge")?.stoppedSince).toBe(ago(-3));
+    expect(find(c, "client/sf-claude")?.garageId).toBe("factory/codeden");
+    expect(alerts().map((i) => i.nodeId).sort()).toEqual(entries);
+    c = start(config).c;
+    expect(await cycle(5, "offline")).toEqual(entries);
+    expect(snapshot.view().nodes.filter((n) => n.garageId).every((n) => stateOf(n, Date.now()) === "unknown")).toBe(true);
+    expect(await cycle(6, "running")).toEqual(entries);
+    expect(await cycle(7, "stopped")).toEqual(entries);
+    expect(await cycle(8, "running")).toEqual(entries);
+    expect(await cycle(9, "running")).toEqual([]);
+    expect(alerts()).toHaveLength(3);
+    expect(await cycle(10, "stopped")).toEqual([]);
+    expect(await cycle(11, "stopped")).toEqual(entries);
+    expect(new Set(alerts().map((i) => i.id)).size).toBe(6);
+    expect(c.documents!.status).not.toContain("exception");
+  });
+
+  it("discovers a gateway on the next cycle, never parks by a partial/ambiguous name or a template", async () => {
+    const { c } = start();
+    const k = new SnapshotKeeper();
+    const poller = new Poller("optional", async () => status(c), k);
+    await c.cycle(); await poller.refresh();
+    const names = ["New", "Same", "Base"];
+    routes["/arch/api/agents"] = () => ({ body: { data: names.map((name, i) => agent(i + 1, name,
+      { agentType: "mcp_gateway", slug: name.toLowerCase() })), pagination: {} } });
+    routes["/prox/api2/json/cluster/resources"] = () => ({ body: { data: [{ type: "node", node: "lab", status: "online" },
+      ...["new-old", "same", "Same", "Base"].map((name, i) => ({ type: "lxc", name, node: "lab", status: "stopped", vmid: 900 + i, template: i === 3 ? 1 : 0 })),
+    ] } });
+    vi.setSystemTime(T0 + POLL_MS - 1); await poller.refresh();
+    later(1); await c.cycle(); await poller.refresh();
+    later(1.5); await poller.refresh();
+    const clients = k.view().nodes.filter((n) => names.includes(n.label));
+    expect(clients).toHaveLength(3);
+    expect(Date.now() - T0).toBeLessThanOrEqual(120_000);
+    expect(clients.every((n) => stateOf(n, Date.now()) === "unknown")).toBe(true);
+    later(2); await c.cycle(); await poller.refresh();
+    expect(k.view().nodes.some((n) => n.garageId)).toBe(false);
   });
 
   it("a client that used its gateway gets the stream, and 9Router never has a line", async () => {

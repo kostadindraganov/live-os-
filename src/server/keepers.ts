@@ -9,7 +9,7 @@ import {
   SourceLink,
   SourceNode,
 } from "@/lib/contract";
-import { PILLARS, PILLAR_IDS, isPillar } from "@/lib/pillars";
+import { PILLARS, PILLAR_IDS, isCore, isOperator, isPillar } from "@/lib/pillars";
 import type { ProblemStatus } from "@/lib/repair";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
 import { publicId, scrubDeep } from "./scrub";
@@ -128,7 +128,20 @@ export class SnapshotKeeper extends Keeper {
       // A clock slightly ahead is tolerated, but must not make the data look fresh for longer.
       const observedAt = new Date(Math.min(Date.parse(parsed.data.observedAt), latest)).toISOString();
       const prior = this.nodes.get(id)?.node;
-      const start = parsed.data.stoppedSince;
+      const row = parsed.data;
+      if (isCore(id)) {
+        row.garageId = undefined;
+        row.factory = undefined;
+        if (row.state === "stopped") {
+          row.active = false;
+          if (!isOperator(id)) {
+            row.state = "blocked";
+            row.independentFault = true;
+            row.blockedReason = "Системата е спряна.";
+          }
+        }
+      }
+      const start = row.stoppedSince;
       const stoppedSince = parsed.data.state !== "stopped" ? undefined
         : start && Date.parse(start) <= Date.parse(observedAt) ? start
         : prior?.state === "stopped" ? prior.stoppedSince ?? prior.observedAt : observedAt;
@@ -144,6 +157,14 @@ export class SnapshotKeeper extends Keeper {
 
     for (const id of envelope.removed ?? []) {
       const safe = publicId(id);
+      if (isCore(safe)) {
+        const prior = this.nodes.get(safe)?.node;
+        const at = new Date(latest).toISOString();
+        valid.set(safe, SourceNode.parse({ id: safe, kind: "system", state: "blocked", observedAt: at, independentFault: true,
+          problemSince: prior?.state === "blocked" ? prior.problemSince : at, blockedReason: "Системата е премахната от източника." }));
+        present.add(safe);
+        continue;
+      }
       if (present.has(safe)) continue;
       this.nodes.delete(safe);
       if (isPillar(safe)) this.retired.add(safe);
@@ -202,7 +223,13 @@ export class SnapshotKeeper extends Keeper {
       .filter((n) => !isPillar(n.id))
       .map((n): NodeView => ({ ...n, parentId: this.safeParent(n, reported) }));
 
+    const connected = new Set(this.links.filter((l) => l.from === "archestra").map((l) => l.to));
     const all = [...pillars, ...others];
+    // A child app, stopped worker or disconnected inventory entry is never a garage entry.
+    const owners = new Set(all.filter((n) => n.garageId === n.id && n.state === "stopped" && n.power !== "running" &&
+      !isCore(n.id) && n.id !== "vault" && n.factory !== "unassigned" && n.kind !== "agent" &&
+      (n.parentId === null && connected.has(n.id) || n.kind === "mcp" && n.parentId === "archestra")).map((n) => n.id));
+    for (const n of all) if (n.garageId && !owners.has(n.garageId)) n.garageId = undefined;
     const parentOf = new Map(all.map((n) => [n.id, n.parentId]));
     const underVault = (id: string): boolean => {
       const parent = parentOf.get(id);

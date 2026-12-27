@@ -99,6 +99,8 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
       <p className="flex items-center gap-2 font-semibold tabular-nums"><StateMark state={view.mark} active={view.working} />
         {view.problems ? view.label : `${view.label} · Агенти: ${view.total}`}
       </p>
+      {view.node.power === "running" && view.members.every((m) => m.state === "unknown") &&
+        <p className="text-soft">Машината работи. Няма данни за агентите.</p>}
       <Roster view={view} select={select} />
     </div>)}
   </section>;

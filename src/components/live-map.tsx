@@ -3,6 +3,7 @@
 import { Building2, User, Users, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { NodeView } from "@/lib/contract";
+import { isCore } from "@/lib/pillars";
 import { factoryView } from "@/lib/coding";
 import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
@@ -100,7 +101,7 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
       s.y > Math.min(a.y, b.y) && s.y < Math.max(a.y, b.y));
     const bend = inTheWay ? (plan === NARROW ? 34 : 14) : 0;
     const states = [stateOf(from, now), stateOf(to, now)];
-    const stale = states.includes("unknown") || states.includes("not_connected");
+    const stale = states.includes("stopped") || states.includes("unknown") || states.includes("not_connected");
     return [{
       id: `${link.from}>${link.to}`, d: `M${a.x},${ay} Q${(a.x + b.x) / 2 + bend},${(ay + by) / 2} ${b.x},${by}`,
       stale, live: link.active && !stale, failed: link.failed,
@@ -197,7 +198,9 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const now = useLive((s) => s.now);
   const tree = useTree();
   const factory = factoryView(tree, node, now);
-  const state = factory?.state ?? stateOf(node, now);
+  const actual = factory?.state ?? stateOf(node, now);
+  // Grouping or snoozing an alarm does not recolour a failed CORE building.
+  const state = isCore(node.id) && (actual === "affected" || actual === "snoozed") ? "blocked" : actual;
   const unit = isUnit(node);
   const active = isActive(node, now);
   const moving = pulse !== null && (active || receives) && state === "ok";
@@ -207,7 +210,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   if (shown.state !== state) setShown({ state, changes: shown.changes + 1 });
   const [arriving, setArriving] = useState(isNew);
   // MCP servers stand on the map themselves, so Archestra does not count them a second time.
-  const below = factory ? [] : descendants(tree, node.id).filter((n) => !isUnit(n) && stateOf(n, now) !== "stopped");
+  const below = factory || state === "stopped" ? [] : descendants(tree, node.id).filter((n) => !isUnit(n) && stateOf(n, now) !== "stopped");
   const pegs: Peg[] = factory ? (pressed || coding ? factory.members : [])
     .map((m) => ({ id: m.node.id, state: m.state, active: m.working })) : below
     .map((n) => ({ id: n.id, state: stateOf(n, now), active: isActive(n, now) }))
@@ -216,7 +219,8 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const issues = [node, ...below].reduce((sum, n) => sum + (stateOf(n, now) === "ok" ? n.issues : 0), 0);
 
   const line =
-    state === "unknown" && node.observedAt ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
+    state === "unknown" && node.power ? STATE_LABEL.unknown
+    : state === "unknown" && node.observedAt ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
     : unit && state === "ok" ? <UnitFacts node={node} />
     : active ? ACTIVE_LABEL
@@ -264,11 +268,14 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
 }
 
 const noSubscription = () => () => {};
-export function LiveMap({ selectedId, onSelect, coding }: { selectedId: string | undefined; onSelect: (id: string) => void; coding?: boolean }) {
+export function LiveMap({ selectedId, onSelect, coding, garage }: {
+  selectedId: string | undefined; onSelect: (id: string) => void; coding?: boolean;
+  garage: { count: number; expanded: boolean; open: () => void };
+}) {
   const tree = useTree();
   const now = useLive((s) => s.now);
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
-  const ids = tree.top.filter((n) => stateOf(n, now) !== "stopped").map((n) => n.id);
+  const ids = tree.top.filter((n) => !n.garageId).map((n) => n.id);
   const units = dockOrder(tree, now);
   const unitIds = units.map((n) => n.id);
   const [showAll, setShowAll] = useState(false);
@@ -295,6 +302,14 @@ export function LiveMap({ selectedId, onSelect, coding }: { selectedId: string |
       >
         <Ground plan={NARROW} placed={narrow} units={units} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
         <Ground plan={WIDE} placed={wide} units={units} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
+        <button type="button" id="garage-open" className="garage-pin flex flex-col items-center font-bold"
+          aria-expanded={garage.expanded} onClick={garage.open}
+          style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
+            "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
+          <Building id="garage" state="ok" active={false} />
+          <span className="halo">Гараж<span className="sr-only">, спрени: </span></span>
+          <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-white px-1 leading-7 text-ink shadow-sm">{garage.count}</span>
+        </button>
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
           if (!n && !w) return null;
