@@ -51,12 +51,14 @@ test("reports: search the whole delivered window, page, open and return without 
 });
 
 test("a lesson has a real end and only its explicit safe source opens in another tab", async ({ page }) => {
-  const body = "Първа част. ".repeat(30) + "\nИзточник: https://example.org/guide\nhttp://example.org/test\nКрай.";
+  const body = "Първа част. ".repeat(30) + "\n## Проверка\nИзточник: https://example.org/guide\nhttp://example.org/test\nКрай.";
   await show(page, "learning", [{ body }]);
   const row = page.getByRole("article");
   await row.getByRole("button", { name: "Покажи целия получен текст" }).click();
   await expect(row).toContainText("Край.");
   await expect(row.locator('a[target="_blank"]')).toHaveCount(1);
+  await expect(row.locator('a[target="_blank"]')).toHaveText("Източник: example.org");
+  await expect(row.locator("strong")).toHaveText("Проверка");
   await expect(row.locator('a[target="_blank"]')).toHaveAttribute("rel", "noopener noreferrer");
   await expect(row.locator('a[target="_blank"]')).toHaveAttribute("href", "https://example.org/guide");
   await row.getByRole("button", { name: "Отвори урока" }).click();
@@ -66,6 +68,9 @@ test("a lesson has a real end and only its explicit safe source opens in another
 
 test("an explicit test may be filtered; the alarm counter and critical event remain", async ({ page }) => {
   await show(page, "alerts", [{ title: "[Test] Проба", level: "attention" }, { title: "[Test] Критичен", level: "blocked" }]);
+  const current = page.getByRole("link", { name: /Критични сега:/ });
+  await expect(current).toHaveAttribute("href", "/channels/diagnostics");
+  await expect(current).toContainText("Researcher");
   const count = page.locator("[data-alarms]");
   await expect(count).toContainText("2 аларми");
   await page.getByLabel(/Скрий маркираните тестове/).check();

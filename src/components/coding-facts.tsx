@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { NodeView } from "@/lib/contract";
+import { metricText } from "@/lib/observation";
 import { ageText, isStale, MAX_CLOCK_SKEW_MS } from "@/lib/state";
 
 const money = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 8 });
@@ -12,7 +13,7 @@ const reasons = {
 };
 const missing = (why: string) => <span className="font-normal text-soft">Не се чете — {why}.</span>;
 const row = (name: string, value?: ReactNode) => <div className="flex flex-wrap justify-between gap-x-3 border-b border-edge py-2 last:border-0">
-  <dt className="text-soft">{name}</dt><dd className="min-w-0 font-semibold tabular-nums wrap-anywhere">{value ?? missing("липсва в отчета")}</dd>
+  <dt className="text-soft">{name}</dt><dd className="min-w-0 font-semibold tabular-nums wrap-anywhere">{typeof value === "number" ? metricText(String(value)) : value ?? missing("липсва в отчета")}</dd>
 </div>;
 
 /** Inventory is evidence of configuration, not activity. A log page and a daily total are distinct measurements. */

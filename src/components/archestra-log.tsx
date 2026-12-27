@@ -6,6 +6,7 @@ import type { ActionEvent, ActivityView, Sight, SightId } from "@/lib/contract";
 import type { ProblemStatus } from "@/lib/repair";
 import { STALE_AFTER_MS, ageText, sourceProblem } from "@/lib/state";
 import { useLive, usePolling } from "./live-store";
+import { metricText } from "@/lib/observation";
 import { Num } from "./num";
 import { ProblemActions } from "./problem-actions";
 import { PROBLEM, Tile } from "./tile";
@@ -38,10 +39,13 @@ function groupFailures(events: ActionEvent[]): LogRow[] {
     if (outer && !pair.every(wrapper)) hidden.add(outer);
   }
   const groups = Map.groupBy(events.filter((e) => !hidden.has(e)), (e) => {
-    // Also group identical named refusals. Distinct policies, subjects, outcomes and anonymous
-    // or ambiguous calls must stay separate. The full log keeps every event and action target.
-    const refusal = (e.result === "blocked" || e.result === "suspicious") && e.nodeId && e.why;
-    return known(e) || refusal ? JSON.stringify([e.from, e.result, statusOf(e), e.nodeId, e.who, e.what, e.why]) : e.id;
+    // Group identical attributed rows, not inferred causes. Distinct policies, callers and
+    // outcomes stay separate. The full log keeps every event and action target.
+    const refusal = (e.result === "blocked" || e.result === "suspicious") && (e.nodeId || e.who) && e.why;
+    // A generic failure is not sufficient to infer a wrapper pair. It can still repeat verbatim
+    // for the same attributed operation. Keep one representative and the originals in “all”.
+    const repeated = e.from === "actions" && e.result === "failed" && (e.nodeId || e.who) && e.what;
+    return repeated || refusal ? JSON.stringify([e.from, e.result, statusOf(e), e.nodeId, e.who, e.what, e.why]) : e.id;
   });
   // The feed is newest first. Explain/Fix must point to the latest actual call, not a synthetic group ID.
   return Array.from(groups.values(), (group) => group.length === 1 ? group[0]! : { ...group[0]!, occurrences: group.length });
@@ -143,6 +147,8 @@ function Event({ event, onSelect }: { event: LogRow; onSelect?: (id: string) => 
         {!onSelect ? null : name && event.nodeId
           ? <button type="button" onClick={() => onSelect(event.nodeId!)} className="-my-2 min-h-12 text-left font-semibold break-words underline underline-offset-4">{name}</button>
           : <p className="font-semibold break-words">{event.who ?? "Не се знае кой"}</p>}
+        {onSelect && <p className="text-soft wrap-anywhere">{event.from === "guardrails" ? "Проверка на правило" : "Извикване на инструмент"}
+          {name && event.who && event.who !== name && ` · ${event.who}`}</p>}
         <p className="break-words">{event.what}</p>
         {event.why && <p className="text-soft break-words">{event.why}</p>}
         {isProblem(event) && <ProblemActions kind="event" id={event.id} label={`${name ?? event.who ?? "Archestra"}: ${event.what}`} row />}
@@ -181,7 +187,7 @@ export function AgentLog({ id }: { id: string }) {
   return (
     <section className="mt-6" data-testid="agent-log">
       <h3 className="text-xl font-bold">Последни действия</h3>
-      <p className="mt-2 text-soft">Заявки, грешки и разход се отчитат отделно от сесиите. Нула сесии не означава нула заявки.</p>
+      <p className="mt-2 text-soft">Това са последните видими записи, не непременно всички действия за 24 часа.</p>
       {own.length > 0 && <p className="mt-1 text-soft">{wrong ? <>За внимание: <span className="num">{wrong}</span> от <span className="num">{own.length}</span></> : why ? null : "Без грешки в последните записи."}</p>}
       {own.length > 0 && <ul className="divide-y divide-edge">{own.slice(0, 5).map((e) => <Event key={e.id} event={e} />)}</ul>}
       {why ? <p className="mt-2 text-soft"><Num>{why}</Num></p> : own.length === 0 && <p className="mt-2 text-soft">Няма негови записи сред последните в Archestra.</p>}
@@ -244,7 +250,7 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
           <button type="button" aria-pressed={all} onClick={() => setMode("all")}
             className="min-h-12 flex-1 rounded-lg px-3 font-semibold aria-pressed:bg-ink aria-pressed:text-white">Покажи всичко ({events.length})</button>
         </div>}
-        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите разпознаваеми проблеми са групирани. Часът е на последния случай."}</p>}
+        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите записи за един и същ извършител са групирани. Часът и действията са за последния запис."}</p>}
         {!all && recent.length > 0 && <h4 className="py-2 text-lg font-semibold">Последните 24 часа</h4>}
         <EventList key={all ? "all" : "recent"} events={list} onSelect={onSelect} />
         {list.length === 0 && !incomplete && !doubt && (
@@ -266,7 +272,7 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
       <Fold part="numbers" title="Лимити и разход" badge={numberGaps.length === 2 ? "не се чете" : numberGaps.length === 1 ? "непълно" : null}>
         {facts.length > 0 && (
           <dl className="grid grid-cols-[1fr_auto] gap-x-6 gap-y-2 py-2 text-lg">
-            {facts.map((f) => <div key={f.label} className="contents"><dt className="text-soft">{f.label}</dt><dd className="text-right font-semibold"><Num>{f.value}</Num></dd></div>)}
+            {facts.map((f) => <div key={f.label} className="contents"><dt className="text-soft">{f.label}</dt><dd className="text-right font-semibold"><Num>{metricText(f.value)}</Num></dd></div>)}
           </dl>
         )}
         {numberGaps.map((g) => <Gap key={g.id} {...g} />)}

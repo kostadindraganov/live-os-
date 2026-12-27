@@ -184,7 +184,12 @@ test("skills: the count is on top, the names are one press away", async ({ page 
   await expect(details.locator("dl > div").first()).toHaveText("Скилове105");
   await expect(details.getByRole("button", { name: "skill-104" })).toBeHidden();
   await details.locator("summary").filter({ hasText: "Скилове" }).click();
-  await expect(details.getByRole("button", { name: /^skill-/ })).toHaveCount(105);
+  await expect(details.getByRole("button", { name: /^skill-/ })).toHaveCount(25);
+  const skills = details.getByRole("group", { name: "Страници: Скилове" });
+  await skills.getByRole("button", { name: "Следваща страница" }).click();
+  await expect(skills).toContainText("26–50 от 105");
+  await details.getByRole("searchbox", { name: "Търси в Скилове" }).fill("skill-104");
+  await expect(details.getByRole("button", { name: /^skill-/ })).toHaveCount(1);
   await details.getByRole("button", { name: "skill-104" }).click();
   await expect(details).toContainText("Скил в Archestra");
 });

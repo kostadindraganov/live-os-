@@ -9,8 +9,8 @@ export interface Backups {
   /** Systems whose guest in Proxmox is known. For the others Proxmox cannot say "none". */
   covered: string[];
 }
-/** The names he uses. Never just "backup". */
-export const BACKUP_LABEL = { file: "Backup file", machine: "Backup machine" };
+/** Keep file and machine backups distinct. */
+export const BACKUP_LABEL = { file: "Файлов архив", machine: "Архив на машина" };
 
 const number = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 1 });
 export function sizeText(bytes: number): string {
