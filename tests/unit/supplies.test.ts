@@ -40,6 +40,15 @@ describe("what one row may claim", () => {
     expect(say({ kind: "bonus", expiresAt: iso(T0 + 3.5 * DAY), checkedAt })).toEqual(["soon", "Остават 3 дни"]);
   });
 
+  it("warns at the daily boundary and distinguishes a 45h-old balance from a future expiry", () => {
+    expect(say({ left: 9, checkedAt: iso(T0 - DAY + 1) })[1]).toBe("Остават 9");
+    for (const hours of [24, 45, 48]) {
+      const checkedAt = iso(T0 - hours * 3_600_000);
+      expect(say({ left: 9, checkedAt })).toEqual(["unread", "Последно известно 9"]);
+      expect(say({ left: 9, checkedAt, expiresAt: iso(T0 + DAY) })[0]).toBe("soon");
+    }
+  });
+
   it("without a check nothing is claimed, whatever the row says", () => {
     expect(say({ left: 100, total: 100, checkedAt: undefined })).toEqual(["unread", "Не се чете"]);
     expect(say({ checkedAt: undefined, unread: "Акаунтът не отговори." })).toEqual(["unread", "Акаунтът не отговори."]);

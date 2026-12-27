@@ -88,7 +88,7 @@ export function MapSettings() {
         <p className="flex items-center gap-2 font-semibold"><LockKeyhole className="size-4" aria-hidden="true" />Винаги видими</p>
         <p className="mt-1 text-soft">{locked.filter(matches).map((n) => n.label).join(", ")}</p>
       </div>}
-      <p className="mt-3 text-soft">Скриването не спира системите, търсенето или алармите.</p>
+      <p className="mt-3 text-soft">Отметките са само за картата. Скритите системи остават в списъка, в Archestra, в търсенето и в алармите.</p>
       <button type="button" className="min-h-12 font-semibold underline underline-offset-4" disabled={saving} onClick={() => change({ reset: true })}>Върни по подразбиране</button>
     </div>
     {notice && <div className="shrink-0 px-3">{notice}</div>}

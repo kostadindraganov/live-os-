@@ -59,13 +59,19 @@ test("two visits: real changes, pending and blocked now; sidebar focus and a rea
   const button = page.locator("#brief-open");
   await expect(button).toContainText("Нови проблеми: 1");
   await button.click();
+  await expect(button).toHaveAttribute("aria-expanded", "true");
   const sidebar = page.getByTestId("briefing");
+  await expect(sidebar).toContainText("Справка към");
   await expect(page.locator("#brief-title")).toBeFocused();
   for (const text of ["Нови проблеми", "Оправени проблеми", "Чакат одобрение сега", "Завършени задачи", "Блокирани агенти сега"]) {
     await expect(sidebar.getByRole("heading", { name: new RegExp(text) })).toBeVisible();
   }
   await expect(sidebar).not.toContainText("Не е от този период");
   await page.keyboard.press("Escape");await expect(button).toBeFocused();
+  await page.locator('[data-node="archestra"]').click();
+  await expect(page.locator("#node-title")).toHaveText("Archestra");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Escape");
   const read = async () => (await page.request.get(`${site}/api/briefing`)).json();
   const first = await read();
   expect((await page.request.post(`${site}/api/briefing`)).status()).toBe(403);

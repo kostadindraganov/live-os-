@@ -89,7 +89,7 @@ test("the first screen: the map, three channels and only critical errors", async
   const side = page.getByRole("complementary", { name: "Подробности" });
   await expect(side.getByRole("heading")).toHaveText(["Критични грешки 2", "Последни съобщения"]);
   await expect(side).not.toContainText("Ops Watcher"); // small errors wait in Диагностика
-  await expect(side.getByRole("link", { name: "Още 4 за преглед в Диагностика" })).toBeVisible();
+  await expect(side.getByRole("link", { name: "Още 5 за преглед в Диагностика" })).toBeVisible();
   await expect(side.locator('[data-latest="alerts"]')).toContainText("Няма свежи данни от базата");
   await expect(side.locator('[data-latest="reports"]')).toContainText("Архивите са проверени");
   await side.locator('[data-latest="learning"]').click();

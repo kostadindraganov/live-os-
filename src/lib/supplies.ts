@@ -30,8 +30,8 @@ export const SUPPLY_LABEL: Record<SupplyKind, string> = {
   bonus: "Бонуси", credits: "Кредити", quota: "Безплатни квоти", subscription: "Абонаменти", certificate: "Сертификати",
 };
 const DAY = 86_400_000;
-/** An amount moves every day, so after two days it is only the last known one. */
-const OLD_AFTER = 2 * DAY;
+/** A daily balance is only last known after 24h. A fixed date retains its own deadline. */
+const OLD_AFTER = DAY;
 const SOON: Record<SupplyKind, number> = { bonus: 14, credits: 14, quota: 14, subscription: 7, certificate: 14 };
 
 const number = new Intl.NumberFormat("bg-BG", { maximumFractionDigits: 1 });
@@ -43,12 +43,13 @@ export interface Judged { supply: Supply; tone: Tone; text: string; old: boolean
 
 /** One sentence for one row. Nothing is said about an amount that was looked at long ago, only what it was then. */
 export function judge(supply: Supply, now: number): Judged {
-  const old = !supply.checkedAt || now - Date.parse(supply.checkedAt) > OLD_AFTER;
+  const age = now - Date.parse(supply.checkedAt ?? "");
+  const old = !Number.isFinite(age) || age < 0 || age >= OLD_AFTER;
   const days = supply.expiresAt ? Math.floor((Date.parse(supply.expiresAt) - now) / DAY) : null;
   const say = (tone: Tone, text: string): Judged => ({ supply, tone, text, old, days });
   if (!supply.checkedAt || (days === null && supply.left === undefined && !supply.tier)) return say("unread", supply.unread ?? "Не се чете");
 
-  if (supply.tier === "paid") return say("problem", "Включен е платен достъп");
+  if (supply.tier === "paid") return say("problem", old ? "При последната проверка достъпът беше платен" : "Включен е платен достъп");
   if (days !== null && days < 0) return say("problem", supply.renews && supply.kind === "subscription" ? "Датата за подновяване мина" : "Изтече");
   if (!old && supply.left === 0) return say("problem", "Свърши");
 
@@ -63,7 +64,7 @@ export function judge(supply: Supply, now: number): Judged {
   const text = [low && !near ? left : until, low && !near ? until : left].filter(Boolean).join(". ") || "Само безплатно";
   if (supply.kind === "certificate" && days !== null && days <= 2) return say("problem", text);
   if (near || low) return say("soon", text);
-  return days === null && old ? say("unread", text) : say("fine", text);
+  return old && (days === null || supply.left !== undefined || supply.tier !== undefined) ? say("unread", text) : say("fine", text);
 }
 
 const RANK: Record<Tone, number> = { problem: 0, soon: 1, fine: 2, unread: 3 };

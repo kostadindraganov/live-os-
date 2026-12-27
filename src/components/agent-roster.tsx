@@ -35,7 +35,8 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
   const field = useRef<HTMLInputElement>(null);
   const q = search.trim().toLocaleLowerCase("bg");
   const filtered = agents.filter((n) => (!compare || !week || (byAgent.get(n.id)?.runs ?? 0) > 0) && `${n.label} ${n.role ?? ""}`.toLocaleLowerCase("bg").includes(q))
-    .toSorted((a, b) => Number(stateOf(b, now) === "blocked") - Number(stateOf(a, now) === "blocked") || a.label.localeCompare(b.label, "bg", { numeric: true }));
+    .toSorted((a, b) => Number(stateOf(b, now) === "blocked") - Number(stateOf(a, now) === "blocked") ||
+      Number(stateOf(a, now) === "stopped") - Number(stateOf(b, now) === "stopped") || a.label.localeCompare(b.label, "bg", { numeric: true }));
   const shown = filtered.slice(0, limit);
   const clear = () => { setSearch(""); setLimit(PAGE); field.current?.focus(); };
   const more = () => {
@@ -54,9 +55,9 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
           onChange={(event) => { setSearch(event.target.value); setLimit(PAGE); }} />
         {search && <button aria-label="Изчисти търсенето" type="button" className="grid size-12 shrink-0 place-items-center rounded-xl" onClick={clear}><X aria-hidden="true" className="size-5" /></button>}
       </div>}
-      {!shown.length && <p className="mt-4 text-soft">Няма съвпадения.</p>}
+      {!shown.length && <p className="mt-4 text-soft">{!q && compare && week ? "Няма агенти с отчетено изпълнение за периода." : "Няма съвпадения."}</p>}
       {week && <label className="mt-2 flex min-h-12 cursor-pointer items-center gap-3">
-        <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} className="size-5" />
+        <input type="checkbox" checked={compare} onChange={(e) => { setCompare(e.target.checked); setLimit(PAGE); }} className="size-5" />
         <span>Работа за 7 дни · само с изпълнения{week.complete ? "" : " · частични данни"}</span>
       </label>}
       <ul ref={results} className="mt-2 divide-y divide-edge">
@@ -75,7 +76,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
                 <span className={`block text-base leading-tight ${state === "blocked" ? "font-semibold text-blocked-deep" : active ? "font-semibold text-ink" : "text-soft"}`}>
                   {active ? ACTIVE_LABEL : state === "ok" && agent.catalogOnly ? "Наличен" : STATE_LABEL[state]}
                 </span>
-                {week && compare && (record ? <WeekLine row={record} /> : <span className="block text-soft">{week.complete ? "Няма отчетени изпълнения" : "Не се чете"}</span>)}
+                {week && compare && record && <WeekLine row={record} />}
               </span>
               <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft motion-safe:transition-transform motion-safe:group-hover:translate-x-0.5" />
             </button>

@@ -2,7 +2,7 @@
 
 import type { CSSProperties } from "react";
 import { LABELS, auditDate, oldAudit, points, tone, type ScoreId } from "@/lib/scores";
-import { isStale } from "@/lib/state";
+import { ageText, isStale } from "@/lib/state";
 import { useLive } from "./live-store";
 
 /** Small porcelain steps echo the map buildings. The dial is an SVG, not another canvas. */
@@ -33,16 +33,18 @@ export function useAudit() {
   const audit = useLive((s) => s.status.audit);
   const stale = useLive((s) => !s.online || s.status.source.state !== "ok" || !!(s.status.source.generatedAt && isStale(s.status.source.generatedAt, s.now)));
   const old = useLive((s) => oldAudit(s.status.audit, s.now));
-  return { audit, stale, old };
+  const age = useLive((s) => audit && s.now - Date.parse(audit.auditedAt) >= 86_400_000 ? ageText(audit.auditedAt, s.now) : null);
+  return { audit, stale, old, age };
 }
 
 export function ScoreStrip({ ids, selected, open }: { ids: ScoreId[]; selected?: ScoreId; open: (id: ScoreId) => void }) {
-  const { audit, stale, old } = useAudit();
+  const { audit, stale, old, age } = useAudit();
   return <section aria-label="Скор табло" className="score-strip" data-old={old} data-testid="score-strip">
     <div className="score-heading">
       <Steps />
       <span className="font-bold">{old ? "Стар одит" : "Одит"} <span className="font-medium text-soft">· 0–10</span></span>
-      <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt} title={stale ? "Последно прочетен одит" : undefined}>{auditDate(audit.auditedAt)}</time> : audit === null ? "Не се чете" : "Няма данни"}</span>
+      <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}
+        {(age || stale) && <span className="block text-base font-bold">{stale ? "Без връзка" : age}</span>}</time> : audit === null ? "Не се чете" : "Няма данни"}</span>
     </div>
     <div className="score-list">
       {ids.map((id) => {

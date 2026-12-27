@@ -93,11 +93,10 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const { unknown, notConnected, blocked } = summarize(nodes, now);
+  const { notConnected } = summarize(nodes, now);
   const stopped = nodes.filter((n) => n.garageId === n.id && !n.mapHidden);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
-    blocked.length > 0 && unknown.length > 0 && `Непотвърдено състояние: ${unknown.length}.`,
     notConnected.length > 0 && notConnected.length < nodes.length && `Още не са свързани: ${notConnected.length}.`,
   ].filter(Boolean);
 
@@ -117,7 +116,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
             window.history.pushState(null, "", `/?score=${id}`);
           }} />
         </div>
-        {report && <BriefButton report={report} offline={offline} open={open} onOpen={() => {
+        {report && <BriefButton report={report} offline={offline} open={away} covered={open} onOpen={() => {
           if (away) return select(null);
           opener.current = "#brief-open";
           window.history.pushState(null, "", "/?view=brief");

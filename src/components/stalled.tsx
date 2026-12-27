@@ -21,7 +21,7 @@ export function Stalled({ report, offline }: { report: Briefing; offline: boolea
         <ChevronDown aria-hidden="true" className="size-5 group-open:rotate-180" />
       </summary>
       {!available ? <p className="pb-4 text-soft">Бордът не се чете. Не знаем кои задачи чакат.</p> : <>
-        <p className="pb-2 text-soft">Без движение над 2 часа в работа или 24 часа в изчакване. Часовете са за София.</p>
+        <p className="pb-2 text-soft">{work.partial ? "Поне " : "Общо "}{work.rows.length} по последните данни. Броим всички получени задачи без движение над 2 часа в работа или 24 часа в изчакване. Часовете са за София.</p>
         {work.partial && <p className="pb-2 text-soft">{work.origin === "notify" ? "Само събития от Notify. Бордът не се чете." : "Списъкът е непълен."}</p>}
         {failed ? <button type="button" className="min-h-12 underline" onClick={retry}>Зареди отново</button> : work.rows.length ? Task && open && <ul className="divide-y divide-edge">{work.rows.map((row) => <Task key={row.id} item={row} now={now} />)}</ul>
           : !work.partial && <p className="pb-4">Няма задачи над прага.</p>}

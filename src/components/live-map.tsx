@@ -9,7 +9,7 @@ import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
 import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
 import {
-  ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, doubtAbout, isActive, isUnit, scopeText, stateOf,
+  ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, doubtAbout, isActive, isStale, isUnit, scopeText, stateOf,
 } from "@/lib/state";
 import { Building, type Peg, glazeOf } from "./miniature";
 import { TrafficDots } from "./traffic-dots";
@@ -219,8 +219,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const issues = [node, ...below].reduce((sum, n) => sum + (stateOf(n, now) === "ok" ? n.issues : 0), 0);
 
   const line =
-    state === "unknown" && node.power ? STATE_LABEL.unknown
-    : state === "unknown" && node.observedAt ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
+    state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
     : unit && state === "ok" ? <UnitFacts node={node} />
     : active ? ACTIVE_LABEL
@@ -290,7 +289,8 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const received = receivers([
     ...links.map((l) => { const from = tree.byId.get(l.from); return { to: l.to, live: l.active && !!from && stateOf(from, now) === "ok" }; }), ...units.map((u) => ({ to: u.id, live: isActive(u, now) })),
   ]);
-  const stopped = units.filter((n) => stateOf(n, now) === "blocked" || stateOf(n, now) === "stopped").length;
+  const stopped = units.filter((n) => stateOf(n, now) === "stopped").length;
+  const blocked = units.filter((n) => stateOf(n, now) === "blocked").length;
   const foldable = [
     units.length > NARROW.dock.shown || "only-wide",
     units.length > WIDE.dock.shown || "only-narrow",
@@ -311,7 +311,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
           <Building id="garage" state="ok" active={false} />
           <span className="halo">Гараж<span className="sr-only">, спрени: </span></span>
-          <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-white px-1 leading-7 text-ink shadow-sm">{garage.count}</span>
+          <span className="num absolute top-1 right-0 min-w-7 rounded-full bg-hollow px-1 leading-7 text-ink shadow-sm"><span aria-hidden="true">Ⅱ </span>{garage.count}</span>
         </button>}
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
@@ -325,8 +325,8 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         })}
         {units.length > 0 && (
           <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
-            MCP сървъри към Archestra <span className="num font-medium text-soft">{units.length}{units.length < totalUnits && ` от ${totalUnits}`}</span>
-            {stopped > 0 && <span>, {stopped === 1 ? "1 спрян" : `${stopped} спрени`}</span>}
+            MCP сървъри към Archestra <span className="font-medium text-soft tabular-nums">· на картата: {units.length} от {totalUnits}
+              {blocked > 0 && ` · с проблем: ${blocked}`}{stopped > 0 && ` · спрени: ${stopped}`}</span>
           </h2>
         )}
       </div>

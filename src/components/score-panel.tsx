@@ -30,11 +30,14 @@ function Agents({ audit }: { audit?: Audit | null }) {
   const first = agents.slice(0, Math.min(3, covered));
   const rest = q ? agents.filter((n) => n.label.toLocaleLowerCase("bg").includes(q)) : agents.slice(first.length);
   const render = ({ id, label, value }: (typeof agents)[number]) => {
-    const line = <span className="flex min-h-12 flex-1 items-center gap-3 py-1.5">
+    const details = !!value && (value.basis || value.factors?.length || value.scriptScore !== undefined || value.ceiling !== undefined);
+    const line = <span className="flex min-h-12 min-w-0 flex-1 items-center gap-3 py-1.5">
       <Dial score={value?.score} />{value && <span className="sr-only"> / 10</span>}
-      <span className="font-medium wrap-anywhere">{label}</span>
+      <span className="min-w-0 font-medium wrap-anywhere">
+        {value && <span className="block text-base text-soft">{details ? "Разбивка" : "Без разбивка"}</span>}{label}
+      </span>
     </span>;
-    return <li key={id}>{value && (value.basis || value.factors?.length || value.scriptScore !== undefined || value.ceiling !== undefined)
+    return <li key={id}>{value && details
       ? <details className="open:pb-4"><summary className="cursor-pointer underline-offset-4 hover:underline">{line}</summary><Basis value={value} /></details> : line}</li>;
   };
   return <section className="mt-5" data-testid="score-agents">
@@ -58,18 +61,18 @@ function Agents({ audit }: { audit?: Audit | null }) {
 
 /** The score of one agent, in its own details. */
 export function AgentScore({ id }: { id: string }) {
-  const { audit, old } = useAudit();
+  const { audit, old, age } = useAudit();
   const value = audit?.agents.find((a) => a.nodeId === id);
   return <p className="mt-4 flex items-center gap-3" data-old={old} data-testid="agent-score">
     <Dial score={value?.score} />
     <span><span className="block font-semibold">{old ? "Оценка от стар одит" : "Оценка от одита"}</span>
-      <span className="text-soft">{audit ? auditDate(audit.auditedAt) : audit === null ? "Не се чете" : "Няма данни"}</span></span>
+      <span className="text-soft">{audit ? `${auditDate(audit.auditedAt)}${age ? ` · ${age}` : ""}` : audit === null ? "Не се чете" : "Няма данни"}</span></span>
   </p>;
 }
 
 export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
-  const { audit, stale, old } = useAudit();
+  const { audit, stale, old, age } = useAudit();
   const value = audit?.scores[id];
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
@@ -82,6 +85,7 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
       <button type="button" onClick={close} className="-mt-2 -mr-2 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-hollow" aria-label="Затвори"><X className="size-6" aria-hidden="true" /></button>
     </div>
     <p className="mt-2 text-soft">{old ? "Стар одит" : "Дата на одита"}: {audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}</time> : "няма данни"}</p>
+    {age && <p className="mt-2 font-semibold">Измерено {age}. Не е текуща оценка.</p>}
     {audit && stale && <p className="mt-2" role="status">Последно прочетен одит. Връзката не е потвърдена.</p>}
     {audit?.partial && <p className="mt-2 text-soft">Част от оценките не се четат.</p>}
     {value ? <p className="score-big mt-4 flex items-center gap-3"><Dial score={value.score} /><span className="text-xl font-medium text-soft">/ 10</span></p>
@@ -92,6 +96,6 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
     <p className="mt-5 border-t border-edge pt-4 text-soft">{value?.factors?.length
       ? "Register · скрипт на ops-scripts смята факторите и тавана от измерими данни. Audit Agent може само да намали оценката, с доказателство."
       : "Register · Audit Agent оценява по рубрика. Разбивка със скрипт още няма за този скор."}</p>
-    {audit && <p className="mt-2 text-soft">Одит на всеки 3 дни. Праг за стар одит: {audit.staleAfterHours} ч.</p>}
+    {audit && <p className="mt-2 text-soft">Праг за стар одит: {audit.staleAfterHours} ч.{!audit.cadenceVerified && " Периодичността още не е потвърдена."}</p>}
   </section>;
 }

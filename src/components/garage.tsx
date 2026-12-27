@@ -21,7 +21,7 @@ export function Garage({ rows, select, close }: { rows: NodeView[]; select: (id:
       <h2 ref={heading} tabIndex={-1} id="garage-title" className="text-2xl font-bold outline-none">Гараж <span className="num">{rows.length}</span></h2>
       <button className="grid size-12 place-items-center rounded-full hover:bg-white" type="button" aria-label="Затвори" onClick={close}><X aria-hidden="true" /></button>
     </div>
-    <p className="text-soft">{rows.length ? "Свързани с Archestra. Начало на спирането по софийско време." : "Няма потвърдени спрени възли."}</p>
+    <p className="text-soft">{rows.length ? "Броят е за паркирани машини, не за грешки. Часът е от потвърждаването на спирането, не от последната проверка. Часовете са за София." : "Няма потвърдени спрени възли."}</p>
     <ul className="mt-4 divide-y divide-edge">{rows.toSorted((a, b) => (b.stoppedSince ?? "").localeCompare(a.stoppedSince ?? "")).map((n) => {
       const factory = factoryView(tree, n, now);
       const name = stateOf(n, now) === "unknown" ? "Неизвестно · последно спряно"

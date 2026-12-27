@@ -142,6 +142,12 @@ test("the list opens with a tap and leads to the map", async ({ page }) => {
   await login(page);
   await page.goto("/systems");
   await expect(page.locator("summary").filter({ hasText: "Archestra" })).toContainText("1 проблем вътре");
+  const search = page.getByRole("searchbox", { name: "Търси във всички системи" });
+  await search.fill("гАрАж");
+  await expect(page.getByRole("link", { name: /Гараж ·/ })).toHaveAttribute("href", "/?view=garage");
+  await search.fill("DevOps");
+  await expect(page.getByRole("link", { name: /^DevOps Agent/ })).toBeVisible();
+  await search.fill("");
   await page.locator("summary").filter({ hasText: "Archestra" }).click();
   await page.getByRole("link", { name: /^DevOps Agent/ }).click();
   await expect(page.getByTestId("node-panel")).toContainText("Прави промените по системата");
@@ -167,7 +173,7 @@ test("the header says how many problems there are, on every page and width, and 
   const chip = page.locator("[data-problems]");
   for (const width of [320, 375, 393, 768, 1024, 1280, 1408, 1440, 1920]) {
     await page.setViewportSize({ width, height: 852 });
-    await expect(chip).toHaveText("2проблема");
+    await expect(chip).toHaveText("2критични");
     await expect(chip).toBeInViewport({ ratio: 1 });
     // One row: the logo, the sign and the profile stand on one line, and none lies over another.
     const boxes = await page.locator("header a:not(nav a), header [data-problems], header button[aria-controls]").evaluateAll((all) =>
@@ -180,7 +186,9 @@ test("the header says how many problems there are, on every page and width, and 
   await chip.click();
   await expect(page.getByRole("heading", { level: 1, name: "Диагностика" })).toBeVisible();
   await expect(page.locator('[data-trouble="blocked"]').getByRole("link")).toHaveCount(2);
-  await expect(chip).toHaveText("2проблема");
+  await expect(page.locator('[data-trouble="stale"]')).toContainText("Corpus");
+  await expect(page.locator('[data-trouble="stopped"]')).toContainText("Karakeep");
+  await expect(chip).toHaveText("2критични");
 });
 
 test("no building, open or not, has a dark outline", async ({ page }) => {

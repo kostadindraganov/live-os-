@@ -29,7 +29,7 @@ export const PILLARS: Record<PillarId, { label: string; about: string }> = {
   baalda: { label: "Baalda", about: "Общите бележки и табла. Пишеш ги ти, четат ги и агентите." },
   trueforge: { label: "TrueForge", about: "Работилница за агенти. Свързва се с Archestra през MCP." },
   nod: { label: "Nod", about: "Резервен оператор. Поема работата, ако Jarvis спре." },
-  openmausbot: { label: "OpenMausBot", about: "Резервен оператор с ботовете BOSS и DevOps." },
+  openmausbot: { label: "OpenMausBot", about: "Резервен оператор. Свързаните с него ботове са изброени отдолу." },
   "ops-scripts": { label: "ops-scripts", about: "Машината за скриптове. Върти проверките и таймерите без модели." },
   coolify: { label: "Coolify", about: "Пуска и обновява сайтовете и услугите в домашния сървър." },
   proxmox: { label: "Proxmox", about: "Двете физически машини amd и lenovoto, на които работи всичко." },
