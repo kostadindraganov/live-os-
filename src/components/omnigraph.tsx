@@ -114,6 +114,7 @@ export function OmniGraphDetails({ view, now, offline }: { view: StorageView | n
         <span className="text-fine">{partial ? "Чете се частично" : "Чете се"}</span><span className="tabular-nums">{number.format(data.responseMs)} мс</span>
       </div>
       <p className="text-soft">През Archestra · {ageText(data.checkedAt, now)}</p>
+      {partial && view?.summary.reason && <p className="mt-2 wrap-anywhere text-soft">{view.summary.reason}</p>}
       {graphs.length > 1 && <p className="mt-1">С връзки: {connected} от {visible.length} прочетени графа</p>}
       {!!logged.length && <>
         {last ? <p className="mt-3 wrap-anywhere"><strong>Последен видим запис</strong><br />{clock.format(Date.parse(last.at))} · {latest.id}
@@ -127,7 +128,7 @@ export function OmniGraphDetails({ view, now, offline }: { view: StorageView | n
         {(partial || logs.some((r) => r.partialWeek)) && <p className="mt-1 text-sm text-soft">Непълни данни. Знакът ≥ означава „поне“.</p>}
       </>}
       <ul className="mt-4 divide-y divide-edge border-y border-edge">{graphs.map((g) => <Graph key={g.id} graph={g} now={now} />)}</ul>
-    </> : <div className="mt-2 rounded-xl bg-hollow p-3"><strong>Не се чете</strong><p className="mt-1 text-soft">Няма актуален отговор за графовете през Archestra.</p></div>}
+    </> : <div className="mt-2 rounded-xl bg-hollow p-3"><strong>Не се чете</strong><p className="mt-1 wrap-anywhere text-soft">{(!offline && !data && view?.summary.reason) || "Няма актуален отговор за графовете през Archestra."}</p></div>}
     {view?.boardUrl && <a className="mt-3 inline-flex min-h-12 items-center gap-2 font-semibold underline underline-offset-4" href={view.boardUrl}
       target="_blank" rel="noopener noreferrer">Към борда в Kaneo<ExternalLink aria-hidden="true" className="size-4" /></a>}
   </section>;

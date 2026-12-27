@@ -711,11 +711,15 @@ export async function trueforge(t: Target): Promise<Reading> {
 
 /* ---------- Notify ---------- */
 
-/**
- * Calls one tool of an MCP server. Only the two names in the settings are ever called.
- * Answers come as JSON or as one server-sent event.
- */
-export interface ToolCall { name: string; args?: Json; onlyIfListed?: boolean }
+/** The caller provides fixed tool names, never names taken from an MCP response. */
+export interface ToolCall { name: string; args?: Json; onlyIfListed?: boolean; requiresResult?: number }
+export class UnlistedTool extends ReadError {
+  constructor(complete: boolean) {
+    super("denied", "Metadata catalogue not exposed");
+    this.complete = complete;
+  }
+  readonly complete: boolean;
+}
 
 /** One MCP session, many tool calls. A failed call is returned as its error, the rest still run. */
 export async function callEach(t: Target, calls: ToolCall[], signal?: AbortSignal): Promise<(unknown | Error)[]> {
@@ -738,12 +742,31 @@ export async function callEach(t: Target, calls: ToolCall[], signal?: AbortSigna
   if (typeof hello?.protocolVersion === "string") headers["MCP-Protocol-Version"] = hello.protocolVersion;
   await send(null, "notifications/initialized", {});
   const results: (unknown | Error)[] = [];
-  const tools = calls.some(c => c.onlyIfListed) ? (await send(-1, "tools/list", {}).catch(() => undefined))?.tools : undefined;
+  const need = new Set(calls.filter((c) => c.onlyIfListed).map((c) => c.name));
+  // The optional, deadline-bound metering session may follow up to three cursors. Never expand
+  // unrelated minute polls, call a tool that wasn't advertised, or retain the catalogue itself.
+  const cursors = new Set<string>();
+  let cursor: string | undefined, complete = false;
+  let listError: unknown;
+  for (let page = 0; need.size && page < (signal ? 4 : 1); page++) {
+    try {
+      const list = await send(-1 - page, "tools/list", cursor ? { cursor } : {});
+      if (!Array.isArray(list?.tools)) break;
+      for (const tool of list.tools) if (isObject(tool) && typeof tool.name === "string") need.delete(tool.name);
+      const next = list.nextCursor;
+      if (next == null || next === "") { complete = true; break; }
+      if (typeof next !== "string" || next.length > 2048 || cursors.has(next)) break;
+      cursors.add(next);
+      cursor = next;
+    } catch (error) { listError = error; break; }
+  }
   for (const [i, call] of calls.entries()) {
     try {
-      if (call.onlyIfListed && (!Array.isArray(tools) || !tools.some(x => isObject(x) && x.name === call.name))) {
-        throw new ReadError("denied", "Metadata catalogue not exposed");
+      if (call.onlyIfListed && need.has(call.name)) {
+        if (listError instanceof ReadError && listError.trouble !== "unreadable") throw listError;
+        throw new UnlistedTool(complete);
       }
+      if (call.requiresResult !== undefined && results[call.requiresResult] instanceof Error) throw results[call.requiresResult];
       const result = await send(i + 2, "tools/call", { name: call.name, arguments: call.args ?? {} });
       if (result?.isError === true) throw new ReadError("unreadable", `tool ${call.name} answered with an error`);
       if (isObject(result?.structuredContent)) {
@@ -761,7 +784,8 @@ export async function callEach(t: Target, calls: ToolCall[], signal?: AbortSigna
         const part = Array.isArray(result?.content) ? result.content.filter(isObject).find((c) => c.type === "text") : undefined;
         const parsed = parse(String(part?.text ?? ""));
         // Some servers wrap their JSON answer in a "result" string.
-        results.push(isObject(parsed) && typeof parsed.result === "string" ? parse(parsed.result) : parsed);
+        if (call.name.startsWith("omnigraph__") && isObject(parsed) && !parsed.error && isObject(parsed.result)) results.push(parsed.result);
+        else results.push(isObject(parsed) && typeof parsed.result === "string" ? parse(parsed.result) : parsed);
       }
     } catch (error) {
       results.push(error instanceof Error ? error : new Error("tool failed"));

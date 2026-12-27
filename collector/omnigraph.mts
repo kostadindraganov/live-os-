@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
-import { GRAPHS, GRAPH_POLL, daysBefore, graphDay, type GraphName, type GraphPoint, type GraphRow, type GraphStats, type GraphType, type GraphWrites } from "../src/lib/omnigraph.ts";
+import { GRAPHS, GRAPH_POLL, daysBefore, graphDay, type GraphIssue, type GraphName, type GraphPoint, type GraphRow, type GraphStats, type GraphType, type GraphWrites } from "../src/lib/omnigraph.ts";
 import type { StorageReading } from "../src/lib/storage.ts";
 import { storageName } from "../src/server/storage-name.ts";
 import type { Target } from "./config.mts";
-import { callEach, type ToolCall } from "./readers.mts";
+import { ReadError } from "./http.mts";
+import { callEach, UnlistedTool, type ToolCall } from "./readers.mts";
 
 // No receipt IDs, authors, type names, paths or private graph history on disk.
 interface Journal { head?: string; incompleteThrough?: string; days: { day: string; count: number }[] }
@@ -83,42 +84,65 @@ function journal(raw: unknown, history: History, now: number, day: string): Grap
 export class OmniGraphMeter {
   private memory: GraphMemory = { history: {} };
   private current: GraphStats | null = null;
+  private lastIssue?: GraphIssue;
+  get issue() { return this.lastIssue; }
+
+  private failure(error: unknown, tool: "snapshot" | "journal", deadline: AbortSignal): GraphIssue {
+    if (error instanceof UnlistedTool) return error.complete ? tool : "catalogue";
+    if (error instanceof ReadError && error.trouble === "denied") return "denied";
+    if (deadline.aborted) return "timeout";
+    return error instanceof ReadError && error.trouble === "unreachable" ? "offline" : "invalid";
+  }
 
   async read(target: Target, slug: string, catalogue: StorageReading, now: number): Promise<GraphStats | null> {
     const listed = new Set(catalogue.groups.flatMap((g) => g.items.map((i) => i.nodeId)));
     const allowed = GRAPHS.filter((id) => listed.has(`omnigraph/graph/${id}`));
-    if (!allowed.length) return this.current = null;
+    if (!allowed.length) {
+      const gap = catalogue.groups[0]?.gap;
+      this.lastIssue = gap === "denied" ? "denied" : gap === "unreachable" ? "offline" : "discovery";
+      return this.current = null;
+    }
     const { attempted, history } = this.memory;
     if (attempted !== undefined && now >= attempted && now - attempted < GRAPH_POLL) {
-      if (!this.current) return null;
+      if (!this.current) {
+        if (!this.lastIssue || this.lastIssue === "discovery") this.lastIssue = "pending";
+        return null;
+      }
       return { ...this.current, graphs: this.current.graphs.map((r) => allowed.includes(r.id) ? r : { id: r.id }) };
     }
     this.memory.attempted = now;
     this.current = null;
     const start = performance.now();
-    const calls: ToolCall[] = [];
-    for (const graph of allowed) {
-      calls.push({ name: "omnigraph__snapshot", args: { graph, branch: "main" }, onlyIfListed: true });
-      if (graph !== "brain") calls.push({ name: "omnigraph__commits_list", args: { graph, branch: "main", limit: PAGE }, onlyIfListed: true });
-    }
+    this.lastIssue = undefined;
+    // Counts first: a slow optional journal must not consume the whole budget before the next snapshot.
+    const calls: ToolCall[] = allowed.map((graph) => ({ name: "omnigraph__snapshot", args: { graph, branch: "main" }, onlyIfListed: true }));
+    const logIds = allowed.filter((id) => id !== "brain");
+    for (const graph of logIds) calls.push({ name: "omnigraph__commits_list", args: { graph, branch: "main", limit: PAGE },
+      onlyIfListed: true, requiresResult: allowed.indexOf(graph) });
     const gateway = { url: `${target.url}/v1/mcp/${slug}`, key: target.key };
-    const results = await callEach(gateway, calls, AbortSignal.timeout(DEADLINE));
+    const deadline = AbortSignal.timeout(DEADLINE);
+    let results: unknown[];
+    try { results = await callEach(gateway, calls, deadline); }
+    catch (error) { this.lastIssue = this.failure(error, "snapshot", deadline); return null; }
     const day = graphDay(now);
-    let i = 0;
+    let logIssue: GraphIssue | undefined;
     const graphs = GRAPHS.map((id): GraphRow => {
       if (!allowed.includes(id)) return { id };
-      const row = inventory(results[i++], id);
+      const manifest = results[allowed.indexOf(id)];
+      const row = inventory(manifest, id);
+      if (!row.counts) { this.lastIssue ??= this.failure(manifest, "snapshot", deadline); return row; }
       if (id === "brain") return row;
-      const commits = results[i++];
-      if (!row.counts) return row;
+      const commits = results[allowed.length + logIds.indexOf(id)];
       const previous = history[id] ?? { points: [] };
       // Last observed value per calendar day. No rows for downtime or for days before first launch.
       const points = previous.points.filter((p) => p.day < day && p.day >= daysBefore(day, 7));
       points.push({ day, ...row.counts });
       const writes = journal(commits, previous, now, day);
+      if (!writes) logIssue ??= this.failure(commits, "journal", deadline);
       history[id] = { points, journal: previous.journal };
       return { ...row, days: points, writes };
     });
+    this.lastIssue ??= logIssue;
     if (!graphs.some((g) => g.counts)) return null;
     this.current = { checkedAt: new Date(now).toISOString(), responseMs: Math.ceil(performance.now() - start), graphs };
     return this.current;

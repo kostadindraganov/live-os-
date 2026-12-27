@@ -10,7 +10,7 @@ export async function omniSource(now: number) {
   const calls: { name: string; graph: string; branch: string; limit?: number }[] = [];
   const receipt = (n: number, time: number) => ({ graph_commit_id: `test-only-commit-${n}`, parent_commit_id: `test-only-commit-${n - 1}`,
     created_at: time * 1000 + 374, graph_branch: "main", actor_id: "principal:sync-worker", published: true, kind: "published" });
-  const data = { stopped: false, journals: true, hanging: false, more: false, invalid: false, extra: 0,
+  const data = { paged: false, loop: false, missing: false, deny: false, wrapped: false, journalHang: false, pages: 0, stopped: false, journals: true, hanging: false, more: false, invalid: false, extra: 0,
     work: [receipt(3, now - 400_000), receipt(2, now - day), receipt(1, now - day * 8)] };
   const server = createServer(async (req, res) => {
     const send = (result: unknown, code = 200) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(result));
@@ -21,19 +21,25 @@ export async function omniSource(now: number) {
     const result = (answer: object) => send({ jsonrpc: "2.0", id, result: answer });
     if (method === "initialize") return result({ protocolVersion: "2025-06-18" });
     if (method === "notifications/initialized") return send({}, 202);
-    if (method === "tools/list") return result({ tools: [{ name: "omnigraph__snapshot" }, ...(data.journals ? [{ name: "omnigraph__commits_list" }] : [])] });
+    if (method === "tools/list") {
+      if (Number(id) < 0) data.pages++;
+      if (data.paged && (!params.cursor || data.loop)) return result({ tools: [{ name: "other__snapshot" }], nextCursor: "page-only-canary" });
+      return result({ tools: [...(data.missing ? [] : [{ name: "omnigraph__snapshot" }]), ...(data.journals ? [{ name: "omnigraph__commits_list" }] : [])] });
+    }
     const { graph, branch, limit } = params.arguments;
     if (!params.name.startsWith("omnigraph__") || data.stopped) return result({ isError: true });
     if (params.name === "omnigraph__graphs") return result({ structuredContent: { graphs: graphs.map((graph_id) => ({ graph_id, display_name: graph_id })) } });
     calls.push({ name: params.name, graph, branch, limit });
-    if (data.hanging) return;
+    if (data.hanging || (data.journalHang && params.name === "omnigraph__commits_list")) return;
+    if (data.deny) return send({}, 403);
     if (params.name === "omnigraph__snapshot") {
       const [a, b, links] = ({ "agent-work": [18 + data.extra, 7, 12 + data.extra], engineering: [32, 8, 0],
         brain: [270, 11, 94], archive: [94, 5, 147] } as Record<string, number[]>)[graph]!;
       const datasets = [["node", "WorkItem", a], ["node", "Actor", b], ["edge", "depends_on", links]].map(([entity_kind, type, entity_count]) => ({
         entity_kind, entity_count: data.invalid && graph === "engineering" ? null : entity_count,
         type_name: graph === "brain" ? "HiddenPrivateType" : type, dataset_path: "private-path-canary" }));
-      return result({ structuredContent: { graph_branch: "main", graph_manifest_version: 12, internal_schema_version: 3, datasets } });
+      const manifest = { graph_branch: "main", graph_manifest_version: 12, internal_schema_version: 3, datasets };
+      return result(data.wrapped ? { content: [{ type: "text", text: JSON.stringify({ result: manifest }) }] } : { structuredContent: manifest });
     }
     if (params.name !== "omnigraph__commits_list") return result({ isError: true });
     const commits = graph === "agent-work" ? data.work : [receipt(1, now - (graph === "engineering" ? 9 : 32) * day)];
