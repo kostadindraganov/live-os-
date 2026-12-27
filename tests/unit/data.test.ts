@@ -206,12 +206,12 @@ describe("state", () => {
 });
 
 describe("layout", () => {
-  it("keeps the vault and unassigned group off both layouts without spending any of the twelve spare spots", () => {
+  it("keeps the vault off and reserves the shared coder icon on both layouts without using a spare spot", () => {
     for (const plan of [WIDE, NARROW]) {
       const fresh = Array.from({ length: 13 }, (_, i) => `new-${i + 1}`);
       const { spots } = place(plan, [...PILLAR_IDS, "factory/codeden", "factory/marshal", "factory/unassigned", ...fresh]);
       expect(spots.has("vault")).toBe(false);
-      expect(spots.has("factory/unassigned")).toBe(false);
+      expect(spots.has("factory/unassigned")).toBe(true);
       expect(spots.has("factory/codeden") && spots.has("factory/marshal")).toBe(true);
       expect([...PILLAR_IDS.filter((id) => id !== "vault"), ...fresh.slice(0, 12)].every((id) => spots.has(id))).toBe(true);
       expect(spots.has("new-13")).toBe(false);
@@ -614,7 +614,7 @@ describe("known systems", () => {
   it("keeps a fixed place per visible system and twelve more for discovery", () => {
     const visible = PILLAR_IDS.filter((id) => id !== "vault");
     for (const plan of [WIDE, NARROW]) {
-      expect(Object.keys(plan.spots).sort()).toEqual([...visible].sort());
+      expect(Object.keys(plan.spots).sort()).toEqual([...visible, ...(plan === WIDE ? ["factory/unassigned"] : [])].sort());
       const { rows, spots } = place(plan, [...PILLAR_IDS]);
       expect(rows).toBe(plan.rows); // no extra row until it is needed
       const fresh = Array.from({ length: 12 }, (_, i) => `new-${i + 1}`);

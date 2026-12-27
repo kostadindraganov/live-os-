@@ -10,6 +10,7 @@ import { CHANNEL, LOOK, PILL, SIGN, wordFor } from "./channel-level";
 import { Inbox, useApprovalNotices } from "./inbox";
 import { Diagnosis } from "./diagnosis";
 import { useLive, usePolling, useTree } from "./live-store";
+import { HiddenProblems } from "./map-settings";
 import { Num } from "./num";
 import { ProblemActions } from "./problem-actions";
 import { SampleNotice } from "./sample-notice";
@@ -116,7 +117,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"}</p>}
       </div>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
-      {channel === "alerts" && <Inbox inline />}
+      {channel === "alerts" && <><Inbox inline /><HiddenProblems /></>}
       {channel === "scripts" && <ScriptInventory />}
       {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
       {board && <h2 className="mt-12 text-2xl font-bold">Какво се промени</h2>}

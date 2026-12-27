@@ -1,3 +1,5 @@
+import { time } from "./approvals.mts";
+import { scrub } from "../src/server/scrub.ts";
 import type { Factory } from "../src/lib/contract.ts";
 import type { Link, Row } from "./readers.mts";
 
@@ -7,7 +9,8 @@ const KNOWN = new Map([
   ["sf-cursor", "Cursor"], ["sf-agy", "agy"],
 ]);
 const TYPES = new Map([...KNOWN].flatMap(([slug, name]) => [[slug.slice(3), name], [name.toLowerCase(), name]] as const));
-const HOMES: Record<Factory, string> = { codeden: "kokimoto-SF", marshal: "Kokimoto Factory", unassigned: "Неразпределени" };
+for (const name of ["Codex CLI", "Pi CLI", "OpenCode CLI"]) TYPES.set(name.toLowerCase(), name);
+const HOMES: Record<Factory, string> = { codeden: "kokimoto-SF", marshal: "Kokimoto Factory", unassigned: "Кодери по машини" };
 const home = (name: string): Factory => {
   if (/^(codeden|kokimoto-sf|code-factory)$/i.test(name)) return "codeden";
   if (/^(marshal|kokimoto factory)$/i.test(name)) return "marshal";
@@ -29,13 +32,18 @@ export function profile(row: Row, data: Json) {
   const factory = field("factory");
   const type = field("codingType");
   const identity = field("codingAgentId");
+  const host = field("machine");
+  const machine = /^[a-z0-9][a-z0-9._-]{0,59}$/i.test(host) && scrub(host) === host ? host : undefined;
+  // lastUsedAt also covers MCP handshakes and tools/list. A label or a running process is not work.
+  const lastWorkAt = [data.lastSessionAt, data.lastCallAt, data.lastLlmCallAt].map(time)
+    .filter((at) => at && Date.parse(at) <= Date.now()).sort().at(-1);
   const hint = names.find((s) => s.startsWith("sf-"));
   const coding = !!(factory || type || identity || hint || data.codingAgent === true || TYPES.has(label) ||
     /^coding([ _-]agent)?$/i.test(string(data.agentRole ?? data.role)));
   return {
-    row, slug, alias, identity, coding, gateway: row.kind === "client",
+    row, slug, alias, identity, machine, lastWorkAt, coding, gateway: row.kind === "client",
     declared: factory ? home(factory) : undefined,
-    type: TYPES.get(type.toLowerCase()) ?? (type && type.length <= 40 ? type : undefined),
+    type: TYPES.get(type.toLowerCase()) ?? (type && type.length <= 40 && scrub(type) === type ? type : undefined),
     inferred: (alias && KNOWN.get(alias)) || TYPES.get(label) || (hint && TYPES.get(hint.slice(3))),
     agentId: field("agentId"), gatewayId: field("gatewayId"), gatewaySlug,
     status: string(data.status).toLowerCase(), disabled: data.enabled === false,
@@ -51,7 +59,7 @@ function codingAgent(profile: Member, gateway?: Member): Row & { factory: Factor
   const stopped = profile.disabled || gateway?.disabled || statuses.some((s) => s === "stopped" || s === "disabled");
   const failed = statuses.some((s) => s === "error" || s === "failed" || s === "blocked");
   const busy = statuses.some((s) => s === "busy" || s === "active" || s === "working");
-  const available = busy || statuses.some((s) => s && ["ok", "idle", "ready", "free", "running"].includes(s));
+  const available = statuses.some((s) => s && ["ok", "idle", "ready", "free"].includes(s));
   const catalogOnly = !available && !stopped && !failed;
   return {
     ...row, kind: "agent", factory, parentId: `factory/${factory}`,
@@ -61,36 +69,60 @@ function codingAgent(profile: Member, gateway?: Member): Row & { factory: Factor
     blockedReason: failed && !stopped ? "Archestra отчита проблем с агента или връзката му." : undefined,
     about: profile.gateway ? "Кодиращ агент, свързан през Archestra." : row.about,
     lastUsedAt: [row.lastUsedAt, gateway?.row.lastUsedAt].sort().filter(Boolean).at(-1),
-    gatewayKey: gateway?.row.key,
+    gatewayKey: gateway?.row.key ?? (profile.gateway ? row.key : undefined),
+    machine: profile.machine && gateway?.machine && profile.machine.toLowerCase() !== gateway.machine.toLowerCase()
+      ? undefined : gateway?.machine ?? profile.machine,
+    lastWorkAt: [profile.lastWorkAt, gateway?.lastWorkAt].filter(Boolean).sort().at(-1),
   };
 }
 
 /** Join after pagination: a gateway and its agent can be on different pages. Never merge by type alone. */
 export function groupProfiles(members: Member[]) {
-  const byRef = new Map<string, Member>();
+  const byRef = new Map<string, Member | null>();
+  const index = (id: string, g: Member) => byRef.set(id, byRef.has(id) && byRef.get(id) !== g ? null : g);
   for (const g of members) if (g.gateway) {
-    if (g.row.key) byRef.set(`id:${g.row.key}`, g);
-    if (g.slug) byRef.set(`slug:${g.slug}`, g);
-    if (g.alias) byRef.set(`slug:${g.alias}`, g);
-    if (g.agentId) byRef.set(`agent:${g.agentId}`, g);
-    if (g.identity) byRef.set(`coding:${g.identity}`, g);
+    if (g.row.key) index(`id:${g.row.key}`, g);
+    if (g.slug) index(`slug:${g.slug}`, g);
+    if (g.alias) index(`slug:${g.alias}`, g);
+    if (g.agentId) index(`agent:${g.agentId}`, g);
+    if (g.identity) index(`coding:${g.identity}`, g);
   }
+  const resolve = (a: Member) => byRef.get(`coding:${a.identity}`) ?? byRef.get(`agent:${a.row.key}`) ?? byRef.get(`id:${a.gatewayId || a.row.key}`)
+    ?? byRef.get(`slug:${a.gatewaySlug || a.alias || a.slug}`);
+  const claims = Map.groupBy(members.filter((m) => !m.gateway), resolve);
+  const identities = new Map<string, Row>();
   const rows: Row[] = [];
   const links: Link[] = [];
   const removed: string[] = [];
   const joined = new Set<Member>();
   const add = (member: Member, gateway?: Member) => {
     const agent = codingAgent(member, gateway);
+    const identity = member.identity || gateway?.identity;
+    if (identity) {
+      const prior = identities.get(identity);
+      if (prior) {
+        // Two records claim a single worker. Count it once but don't attribute either gateway's private metrics.
+        prior.key = prior.gatewayKey = prior.machine = prior.lastWorkAt = undefined;
+        if (prior.id !== agent.id) removed.push(agent.id);
+        return;
+      }
+      identities.set(identity, agent);
+    }
     rows.push(agent);
     // A profile alone is not an MCP connection. VM power never comes from a gateway label.
-    if (agent.factory !== "unassigned" && (gateway || member.gateway)) {
+    if (gateway || member.gateway) {
       links.push({ from: agent.id, to: agent.parentId!, active: false });
     }
   };
   for (const a of members) if (!a.gateway) {
-    const g = byRef.get(`coding:${a.identity}`) ?? byRef.get(`agent:${a.row.key}`) ?? byRef.get(`id:${a.gatewayId || a.row.key}`)
-      ?? byRef.get(`slug:${a.gatewaySlug || a.alias || a.slug}`);
-    if (g && (a.coding || g.coding) && !joined.has(g) && (!a.declared || !g.declared || a.declared === g.declared)) {
+    const g = resolve(a);
+    if (g && (a.coding || g.coding) && (claims.get(g)?.length ?? 0) > 1) {
+      // A shared gateway cannot prove which agent spent money or invoked a tool.
+      joined.add(g);
+      removed.push(g.row.id);
+      add(a);
+    } else if (g && (a.coding || g.coding) && !joined.has(g) && (!a.identity || !g.identity || a.identity === g.identity) &&
+      (!a.declared || !g.declared || a.declared === g.declared)) {
       joined.add(g);
       removed.push(g.row.id); // retire the former standalone client immediately, not after three snapshots
       add(a, g);
@@ -106,7 +138,7 @@ export function groupProfiles(members: Member[]) {
   }
   for (const factory of ["codeden", "marshal", "unassigned"] as const) {
     const agents = rows.filter((r) => r.factory === factory);
-    if (!agents.length) continue;
+    if (!agents.length && factory !== "unassigned") continue;
     rows.push({ id: `factory/${factory}`, label: HOMES[factory], kind: "system", factory, state: "ok",
       about: factory === "codeden" ? "CodeDen · CODE-FACTORY" : factory === "marshal" ? "marshal" : undefined });
   }

@@ -1,7 +1,8 @@
 "use client";
 
 import { BOTS, LABELS } from "@/lib/scores";
-import { LogOut, RefreshCw } from "lucide-react";
+import { MapSettings } from "./map-settings";
+import { LogOut, RefreshCw, Settings } from "lucide-react";
 import { useState } from "react";
 import type { StatusView } from "@/lib/contract";
 import { ageText } from "@/lib/state";
@@ -96,8 +97,14 @@ function Refresh() {
 
 export function ProfileRows() {
   const bots = usePref("bots");
+  const [map, setMap] = useState(false);
+  if (map) return <MapSettings back={() => setMap(false)} />;
   return (
     <>
+      <button type="button" onClick={() => setMap(true)} className="flex min-h-16 w-full items-center gap-4 px-4 text-left hover:bg-ground">
+        <Settings className="size-5.5 shrink-0" aria-hidden="true" />
+        <span><span className="block text-lg font-semibold">Настройки</span><span className="block text-soft">Какво се вижда на картата</span></span>
+      </button>
       <Choice name="poll" title="Обновява се на всеки" labels={["30 сек", "1 мин"]} />
       <fieldset className="px-4 py-3">
         <legend className="float-left w-full text-lg font-semibold">Ботове в скор таблото</legend>

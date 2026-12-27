@@ -40,14 +40,15 @@ export const WIDE: Plan = {
     openmausbot: { x: 10, y: 1.5 }, archestra: { x: 50, y: 2 },
     "ops-scripts": { x: 73, y: 1.45 }, ninerouter: { x: 90, y: 1.5 },
     trueforge: { x: 10, y: 2.5 }, baalda: { x: 90, y: 3.5 },
-    coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 },
+    "factory/unassigned": { x: 30, y: 3.4 }, coolify: { x: 50, y: 3.5 }, proxmox: { x: 70, y: 3.5 },
   },
   extra: [
-    { x: 10, y: 3.5 }, { x: 30, y: 3.5 },
+    { x: 10, y: 3.5 },
     { x: 10, y: 4.5 }, { x: 30, y: 4.5 }, { x: 50, y: 4.5 }, { x: 70, y: 4.5 }, { x: 90, y: 4.5 },
     { x: 10, y: 5.5 }, { x: 30, y: 5.5 }, { x: 50, y: 5.5 }, { x: 70, y: 5.5 }, { x: 90, y: 5.5 },
+    { x: 10, y: 6.5 },
   ],
-  extraRows: 2,
+  extraRows: 3,
   dock: { cols: 8, shown: 16, head: 0.75, row: 0.85, tail: 0.4, trunk: 37.5 },
 };
 
@@ -74,8 +75,8 @@ export const NARROW: Plan = {
 };
 
 export const MAX_EXTRA = 12;
-/** Kept in the system list, never allocated a building or a spare slot. */
-export const listOnly = (id: string) => id === "vault" || id === "factory/unassigned";
+/** The vault has no permanent place. Showing its summary is an explicit owner choice. */
+export const listOnly = (id: string, showVault = false) => id === "vault" && !showVault;
 /** Between the last row of systems and the sign of the dock, in rows. */
 const SIGN_GAP = 0.25;
 
@@ -87,12 +88,12 @@ export interface Placed {
   sign: number | null;
 }
 
-export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false): Placed {
+export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false, showVault = false): Placed {
   const spots = new Map<string, Spot>();
   const factories = ["factory/codeden", "factory/marshal"].filter((id) => ids.includes(id));
   let next = 0;
   for (const id of ids) {
-    if (factories.includes(id) || listOnly(id)) continue;
+    if (factories.includes(id) || listOnly(id, showVault) || (plan === NARROW && id === "factory/unassigned")) continue;
     const spot = plan.spots[id] ?? (next < MAX_EXTRA ? plan.extra[next++] : undefined);
     if (spot) spots.set(id, spot);
   }
@@ -105,6 +106,10 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
     spots.set(id, plan === WIDE ? { x: left ? 27 : 73, y: left ? 2 : 2.35 } : { x: left ? 25 : 75, y: main + 0.5 });
   }
   if (plan === NARROW && factories.length) main++;
+  if (plan === NARROW && ids.includes("factory/unassigned")) {
+    spots.set("factory/unassigned", { x: 50, y: main + 0.5 });
+    main++;
+  }
   const { cols, shown, head, row, tail } = plan.dock;
   const docked = showAll ? units : units.slice(0, shown);
   docked.forEach((id, i) => spots.set(id, {

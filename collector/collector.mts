@@ -1,4 +1,5 @@
 import { isCore } from "../src/lib/pillars.ts";
+import { CodingGrants, recordCalls } from "./coding-access.mts";
 import { GarageRouting, type GarageMemory, type Guest } from "./garage.mts";
 import { machineBackups } from "./backups.mts";
 import { STORAGE_ROOTS, type StorageSnapshot } from "../src/lib/storage.ts";
@@ -31,6 +32,7 @@ interface Memory {
   requests?: Reading["requests"];
   work?: WorkSource;
   acts?: Act[];
+  days?: Reading["days"];
   facts?: Reading["facts"];
   own?: boolean;
   /** Calls that were not there at the look before. */
@@ -93,6 +95,7 @@ export class Collector {
   private readonly memory = new Map<string, Memory>();
   private readonly changes = new Changes();
   private readonly garage = new GarageRouting();
+  private readonly codingGrants = new CodingGrants();
   private readonly history = new History();
   private readonly answers = new AnswerChecks();
   private lastMade = 0;
@@ -145,11 +148,15 @@ export class Collector {
   private withUsage(node: Seen): Seen {
     const source = this.sources.find((s) => s.sight === "usage");
     const memory = source && this.of(source);
-    if (node.kind !== "agent" || !node.key || !memory || memory.trouble) return node;
+    if (node.kind !== "agent") return node;
+    if (node.factory) {
+      const own = memory && !memory.trouble ? memory.days?.filter((r) => r.agent === node.key || r.agent === node.gatewayKey) : undefined;
+      // No client-wide, type-wide or other user's totals. An ambiguous join is not a measurement.
+      return { ...node, codingDay: own?.length === 1 ? own[0]!.values : undefined, codingAccess: this.codingGrants.forAgent(node.gatewayKey) };
+    }
+    if (!node.key || !memory || memory.trouble) return node;
     const of = (agent: string) => (memory.facts ?? []).filter((f) => f.agent === agent).map(({ label, value }) => ({ label, value }));
     const [own, none] = [of(node.key), of("")];
-    // The usage endpoint need not cover external coding clients. Missing metrics are not measured zeroes.
-    if (node.factory && !own.length) return node;
     return none.length ? { ...node, stats: own.length ? own : none } : node;
   }
 
@@ -205,6 +212,14 @@ export class Collector {
         if (before.trouble !== trouble) this.log(`[collector] ${source.name}: ${trouble}, ${error instanceof ReadError ? error.message : "unexpected answer"}`);
       }
     }));
+    const freshRows = (name: string) => {
+      const m = this.memory.get(name);
+      return m?.readAt === startedAt && !m.trouble ? m.rows : [];
+    };
+    const agents = freshRows("archestra-agents");
+    const actions = this.memory.get("archestra-actions");
+    if (actions?.readAt === startedAt && !actions.trouble) recordCalls(agents, actions.acts ?? [], now);
+    if (archestra) await this.codingGrants.read(archestra, agents, freshRows("archestra-mcp"), now, this.memory.get("archestra-skills")?.trouble === null);
     if (this.config.probes) {
       const fresh = this.sources.flatMap((s) => {
         const m = this.of(s);
@@ -246,6 +261,7 @@ export class Collector {
     for (const row of reading.rows) {
       const caller = row.gatewayKey ?? row.key;
       const prior = row.factory && caller && clients.get(caller);
+      if (prior && prior.machine === row.machine && prior.lastWorkAt && prior.lastWorkAt > (row.lastWorkAt ?? "")) row.lastWorkAt = prior.lastWorkAt;
       if (prior && prior.id !== row.id) {
         removed.add(prior.id);
         if (!usedBefore.has(row.id)) usedBefore.set(row.id, prior.lastUsedAt);
@@ -269,7 +285,7 @@ export class Collector {
     const newest = (before.acts ?? []).map((a) => a.at).sort().at(-1);
     const news = before.readAt === null ? [] : fresh.filter((a) => a.server && (!newest || a.at > newest));
     const flagged = (before.acts ?? []).filter((a) => !listed.has(a.id) && (a.result === "blocked" || a.result === "suspicious")).slice(0, KEEP_FLAGGED);
-    return { rows, removed: [...removed], links, items: reading.items ?? [], requests: reading.requests, work: reading.work, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
+    return { rows, removed: [...removed], links, items: reading.items ?? [], requests: reading.requests, work: reading.work, days: reading.days, acts: [...fresh, ...flagged], facts: reading.facts, own: reading.own, news };
   }
 
   /** The gateway of this program is used by nobody else. A server it calls was used by us if the time fits. */

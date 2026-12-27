@@ -24,6 +24,14 @@ export type NodeKind = z.output<typeof NodeKind>;
 export const Factory = z.enum(["codeden", "marshal", "unassigned"]);
 export type Factory = z.output<typeof Factory>;
 
+const measured = z.number().nonnegative().optional();
+const CodingDay = z.object({ sessions: measured, toolCalls: measured, failedRequests: measured,
+  totalTokens: measured, billedCost: measured, subscriptionCost: measured });
+const Names = z.array(Text(60)).max(60).optional();
+const CodingAccess = z.object({ at: Time, mcp: Names, skills: Names, allSkills: z.boolean().optional() });
+export type CodingDay = z.output<typeof CodingDay>;
+export type CodingAccess = z.output<typeof CodingAccess>;
+
 const SourceNodeShape = z.object({
   id: Id,
   parentId: Id.nullable().default(null),
@@ -51,6 +59,10 @@ const SourceNodeShape = z.object({
   /** Coding clients have a home, not a second node for the gateway. The type is a grouping, not another service. */
   factory: Factory.optional(),
   codingType: Text(40).optional(),
+  machine: Text(60).optional().catch(undefined),
+  lastWorkAt: Time.optional().catch(undefined),
+  codingDay: CodingDay.optional().catch(undefined),
+  codingAccess: CodingAccess.optional().catch(undefined),
   busy: z.literal(true).optional(),
   answerCheck: z.object({ outcome: z.enum(["answered", "empty", "wrong", "transport", "unavailable", "pending"]), at: Time.optional() }).optional(),
   toolsCount: z.number().int().min(0).max(100_000).optional(),
@@ -163,6 +175,9 @@ export interface SourceHealth {
 }
 
 export interface NodeView extends Omit<SourceNode, "observedAt"> {
+  /** Set by the site, never by a gateway or a collector row. */
+  mapChoice?: true;
+  mapHidden?: true;
   cause?: { root: string; via: string; until: number };
   /** He knows about this problem and asked for quiet until then. */
   snoozedUntil?: number;

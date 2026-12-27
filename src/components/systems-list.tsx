@@ -59,7 +59,7 @@ export function SystemsList() {
                     ))}
                   </ul>
                   <Link href={`/?node=${encodeURIComponent(node.id)}`} className="mt-2 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">
-                    {factory ? `Агенти: ${node.label}` : node.id === "vault" ? `Подробности: ${node.label}` : `Покажи ${node.label} на картата`}
+                    {factory ? `Агенти: ${node.label}` : node.mapHidden || node.id === "vault" ? `Подробности: ${node.label}` : `Покажи ${node.label} на картата`}
                   </Link>
                 </div>
               </details>

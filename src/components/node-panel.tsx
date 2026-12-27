@@ -69,7 +69,7 @@ export function NodePanel({ doubt, selectedId, coding, onSelect, onOpen }: {
 }) {
   const tree = useTree();
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
-  const list = coding || (node?.factory && node.kind === "system");
+  const list = coding || (node?.factory && node.kind === "system") || (node?.kind === "host" && node.parentId === "factory/unassigned");
   const roster = useChunk(loadCoding, !!list);
   const { part: Details, failed, retry } = useChunk(loadDetails, !!node && !list);
   if (list) return roster.part ? <roster.part key={node?.id ?? "all"} node={node} select={onSelect} />

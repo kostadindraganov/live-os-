@@ -275,14 +275,15 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const tree = useTree();
   const now = useLive((s) => s.now);
   const interactive = useSyncExternalStore(noSubscription, () => true, () => false);
-  const ids = tree.top.filter((n) => !n.garageId).map((n) => n.id);
+  const ids = tree.top.filter((n) => !n.garageId && !n.mapHidden).map((n) => n.id);
   const units = dockOrder(tree, now);
   const unitIds = units.map((n) => n.id);
   const [showAll, setShowAll] = useState(false);
   const [known] = useState(() => new Set([...ids, ...unitIds]));
   const [pulse, endPulse] = usePulse();
-  const narrow = place(NARROW, ids, unitIds, showAll);
-  const wide = place(WIDE, ids, unitIds, showAll);
+  const showVault = !!tree.byId.get("vault")?.mapChoice;
+  const narrow = place(NARROW, ids, unitIds, showAll, showVault);
+  const wide = place(WIDE, ids, unitIds, showAll, showVault);
   const links = useLive((s) => s.status.links);
   const received = receivers([
     ...links.map((l) => { const from = tree.byId.get(l.from); return { to: l.to, live: l.active && !!from && stateOf(from, now) === "ok" }; }), ...units.map((u) => ({ to: u.id, live: isActive(u, now) })),
