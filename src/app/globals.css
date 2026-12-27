@@ -124,6 +124,21 @@
   body:has(#main [data-omni]) [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.5rem); }
 }
 
+/* Only the chat log scrolls. Short screens and an on-screen keyboard must not crop the composer. */
+[data-chat-panel] {
+  container: chat / size;
+  height: var(--visible-height, 100dvh);
+  top: var(--visible-top, 0);
+}
+@media (min-width: 40rem) and (min-height: 32rem) {
+  [data-chat-panel] { height: var(--visible-height, min(44rem, 100dvh - 7rem)); top: var(--visible-top, auto); }
+}
+@container chat (height < 26rem) {
+  [data-chat-panel] > div:first-child { padding-block: 0; }
+  #chat-title + p { display: none; }
+  [data-chat-panel] form { padding-block: .25rem max(.25rem, env(safe-area-inset-bottom)); }
+}
+
 /* Reserve the bottom navigation even when the two-line sample notice pushes the profile down. */
 header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); }
 

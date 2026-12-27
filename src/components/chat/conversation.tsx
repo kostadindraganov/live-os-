@@ -3,9 +3,10 @@
 import { ArrowUp, MapPin, MessagesSquare, Plus, Square, X } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { leaveToLogin, useLiveStore } from "../live-store";
-import type { ProblemRef } from "@/lib/repair";
+import type { ProblemRef, Receipt } from "@/lib/repair";
 import { Tile } from "../tile";
-import { ProblemChoices, repairMessage, submitRepair } from "../repair";
+import { repairMessage, submitRepair } from "../repair";
+import { ProblemChoices } from "./problem-choices";
 import { Answer } from "./answer";
 import { type Topic, useChatStore } from "./chat-store";
 import type { WorkersAgent } from "./workers-agent";
@@ -29,10 +30,12 @@ const COPY: Record<string, string> = {
 };
 const UNSENT = new Set(["400", "403", "404", "409", "424", "415", "429", "503", "client", "looks_like_key", "routing", "not_sent"]);
 const QUESTIONS = ["Какво не работи в момента?", "Кое е най-важно да се оправи първо?"];
-/** `again`: this explanation did not come, and can be asked for once more. */
-type Line = { id: string; who: "Ти" | "Archestra" | "Състояние"; text: string; again?: Topic };
-/** The problem that this talk explained. The buttons are for that one, whatever is open on the page now. */
-type Explained = { key: string; target: ProblemRef; repairable: boolean };
+/** Each completed explanation owns the server version it received, not the topic currently over the input. */
+type Explanation = { topic: Topic; target: ProblemRef; repairable: boolean };
+type Line = {
+  id: string; who: "Ти" | "Archestra" | "Състояние"; text: string;
+  again?: Topic; explanation?: Explanation; receipt?: Receipt;
+};
 /** `text` is what was submitted. The box may change while the answer is on its way. */
 type Pending = { text: string; explain?: true; agent?: WorkersAgent; replaces?: boolean };
 
@@ -48,12 +51,32 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   const [lines, setLines] = useState<Line[]>([]);
   const [draft, setDraft] = useState("");
   const [topic, setTopic] = useState<Topic | null>(null);
-  const [explained, setExplained] = useState<Explained | null>(null);
+  // Only for the typed shortcut “оправи го”. Buttons never consult this ref.
+  const activeTarget = useRef<ProblemRef | null>(null);
   const [phase, setPhase] = useState<"idle" | "sending" | "receiving">("idle");
   const busy = phase !== "idle";
   useEffect(() => () => {
     pending.current?.agent?.abortRun();
     pending.current = null;
+  }, []);
+
+  // On a phone the on-screen keyboard may only resize the visual viewport, not 100dvh.
+  useEffect(() => {
+    const viewport = window.visualViewport;
+    const dialog = view.current?.closest("dialog");
+    if (!viewport || !dialog) return;
+    const fit = () => {
+      const keyboard = viewport.scale === 1 && viewport.height < window.innerHeight - 80;
+      dialog.style.setProperty("--visible-height", keyboard ? `${viewport.height}px` : "");
+      dialog.style.setProperty("--visible-top", keyboard ? `${viewport.offsetTop}px` : "");
+    };
+    fit();
+    viewport.addEventListener("resize", fit);
+    viewport.addEventListener("scroll", fit);
+    return () => {
+      viewport.removeEventListener("resize", fit);
+      viewport.removeEventListener("scroll", fit);
+    };
   }, []);
 
   // A new answer starts at its first line. Someone reading older replies stays there.
@@ -64,11 +87,11 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
     area.scrollTop = Math.min(top, area.scrollHeight);
   }, [lines]);
 
-  const append = (who: Line["who"], text: string, again?: Topic) => {
+  const append = (who: Line["who"], text: string, extra: Pick<Line, "again" | "explanation" | "receipt"> = {}) => {
     const area = view.current;
-    follow.current = who === "Ти" || !area || area.scrollHeight - area.scrollTop - area.clientHeight < 96;
+    follow.current = who === "Ти" || !!extra.explanation || !!extra.again || !area || area.scrollHeight - area.scrollTop - area.clientHeight < 96;
     const id = crypto.randomUUID();
-    setLines((list) => [...list.slice(-79), { id, who, text, again }]);
+    setLines((list) => [...list.slice(-79), { id, who, text, ...extra }]);
   };
   // Keep the original draft in the field until the turn may have reached Archestra.
   // A refusal must never be recorded as a sent message, even for a new conversation.
@@ -83,7 +106,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
     commit(job);
     pending.current = null;
     setPhase("idle");
-    append("Състояние", COPY.stopped!, job.explain && topic ? topic : undefined);
+    append("Състояние", COPY.stopped!, { again: job.explain && topic ? topic : undefined });
   };
   const run = async (job: Pending, about: Topic | null) => {
     const { text, explain } = job;
@@ -113,9 +136,11 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       if (pending.current !== job) return;
       thread.current = id;
       commit(job);
-      append("Archestra", answer);
-      if (explain && about) setExplained({ key: crypto.randomUUID(), repairable: problem?.repairable !== false,
-        target: { kind: problem?.kind ?? about.kind, id: problem?.id ?? about.id, incident: problem?.incident } });
+      const explanation = explain && about && problem && problem.kind === about.kind && problem.id === about.id
+        ? { topic: about, target: { kind: problem.kind, id: problem.id, incident: problem.incident }, repairable: problem.repairable }
+        : undefined;
+      if (explain) activeTarget.current = explanation?.target ?? null;
+      append("Archestra", answer, { explanation });
       if (!chat.getState().open) chat.setState({ unread: true });
     } catch {
       if (pending.current !== job) return;
@@ -123,7 +148,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
       if (reason === "401") return leaveToLogin();
       if (!UNSENT.has(reason)) commit(job);
       append("Състояние", reason === "404" && about && about.kind !== "node" ? "Проблемът вече го няма в данните. Нищо не е изпратено." : COPY[reason] ?? COPY.interrupted!,
-        explain && about ? about : undefined);
+        { again: explain && about ? about : undefined });
     } finally {
       if (pending.current === job) {
         pending.current = null;
@@ -137,31 +162,34 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   /** "Оправи го", typed: the same as the button. */
   const order = async (text: string) => {
     const open = new URL(window.location.href).searchParams.get("node");
-    const target: ProblemRef | null = explained?.target ?? (topic ? { kind: topic.kind, id: topic.id } : open ? { kind: "node", id: open } : null);
+    const target: ProblemRef | null = activeTarget.current ?? (!topic && open ? { kind: "node", id: open } : null);
     setDraft(""); append("Ти", text);
     if (!target) return append("Състояние", "Отвори червения възел, за да знам кой проблем имаш предвид.");
-        const mine = talk.current;
+    const mine = talk.current;
     ordering.current = true;
     const r = await submitRepair({ ...target, ...(target.incident && { action: "fix" as const }) }, store.getState().csrfToken);
     ordering.current = false;
     if (talk.current !== mine) return;
-    append("Състояние", repairMessage(r));
-    if (r.receipt) setExplained({ key: crypto.randomUUID(), target, repairable: true });
+    // Mirror a typed order on the matching card without adding a second set of actions.
+    if (r.receipt && activeTarget.current === target) setLines(list => list.map(line => line.explanation?.target === target
+      ? { ...line, receipt: r.receipt } : line));
+    append("Състояние", repairMessage(r), { receipt: r.receipt });
   };
   const send = () => {
     const text = draft.trim();
     if (!text || pending.current || ordering.current) return;
     if (/^оправи го[.!]?$/iu.test(text)) void order(text);
     else void run({ text }, topic);
-    };
-  /** Nothing of the talk before stays: not on the screen and not for the agent. Its late answer is dropped. */
-  const clear = () => {
+  };
+  /** Isolate upstream context and discard late answers. The local log survives until an explicit reset. */
+  const resetContext = () => {
     talk.current++;
     pending.current?.agent?.abortRun();
     pending.current = null;
     thread.current = null;
     follow.current = true;
-    setPhase("idle"); setLines([]); setTopic(null); setExplained(null);
+    activeTarget.current = null;
+    setPhase("idle"); setTopic(null);
   };
   /** "Обясни" was pressed. Every press is a new talk about that problem alone, even for the same one. */
   const begin = () => {
@@ -169,10 +197,10 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
     if (!ready || !asked) return;
     chat.setState({ asked: null });
     const replaces = pending.current !== null;
-    clear();
-    setDraft("");
-    setTopic(asked);
-    void run({ text: `Обясни ми проблема: ${asked.label}`, explain: true, replaces }, asked);
+    resetContext();
+    const subject = { ...asked }; // A retry gets its own topic even for the same incident.
+    setTopic(subject);
+    void run({ text: `Обясни ми проблема: ${subject.label}`, explain: true, replaces }, subject);
   };
   const onAsked = useEffectEvent(begin);
   useEffect(() => {
@@ -185,15 +213,15 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
   const HEAD = "grid size-12 place-items-center rounded-full hover:bg-ground disabled:opacity-60";
   return (
     <>
-      <div className="flex items-center gap-1 border-b border-edge bg-white py-2 pr-2 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))]">
+      <div className="flex shrink-0 items-center gap-1 border-b border-edge bg-white py-2 pr-2 pl-4 pt-[max(0.5rem,env(safe-area-inset-top))]">
         <Tile Icon={MessagesSquare} color="#a53fb8" />
         <div className="ml-2 min-w-0 flex-1">
           <h2 id="chat-title" tabIndex={-1} className="text-xl leading-tight font-bold outline-none">Чат</h2>
-          <p className="text-soft">{ready ? "Обяснява. Оправя само с бутон" : "Не е свързан"}</p>
+          <p className="text-soft">{ready ? "Действия под отговора" : "Не е свързан"}</p>
         </div>
         {lines.length > 0 && (
           <button type="button" disabled={busy} className={HEAD} title="Нов разговор"
-            onClick={() => { clear(); box.current?.focus(); }}>
+            onClick={() => { resetContext(); setLines([]); box.current?.focus(); }}>
             <Plus aria-hidden="true" className="size-6" /><span className="sr-only">Нов разговор</span>
           </button>
         )}
@@ -201,7 +229,7 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
           <X aria-hidden="true" className="size-6" /><span className="sr-only">Затвори чата</span>
         </button>
       </div>
-      <div ref={view} tabIndex={0} role="region" aria-label="Разговор" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6">
+      <div ref={view} tabIndex={0} role="region" aria-label="Разговор" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-6 [container-type:size]">
         {!ready && (
           <section role="status">
             <h3 className="text-2xl font-bold">Чатът не е свързан</h3>
@@ -220,16 +248,22 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
             <p className="mt-6 text-soft">Не пиши пароли и ключове. Разговорът се изтрива, когато презаредиш страницата.</p>
           </>
         )}
+        {/* Leave space after the newest explanation for delayed board feedback. Never pad older messages. */}
         <div ref={log} role="log" aria-label="Съобщения" className="space-y-4">
-          {lines.map(({ id, who, text, again }) => (
-            <article key={id} className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ask px-4 py-2 text-white"
-              : who === "Archestra" ? "rounded-2xl rounded-bl-md bg-white px-4 py-4 shadow-sheet" : "border-l-2 border-soft pl-4"}>
-              <h3 className={who === "Ти" ? "sr-only" : "font-bold text-soft"}>{who}</h3>
-              <div className="text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {who === "Archestra" ? <Answer text={text} /> : text}
-              </div>
-              {again && id === lines.at(-1)?.id && !busy && <button type="button" onClick={() => chat.setState({ asked: again })} className="btn btn-plain mt-2">Опитай пак</button>}
-            </article>
+          {lines.map(({ id, who, text, again, explanation, receipt }) => (
+            <div key={id} className={explanation ? "last:min-h-[calc(100cqh-3rem)]" : undefined}>
+              <article className={who === "Ти" ? "ml-auto w-fit max-w-[88%] rounded-2xl rounded-br-md bg-ask px-4 py-2 text-white"
+                : who === "Archestra" ? "rounded-2xl rounded-bl-md bg-white px-4 py-4 shadow-sheet" : "border-l-2 border-soft pl-4"}>
+                <h3 className={who === "Ти" ? "sr-only" : "font-bold text-soft wrap-anywhere"}>{who}{explanation && ` · ${explanation.topic.label}`}</h3>
+                <div className="text-lg leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
+                  {who === "Archestra" ? <Answer text={text} /> : receipt
+                    ? <a href={receipt.url} rel="noreferrer" target="_blank" className="inline-flex min-h-11 items-center underline">{text}</a> : text}
+                </div>
+                {explanation && <ProblemChoices key={receipt?.id} target={explanation.target} repairable={explanation.repairable}
+                  label={explanation.topic.label} historical={explanation.topic !== topic} receipt={receipt} again={() => chat.setState({ asked: explanation.topic })} />}
+                {again && id === lines.at(-1)?.id && !busy && <button type="button" onClick={() => chat.setState({ asked: again })} className="btn btn-plain mt-2">Опитай пак</button>}
+              </article>
+            </div>
           ))}
         </div>
         <p role="status" className="mt-4 font-semibold text-soft empty:hidden">
@@ -237,38 +271,35 @@ export function Conversation({ ready, onClose }: { ready: boolean; onClose: () =
         </p>
       </div>
       {ready && (
-        <form className="border-t border-edge bg-white px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); send(); }}>
+        <form className="shrink-0 border-t border-edge bg-white px-4 pt-2 pb-[max(1rem,env(safe-area-inset-bottom))]" onSubmit={(event) => { event.preventDefault(); send(); }}>
           {topic && (
             <div data-topic={topic.id}>
               <p className="flex items-center gap-2 font-semibold">
                 <MapPin aria-hidden="true" className="size-5 shrink-0" /><span className="min-w-0 flex-1 truncate">За {topic.label}</span>
-                <button type="button" disabled={busy} onClick={() => { setTopic(null); setExplained(null); }} className={`-mr-3 ${HEAD}`} title="Питай за друго">
+                <button type="button" disabled={busy} onClick={() => { setTopic(null); activeTarget.current = null; }} className={`-mr-3 ${HEAD}`} title="Питай за друго">
                   <X aria-hidden="true" className="size-5" /><span className="sr-only">Махни темата {topic.label}</span>
                 </button>
               </p>
             </div>
           )}
-          {/* Here and not under the answer: a long explanation would push them below the screen. */}
-          {explained && <ProblemChoices key={explained.key} target={explained.target} repairable={explained.repairable} again={() => chat.setState({ asked: topic })} />}
           <label className="sr-only" htmlFor="chat-input">Съобщение</label>
           <div className="flex items-end gap-2">
             <textarea ref={box} id="chat-input" rows={1} maxLength={4000} readOnly={busy} value={draft}
-              placeholder="Напиши съобщение…" className="block max-h-40 min-h-12 min-w-0 flex-1 resize-none rounded-2xl border border-edge px-4 py-2.5 text-lg [field-sizing:content] placeholder:text-soft focus-visible:border-ink focus-visible:outline-none"
+              placeholder="Напиши съобщение…" className="block max-h-[min(10rem,22cqh)] min-h-12 min-w-0 flex-1 resize-none rounded-2xl border border-edge px-4 py-2.5 text-lg [field-sizing:content] placeholder:text-soft focus-visible:border-ink focus-visible:outline-none"
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
                 event.preventDefault();
                 send();
               }} />
-            {busy ? (
+            {busy && (
               <button key="stop" type="button" onClick={stop} title="Спри изчакването" className="grid size-12 shrink-0 place-items-center rounded-full border-2 border-ink">
                 <Square aria-hidden="true" className="size-4 fill-ink" /><span className="sr-only">Спри изчакването</span>
               </button>
-            ) : (
-              <button key="send" type="submit" disabled={!draft.trim()} title="Изпрати" className="grid size-12 shrink-0 place-items-center rounded-full bg-ask text-white disabled:bg-edge disabled:text-soft">
-                <ArrowUp aria-hidden="true" className="size-6" /><span className="sr-only">Изпрати</span>
-              </button>
             )}
+            <button type="submit" disabled={busy || !draft.trim()} title="Изпрати" className="grid size-12 shrink-0 place-items-center rounded-full bg-ask text-white disabled:bg-edge disabled:text-soft">
+              <ArrowUp aria-hidden="true" className="size-6" /><span className="sr-only">Изпрати</span>
+            </button>
           </div>
           {draft.length > 3500 && <p className="num mt-2 text-soft">{draft.length} / 4000</p>}
         </form>

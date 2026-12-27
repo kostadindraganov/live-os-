@@ -161,6 +161,9 @@ test("the talk goes on with the panel closed and across pages, and a second \"О
   hold = new Promise((r) => { release = r; });
   await page.getByRole("button", { name: "Обясни" }).click();
   await expect.poll(() => sent.length).toBe(1);
+  await expect(panel(page).getByRole("button", { name: "Изпрати" })).toBeInViewport({ ratio: 1 });
+  await expect(panel(page).getByRole("button", { name: "Изпрати" })).toBeDisabled();
+  await expect(panel(page).getByRole("button", { name: "Спри изчакването" })).toBeVisible();
   await page.getByRole("button", { name: "Затвори чата" }).click();
   await page.getByRole("button", { name: "Обясни" }).click();
   await expect.poll(() => sent.length, { timeout: 8000 }).toBe(2); // the first is let go, not waited for
@@ -324,7 +327,8 @@ test("the chat code that did not download has a way out", async ({ page }) => {
 const V = "a".repeat(64);
 const url = "https://board.invalid/tasks/901";
 
-async function contract(page: Page) {
+async function contract(page: Page, options: { long?: boolean; version?: (kind: string) => string } = {}) {
+  const version = options.version ?? (() => V);
   const posts: Record<string, string>[] = [];
   const reads: string[] = [];
   const cases = new Map<string, string>();
@@ -337,15 +341,15 @@ async function contract(page: Page) {
     }
     const q = request.method() === "POST" ? request.postDataJSON() as Record<string, string> : Object.fromEntries(new URL(request.url()).searchParams);
     if (request.method() === "GET") reads.push(`${q.kind}:${q.id}`);
-    const problem = { kind: q.kind, id: q.id, source: "Archestra", title: "x", error: "x", at: new Date().toISOString(), severity: "blocked", status: "blocked", incident: V, owner: "Jarvis", approval: false, repairable: true };
+    const problem = { kind: q.kind, id: q.id, source: "Archestra", title: "x", error: "x", at: new Date().toISOString(), severity: "blocked", status: "blocked", incident: version(q.kind!), owner: "Jarvis", approval: false, repairable: true };
     const status = cases.get(`${q.kind}:${q.id}`);
-    return route.fulfill({ json: status ? { state: "recorded", problem, receipt: { id: "#901", url, status, incident: V } } : { state: "available", problem } });
+    return route.fulfill({ json: status ? { state: "recorded", problem, receipt: { id: "#901", url, status, incident: version(q.kind!) } } : { state: "available", problem } });
   });
   await page.route("**/api/chat", (route) => {
     const { threadId, runId, problem, nodeId } = route.request().postDataJSON() as { threadId: string; runId: string; nodeId?: string; problem?: { kind: string; id: string } };
     const about = problem ?? { kind: "node", id: nodeId };
-    const events = [{ type: "RUN_STARTED", threadId, runId }, { type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" }, { type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: "Ето какво става." },
-      { type: "TEXT_MESSAGE_END", messageId: "m" }, { type: "RUN_FINISHED", threadId, runId, result: { problem: { ...about, incident: V, repairable: true } } }];
+    const events = [{ type: "RUN_STARTED", threadId, runId }, { type: "TEXT_MESSAGE_START", messageId: "m", role: "assistant" }, { type: "TEXT_MESSAGE_CONTENT", messageId: "m", delta: options.long ? "## Какво става\n" + "Проверка на входящите данни. ".repeat(75) + "Край на обяснението." : "Ето какво става." },
+      { type: "TEXT_MESSAGE_END", messageId: "m" }, { type: "RUN_FINISHED", threadId, runId, result: { problem: { ...about, incident: version(about.kind), repairable: true } } }];
     return route.fulfill({ contentType: "text/event-stream", body: events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") });
   });
   return { posts, reads };
@@ -412,9 +416,10 @@ for (const width of [375, 1440]) test(`${width}px: every problem has both button
   await expect(said).toContainText("Моят въпрос");
   await chat.getByRole("button", { name: "Затвори чата" }).click();
     await alarm.click();
-    await expect(said.getByRole("article")).toHaveCount(2);
-    await expect(said).not.toContainText("Моят въпрос");
-    await expect(chat.getByRole("link", { name: /#901/ })).toBeVisible();
+    await expect(said.getByRole("article")).toHaveCount(6);
+    await expect(said).toContainText("Моят въпрос");
+    await expect(said.locator("[data-choices]")).toHaveCount(2);
+    await expect(said.getByRole("article").last().getByRole("link", { name: /#901/ })).toBeVisible();
     expect(talks.map((t) => t.continued)).toEqual([true, false]);
     expect(talks[1]!.threadId).not.toBe(talks[0]!.threadId);
     expect(posts.filter((p) => p.kind === "feed")).toHaveLength(1);
@@ -428,7 +433,7 @@ test("375px: after an explanation there are buttons or a plain reason, in sight 
   await page.route("**/api/repairs*", async (route) => { await gate; await route.fulfill({ json: reply }); });
   await page.setViewportSize({ width: 375, height: 667 });
   await open(page, "archestra/agent/researcher");
-  const choices = page.locator("[data-choices]");
+  const choices = page.getByRole("log").getByRole("article").last().locator("[data-choices]");
   const fix = choices.getByRole("button", { name: "Оправи", exact: true });
   const none = { ...problem, repairable: false };
   const cases: [object, RegExp, boolean][] = [
@@ -446,6 +451,7 @@ test("375px: after an explanation there are buttons or a plain reason, in sight 
     if (i) await page.getByRole("button", { name: "Затвори чата" }).click();
     gate = new Promise((done) => { answer = done; });
     await page.getByRole("button", { name: "Обясни" }).click();
+    await expect(page.getByRole("log").locator("[data-choices]")).toHaveCount(i + 1);
     // The buttons do not wait for the board, and its answer must not move one from under his finger.
     await expect(fix).toBeInViewport({ ratio: 1 });
     const before = await fix.boundingBox();
@@ -456,4 +462,35 @@ test("375px: after an explanation there are buttons or a plain reason, in sight 
     if (buttons) expect(await fix.boundingBox()).toEqual(before);
     await page.screenshot({ path: `test-results/shots/chat-reason-${i}.png` });
   }
+});
+
+test("two explanations: each message owns its actions, never the composer", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const second = "b".repeat(64);
+  const { posts } = await contract(page, { long: true, version: kind => kind === "feed" ? second : V });
+  await open(page, "archestra/agent/researcher");
+  const chat = panel(page);
+  const actions = chat.locator('[role="log"] article [data-choices]');
+  await page.getByRole("button", { name: "Обясни", exact: true }).click();
+  await expect(actions).toHaveCount(1);
+  await chat.getByRole("button", { name: "Затвори чата" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Аларми" }).click();
+  const alert = page.locator('[data-actions^="feed:"]').first();
+  const id = (await alert.getAttribute("data-actions"))!.slice(5);
+  await alert.getByRole("button", { name: /^Обясни/ }).click();
+  await expect(actions).toHaveCount(2);
+  await expect(chat.locator("form [data-choices]")).toHaveCount(0);
+  for (const card of [actions.last(), actions.first()]) {
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.getByRole("button")).toHaveCount(3);
+    await expect(card).toHaveCSS("position", "static");
+    await expect(chat.getByRole("textbox")).toBeInViewport({ ratio: 1 });
+    await expect(chat.getByRole("button", { name: "Изпрати" })).toBeInViewport({ ratio: 1 });
+  }
+  await actions.first().getByRole("button", { name: "Остави за по-късно" }).click();
+  await expect(actions.first().getByRole("link", { name: /#901/ })).toBeVisible();
+  await actions.last().getByRole("button", { name: "Направи таск" }).click();
+  await expect(actions.last().getByRole("link", { name: /#901/ })).toBeVisible();
+  expect(posts).toEqual([{ kind: "node", id: "archestra/agent/researcher", incident: V, action: "later" },
+    { kind: "feed", id, incident: second, action: "task" }]);
 });
