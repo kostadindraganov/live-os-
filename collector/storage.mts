@@ -75,8 +75,8 @@ export function brainInventory(banks: unknown): StorageReading {
 }
 
 export function graphInventory(graphs: unknown): StorageReading {
-  return { groups: [project("Графове", graphs, "graphs", g => entry(g.display_name ?? g.graph_id, {
-    ...metadata(g), count: natural(g.node_count), countUnit: "nodes", nodeId: id(g.graph_id) ? `omnigraph/graph/${g.graph_id}` : undefined,
+  return { groups: [project("Графове", graphs, "graphs", g => entry(g.graph_id === "brain" ? "brain" : g.display_name ?? g.graph_id, {
+    ...(g.graph_id === "brain" ? {} : metadata(g)), count: natural(g.node_count), countUnit: "nodes", nodeId: id(g.graph_id) ? `omnigraph/graph/${g.graph_id}` : undefined,
   }))] };
 }
 

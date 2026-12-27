@@ -1,3 +1,5 @@
+import type { GraphStats } from "./omnigraph";
+
 /** Metadata for the open detail panel only. Never include this in the map or a model briefing. */
 export const STORAGE_ROOTS = ["baalda", "corpus", "register", "brain", "omnigraph", "vault", "proxmox", "coolify"] as const;
 export type StorageRoot = typeof STORAGE_ROOTS[number];
@@ -24,7 +26,7 @@ export interface StorageList {
   gap?: StorageGap;
   items: StorageItem[];
 }
-export interface StorageReading { groups: StorageList[]; gap?: StorageGap }
+export interface StorageReading { groups: StorageList[]; gap?: StorageGap; graphStats?: GraphStats | null }
 export type StorageSnapshot = Partial<Record<StorageRoot, StorageReading & { checkedAt: string }>>;
 
 /** The node ids the panel may ask about. Mirrors the server gate; anything else is not a storage. */
@@ -45,6 +47,8 @@ export const COUNT_UNIT_LABEL: Record<NonNullable<StorageItem["countUnit"]>, str
 };
 
 export interface StorageView {
+  graphStats?: GraphStats | null;
+  boardUrl?: string;
   nodeId: string;
   mode: "live" | "mock";
   serverNow: string;

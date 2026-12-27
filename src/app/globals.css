@@ -108,12 +108,20 @@
 /* A phone uses the page itself for a full-screen coding panel. Keep the sample banner and live dialogs,
    not a second scroll area or a launcher over the last characters of a metric. */
 @media (max-width: 39.99rem) {
+  /* Let the open graph use the document scroll. No floating control across a graph or its disclosure. */
+  body:has(#main [data-omni]) header nav,
+  body:has(#main [data-omni]) [data-chat-launcher],
   body:has(#main .coding-screen) header > div:has(nav),
   body:has(#main .coding-screen) [data-chat-launcher],
   #main:has(.coding-screen) > .over-map { display: none; }
   #main:has(.coding-screen) { padding: 0 0 env(safe-area-inset-bottom); }
   #main .coding-screen { min-height: 100dvh; border-radius: 0; }
   .coding-back { position: sticky; top: 0; z-index: 1; width: 100%; padding-block: .75rem; background: white; }
+}
+
+/* Keep the launcher to the left of the open graph sidebar on a wide screen. */
+@media (min-width: 64rem) {
+  body:has(#main [data-omni]) [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.5rem); }
 }
 
 /* Reserve the bottom navigation even when the two-line sample notice pushes the profile down. */
