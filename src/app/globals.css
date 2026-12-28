@@ -136,12 +136,12 @@ aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6re
     linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 10.5rem / 72% 1rem no-repeat, white;
 }
 /* The launcher has its own lane alongside a wide map. On desktop it sits between the
-   open detail and the last column of buildings, never above the garage or the panel. */
+   open detail and the last column of buildings. The overview reserves this gap
+   even when the detail is closed, so opening it never moves the map. */
 @media (40rem <= width < 64rem) {
   #main:has(+ [data-float-stack]) [data-map-folded="false"] { padding-right: 4.25rem; }
 }
 @media (min-width: 64rem) {
-  #main:has(+ [data-float-stack]) > div:has([data-map-folded="true"]) { column-gap: 5rem; }
   #main:has([data-map-folded="true"]) + [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.25rem); }
 }
 @media (width < 64rem) {
