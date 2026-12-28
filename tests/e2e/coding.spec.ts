@@ -97,7 +97,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(worker(page, 51)).toBeVisible();
   await expect(roster(page).locator("[data-coding-agent]")).toHaveCount(1);
   await field.fill("Кодери по машини");
-  await expect(worker(page, 48)).toContainText("Неизвестно");
+  await expect(worker(page, 48)).toContainText("В покой");
   await roster(page).getByRole("button", { name: "Затвори" }).click();
   await expect(page.locator("#coding-open")).toBeFocused();
   if (width === 375) {

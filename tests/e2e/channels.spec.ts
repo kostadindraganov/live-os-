@@ -116,6 +116,8 @@ test("the errors panel counts what the map marks; six are shown and Диагно
   }));
   await page.clock.runFor(31_000);
   await expect(critical).toHaveAttribute("data-critical", "8");
+  // MCP slots do not jump across the fold on failure; all markers are visible after expanding.
+  await page.getByRole("button", { name: /^Покажи всички .* MCP сървъра$/ }).click();
   expect(await markers(page)).toBe(8);
   await expect(critical.getByRole("button")).toHaveCount(6);
   await page.getByRole("link", { name: "Виж всички 8 в Диагностика" }).click();
