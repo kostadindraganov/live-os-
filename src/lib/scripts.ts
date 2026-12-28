@@ -1,5 +1,5 @@
 import type { NodeView } from "./contract";
-import { STATE_LABEL, ageText, stateOf } from "./state";
+import { STATE_LABEL, ageText, isStale, stateOf } from "./state";
 
 /** How the last run of a script ended, in words. */
 export function runText(node: NodeView, now: number): string {
@@ -13,9 +13,16 @@ export function runText(node: NodeView, now: number): string {
 
 export function untilText(iso: string, now: number): string {
   const ahead = Date.parse(iso) - now;
+  if (ahead < 0) return `Очаквано ${ageText(iso, now)} · няма нов час`;
   if (ahead < 60_000) return "всеки момент";
   // The same words as for ages, turned forward.
   return ageText(new Date(now - ahead).toISOString(), now).replace("преди", "след");
+}
+
+export function nextRunText(node: NodeView, now: number) {
+  if (node.kind !== "script") return;
+  if (!node.observedAt || isStale(node.observedAt, now)) return "Няма актуален график";
+  return node.nextRunAt ? untilText(node.nextRunAt, now) : "Няма потвърден час";
 }
 
 /** What needs attention first, then by name. */

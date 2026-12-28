@@ -8,11 +8,11 @@ import { type CSSProperties, useEffect, useRef, useState } from "react";
 import { bgNumber, formatMetric } from "@/lib/numbers";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView } from "@/lib/coding";
-import { untilText } from "@/lib/scripts";
+import { nextRunText } from "@/lib/scripts";
 import { issueLabel, measurementNote, metricText, unknownReason } from "@/lib/observation";
 import { catalogueNote } from "@/lib/service-notes";
 import { isStorageNode } from "@/lib/storage";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
+import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, nodeStatusText, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { PILL } from "./channel-level";
 import { Building, glazeOf } from "./miniature";
@@ -73,7 +73,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const tree = useTree();
   const title = useRef<HTMLHeadingElement>(null);
   const state = stateOf(node, now);
-  const note = measurementNote(node);
+  const note = node.id === "brain" && state === "ok" ? undefined : measurementNote(node);
   const impacted = [...tree.byId.values()].filter((n) => n.cause?.root === node.id && stateOf(n, now) === "affected");
   const cause = state === "affected" && node.cause ? tree.byId.get(node.cause.root) : undefined;
   const parent = node.parentId ? tree.byId.get(node.parentId) : undefined;
@@ -94,7 +94,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const stored = isStorageNode(node.id);
   const view = useStorageView(stored ? node.id : null);
   const serviceOnly = ["brain", "register", "corpus", "coolify", "omnigraph"].includes(node.id);
-  const advisory = state === "ok" && (serviceOnly && view !== undefined ? catalogueNote(node.id, view, now) : node.advisory);
+  const advisory = state === "ok" && (serviceOnly && view !== undefined ? catalogueNote(node.id, view, now) ?? (node.id === "coolify" ? node.advisory : undefined) : node.advisory);
   const warning = advisory || (state === "ok" && node.id === "ninerouter" && node.issues > 0 && `Отчетени грешки: ${node.issues}.`);
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");
@@ -110,11 +110,6 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     title.current?.focus({ preventScroll: true });
     // On a phone the panel takes the place of the map, so start at its top.
     if (window.matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
-    // A lazy panel may mount after the map's layout effect has already run.
-    else {
-      const panel = title.current?.closest("section");
-      if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
-    }
   }, [node.id]);
 
   const onMap = node.parentId === null || node.kind === "mcp";
@@ -134,10 +129,12 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Последна проба", node.answerCheck?.at && ageText(node.answerCheck.at, now), History],
     ["Последни данни", !stored && node.observedAt ? ageText(node.observedAt, now) : undefined, Clock],
     [agent ? "Последна активност" : node.kind === "script" ? "Последно пускане" : "Последно ползвано", coding ? undefined : node.lastUsedAt ? ageText(node.lastUsedAt, now) : agent ? "Няма запис" : undefined, History],
-    ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined, Timer],
+    ["Следващо пускане", nextRunText(node, now), Timer],
     ["Код от последното пускане", node.exitCode?.toString(), Hash],
     ["Инструменти", coding ? undefined : node.toolsCount !== undefined ? metricText(String(node.toolsCount)) : agent ? "Не се чете" : undefined, Wrench],
-    ["Обхват", scopeText(node.scope), Users],
+    ["Обхват", (node.id === "client/qm" || (node.kind === "client" && node.label.trim().toUpperCase() === "QM"))
+      ? node.scope ? `${scopeText(node.scope)} · настройка на gateway, не проверка на права` : "Не е потвърден"
+      : scopeText(node.scope), Users],
     [issueLabel(node), node.issues > 0 ? metricText(String(node.issues)) : undefined, TriangleAlert],
     ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
@@ -176,7 +173,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         (stored || hub || node.id === "ninerouter" || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
       {warning ? <div data-advisory className={`mt-1 rounded-xl px-3 py-2 ${PILL.yellow}`}>
         <p className="flex items-center gap-2 font-bold"><TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          {serviceOnly ? "Частични данни" : "Отговаря с предупреждения"}</p>
+          {serviceOnly ? "Частични данни" : "С предупреждение"}</p>
         <p className="mt-1 wrap-anywhere">{warning}</p>
       </div> : coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
         <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly && state === "ok" ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
@@ -260,7 +257,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
               return <li key={other.id}>
                 <button type="button" onClick={() => onSelect(other.id)} className="btn btn-plain !px-3 !text-base">
                   <StateMark state={state} active={view?.working ?? isActive(other, now)} /> {other.label}
-                  <span className={view ? "text-soft" : "sr-only"}>, {view?.label ?? STATE_LABEL[state]}</span>
+                  <span className={view ? "text-soft" : "sr-only"}>, {view?.label ?? nodeStatusText(other, now)}</span>
                   {other.mapHidden && <span className="text-soft">· скрито от картата</span>}
                 </button>
               </li>;

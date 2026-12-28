@@ -19,7 +19,7 @@ function Line({ node, blockedInside = 0, factory, suffix }: { suffix?: string; n
   const active = coding?.working ?? isActive(node, now);
   return (
     <>
-      <StateMark state={factory?.mark ?? state} active={active} />
+      <StateMark state={factory?.mark ?? state} active={active} warning={!!(node.issues || node.advisory)} />
       <span className="min-w-0 flex-1 text-lg font-semibold wrap-anywhere">{node.label}
         {suffix && <span className="block font-normal text-soft">{suffix}</span>}
         {node.garageId && <span className="block font-normal text-soft">В гаража</span>}
@@ -28,7 +28,7 @@ function Line({ node, blockedInside = 0, factory, suffix }: { suffix?: string; n
       </span>
       <span className="text-right text-soft">
         {blockedInside > 0 && !factory && <span className="block font-semibold text-blocked">{blockedInsideText(blockedInside)}</span>}
-        <span className="block">{coding?.label ?? (state === "ok" && node.advisory ? "С предупреждения" : active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
+        <span className="block">{coding?.label ?? (state === "ok" && (node.issues || node.advisory) ? "С предупреждения" : active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
         {node.observedAt && <span className="block"><Num>{`${state === "unknown" ? "Последно" : "Проверено"} ${ageText(node.observedAt, now)}`}</Num></span>}
       </span>
     </>

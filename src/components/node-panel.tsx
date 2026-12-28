@@ -9,9 +9,9 @@ import { NodeRow } from "./node-row";
 import { blockedNote } from "@/lib/incident-note";
 import { useChunk } from "./use-chunk";
 import { useSeen } from "./use-seen";
+import { Details } from "./node-details";
 
 const loadActions = () => import("./problem-actions").then((m) => m.ProblemActions);
-const loadDetails = () => import("./node-details").then((m) => m.Details);
 const loadCoding = () => import("./coding-panel").then((m) => m.CodingPanel);
 
 type Select = (id: string | null) => void;
@@ -47,7 +47,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
           {doubt ? `${doubt}. Не знаем дали нещо чака.`
             : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
             : snoozed.length > 0 ? `Няма нови критични грешки. Заглушени: ${snoozed.length}.`
-            : unknown.length > 0 ? "Няма критични грешки. Не всички състояния са потвърдени."
+            : unknown.length > 0 ? "Няма потвърдени критични грешки. Някои състояния са неизвестни."
             : rest || notes.length ? "Няма потвърдени критични грешки."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
@@ -79,11 +79,9 @@ export function NodePanel({ doubt, selectedId, coding, onSelect, onOpen }: {
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
   const list = coding || (node?.factory && node.kind === "system") || (node?.kind === "host" && node.parentId === "factory/unassigned");
   const roster = useChunk(loadCoding, !!list);
-  const { part: Details, failed, retry } = useChunk(loadDetails, !!node && !list);
   if (list) return roster.part ? <roster.part key={node?.id ?? "all"} node={node} select={onSelect} />
     : <Loading failed={roster.failed} retry={roster.retry} close={() => onSelect(null)} />;
-  if (node && Details) return <Details node={node} onSelect={onSelect} />;
-  if (node) return <Loading failed={failed} retry={retry} close={() => onSelect(null)} />;
+  if (node) return <Details key={node.id} node={node} onSelect={onSelect} />;
   return (
     <>
       {selectedId && <p role="status" className="mb-6 rounded-lg bg-white px-4 py-4 text-lg">Тази част вече не е на картата.</p>}

@@ -32,14 +32,14 @@ export function StateTile({ state, minor = false }: { state: NodeState; minor?: 
 }
 
 /** What it is and how it is, in one picture. A system shows its own building from the map. The words beside it say the same. */
-export function NodeIcon({ node, state, active }: { node: Pick<NodeView, "id" | "kind" | "parentId">; state: NodeState; active: boolean }) {
+export function NodeIcon({ node, state, active }: { node: Pick<NodeView, "id" | "kind" | "parentId" | "issues" | "advisory">; state: NodeState; active: boolean }) {
   const [Icon, color] = KIND[node.kind];
   return (
     <span className="relative shrink-0">
       {node.parentId === null
         ? <span className="block w-14 [&_.bld]:h-auto [&_.bld]:w-full"><Building id={node.id} state={state} active={active} /></span>
         : <Tile Icon={Icon} color={color} />}
-      <span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-white shadow-sm"><StateMark state={state} active={active} /></span>
+      <span className="absolute -right-1.5 -bottom-1.5 grid size-6 place-items-center rounded-full bg-white shadow-sm"><StateMark state={state} active={active} warning={!!(node.issues || node.advisory)} /></span>
     </span>
   );
 }

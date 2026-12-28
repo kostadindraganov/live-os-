@@ -44,6 +44,20 @@ export const STATE_LABEL: Record<NodeState, string> = {
   not_connected: "Не е свързано",
 };
 
+/** A fresh gateway with no recent work may be presented as idle, not as a verified healthy worker. */
+export function codingIdle(node: NodeView, now: number) {
+  return node.kind === "agent" && (node.factory === "codeden" || node.parentId === "factory/codeden" ||
+    /^sf-/i.test(node.gatewayName ?? node.label)) && node.state === "ok" && !node.issues &&
+    !!node.observedAt && !isStale(node.observedAt, now) && Date.parse(node.observedAt) <= now + MAX_CLOCK_SKEW_MS &&
+    (!node.power || node.power === "running") && !node.answerCheck && !recentWork(node, now);
+}
+
+export function nodeStatusText(node: NodeView, now: number) {
+  const state = stateOf(node, now);
+  return codingIdle(node, now) ? "В покой" : state === "ok" && (node.issues || node.advisory) ? "С предупреждение"
+    : isActive(node, now) ? ACTIVE_LABEL : STATE_LABEL[state];
+}
+
 /** "Изправно" means ready. This means busy right now. */
 export const ACTIVE_LABEL = "Работи сега";
 
@@ -117,14 +131,10 @@ export function mapAncestor(tree: Tree, id: string): NodeView | undefined {
   return node;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Stopped first, then used in the last day, then by name. Not by activity, or they would jump at every refresh. */
-export function dockOrder(tree: Tree, now: number): NodeView[] {
-  const rank = (n: NodeView) =>
-    stateOf(n, now) === "blocked" ? 0 : stateOf(n, now) === "stopped" ? 1 : n.lastUsedAt && now - Date.parse(n.lastUsedAt) < DAY_MS ? 1 : 2;
+/** Stable positions: a change of health or activity never reorders the dock. */
+export function dockOrder(tree: Tree): NodeView[] {
   return (tree.children.get("archestra") ?? []).filter((n) => isUnit(n) && !n.garageId && !n.mapHidden)
-    .toSorted((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label, "bg") || a.id.localeCompare(b.id));
+    .toSorted((a, b) => a.id.localeCompare(b.id));
 }
 
 export const SCOPE_LABEL: Record<string, string> = { org: "Цялата фабрика", team: "Екип", personal: "Лично" };

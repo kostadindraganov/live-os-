@@ -305,7 +305,7 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
 
 test("without an audit the score buttons show no number and never reuse the planted run", async ({ page }) => {
   await login(page);
-  const strip = page.getByTestId("score-strip");await expect(strip).toContainText("Няма данни");
+  const strip = page.getByTestId("score-strip");await expect(strip).toContainText("Няма одит");
   await expect(strip.getByRole("button", { name: /няма скор/i })).toHaveCount(4);
   await strip.locator('[data-score="system"]').click();await expect(page.getByTestId("score-panel")).toContainText("още не е свързан");
 });
@@ -319,12 +319,12 @@ test("old and unreadable audit: date stays anchored; a broken read invents no ra
   await page.route("**/api/status*", (r) => r.fulfill({ json: { ...snapshot, audit: old ? { ...snapshot.audit, auditedAt: past } : null } }));
   const refresh = async () => { await openProfile(page); await page.getByRole("button", { name: /Обнови сега/ }).click(); await page.keyboard.press("Escape"); };
   await refresh(); const strip = page.getByTestId("score-strip");
-  await expect(strip).toHaveAttribute("data-old", "true");await expect(strip).toContainText("Стар одит");
-  expect(await strip.locator(".score-dial").first().evaluate((e) => getComputedStyle(e).color)).toBe("rgb(115, 124, 136)");
+  await expect(strip).toHaveAttribute("data-old", "true");await expect(strip.locator("time")).toHaveText("преди 4 дни");
+  expect(await strip.locator(".score-dial").first().evaluate((e) => getComputedStyle(e).color)).toBe("rgb(24, 160, 90)");
   await page.screenshot({ animations: "disabled", path: "test-results/shots/score-old.png" });
   await strip.locator('[data-score="brain"]').click();const panel = page.getByTestId("score-panel");
   await expect(panel.locator("time")).toHaveAttribute("datetime", past);await expect(panel).toContainText("Стар одит");
-  await page.keyboard.press("Escape");old = false;await refresh();await expect(strip).toContainText("Не се чете");
+  await page.keyboard.press("Escape");old = false;await refresh();await expect(strip).toContainText("Одитът не се чете");
   await expect(strip.getByRole("button", { name: /няма скор/i })).toHaveCount(4);
   await strip.locator('[data-score="agents"]').click();await expect(panel).toContainText("Дата на одита: няма данни");
   await expect(panel).toContainText("Със скор: 0 от 52");await expect(panel.locator("[data-lowest]")).toHaveCount(0);

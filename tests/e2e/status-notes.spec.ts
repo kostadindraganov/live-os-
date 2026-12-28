@@ -19,8 +19,14 @@ test("service and MCP are separate; the garage and the chat have disjoint lanes,
     expect(result, `${width}px`).toEqual({ clearAtAnyScroll: true, painted: true, clipped: false, overflow: false });
   };
   for (const width of [375, 768, 1024, 1440]) await check(width);
+  const position = () => page.locator('[data-node="archestra"]').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return [rect.x, rect.y + scrollY, rect.width];
+  });
+  const before = await position();
   await page.locator('[data-node="brain"]').click();
   await expect(page.getByTestId("node-panel").locator("[data-advisory]")).toContainText("Отговаря частично");
+  expect(await position()).toEqual(before);
   for (const width of [1024, 1440]) await check(width);
   await page.keyboard.press("Escape");
   await page.getByRole("link", { name: "Пълни имена и обхват на MCP" }).click();
@@ -40,9 +46,8 @@ test("diagnostics and header agree; a prior recovery does not paint a currently 
   await page.route("**/api/status", r => r.fulfill({ json: { ...status, nodes, links: [] } }));
   await page.route("**/api/channels/diagnostics", r => r.fulfill({ json: { mode: "mock", source: status.source, channel: "diagnostics", items } }));
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
-  for (const totals of ["header", "main"]) {
-    await expect(page.locator(`${totals} [data-totals]`)).toContainText(/Изправни: 1.*Критични: 0.*Спрени: 1/);
-  }
+  await expect(page.locator("header [data-totals]")).toHaveCount(0);
+  await expect(page.locator("main [data-totals]")).toContainText(/Изправни: 1.*Критични: 0.*Спрени: 1/);
   await expect(page.locator('[data-trouble="warnings"]')).toContainText("каталогът не се чете");
   await page.locator('[data-trouble="stopped"] summary').click();
   await expect(page.locator('[data-trouble="stopped"]')).toContainText(/Спряно от.*Последно възстановяване.*ново спиране/);

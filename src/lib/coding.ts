@@ -1,12 +1,12 @@
 import type { NodeView } from "./contract";
-import { ACTIVE_LABEL, STATE_LABEL, recentWork, stateOf, type NodeState, type Tree } from "./state";
+import { ACTIVE_LABEL, STATE_LABEL, codingIdle, recentWork, stateOf, type NodeState, type Tree } from "./state";
 
 /** A reported busy worker is not a pulse. Only a measured change of lastUsedAt drives the roads. */
 export function codingStatus(node: NodeView, now: number) {
   const seen = stateOf(node, now);
   const state: NodeState = seen === "not_connected" ? "unknown" : seen === "ok" && node.issues ? "blocked" : seen;
   const working = state === "ok" && !node.garageId && recentWork(node, now);
-  const label = state === "blocked" ? "Грешка" : state === "stopped" ? "Спрян" : state !== "ok" ? STATE_LABEL[state]
+  const label = codingIdle(node, now) ? "В покой" : state === "blocked" ? "Грешка" : state === "stopped" ? "Спрян" : state !== "ok" ? STATE_LABEL[state]
     : working ? ACTIVE_LABEL : "Свободен";
   const rank = state === "blocked" ? 0 : state === "affected" || state === "snoozed" ? 1 : working ? 2 : 3;
   const at = node.problemSince ?? node.stoppedSince ?? node.lastWorkAt;
@@ -30,8 +30,8 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
   const activeCount = members.filter((m) => m.working).length;
   const working = mark === "ok" && activeCount > 0;
-  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна" : state !== "ok" ? STATE_LABEL[state]
-    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : total === 1 ? "Свободен" : "Свободни";
+  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна" : state !== "ok" ? (state === "unknown" && node.id === "factory/codeden" && total && members.every(m => codingIdle(m.node, now)) ? "В покой" : STATE_LABEL[state])
+    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" ? "В покой" : total === 1 ? "Свободен" : "Свободни";
   return { node, members, total, activeCount, problems, state, mark, working, label };
 }
 

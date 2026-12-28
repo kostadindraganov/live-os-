@@ -20,7 +20,7 @@ export function useAudit() {
   const audit = useLive((s) => s.status.audit);
   const stale = useLive((s) => !s.online || s.status.source.state !== "ok" || !!(s.status.source.generatedAt && isStale(s.status.source.generatedAt, s.now)));
   const old = useLive((s) => oldAudit(s.status.audit, s.now));
-  const age = useLive((s) => audit && s.now - Date.parse(audit.auditedAt) >= 86_400_000 ? ageText(audit.auditedAt, s.now) : null);
+  const age = useLive((s) => audit ? ageText(audit.auditedAt, s.now) : null);
   return { audit, stale, old, age };
 }
 
@@ -29,10 +29,8 @@ export function ScoreStrip({ ids, selected, open }: { ids: ScoreId[]; selected?:
   return <section aria-label="Скор табло" className="score-strip" data-old={old} data-historical={!!age} data-testid="score-strip">
     <div className="score-heading">
       <svg className="score-mark" aria-hidden="true" viewBox="0 0 40 40"><use href="#score-mark" /></svg>
-      <span className="font-bold">{old ? "Стар одит" : "Одит"} <span className="font-medium text-soft">· 0–10</span></span>
-      <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}
-        {age && <strong className="block text-base text-amber-950">{age} · не е текущ статус</strong>}
-        {stale && <strong className="block text-base">Без връзка</strong>}</time> : audit === null ? "Не се чете" : "Няма данни"}</span>
+      <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt}
+        title={`${auditDate(audit.auditedAt)}${old ? " · стар одит" : ""}${stale ? " · без връзка" : ""}`}>{age}</time> : audit === null ? "Одитът не се чете" : "Няма одит"}</span>
     </div>
     <div className="score-list">
       {ids.map((id) => {

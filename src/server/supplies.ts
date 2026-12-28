@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { Id } from "@/lib/contract";
-import { SUPPLY_KINDS, type Supplies, type Supply } from "@/lib/supplies";
+import { SUPPLY_KINDS, retiredSupply, type Supplies, type Supply } from "@/lib/supplies";
 import { MAX_CLOCK_SKEW_MS } from "@/lib/state";
 import { scrubDeep } from "./scrub";
 
@@ -22,11 +22,14 @@ export function readSupplies(raw: unknown, latest: number): Supplies | null | un
   const doc = Doc.safeParse(raw);
   if (!doc.success) return null;
   const rows = new Map<string, Supply>();
+  let retired = 0;
   for (const item of doc.data.rows) {
+    if (item && typeof item === "object" && "id" in item && "label" in item &&
+        typeof item.id === "string" && typeof item.label === "string" && retiredSupply(item.id, item.label)) { retired++; continue; }
     const row = Row.safeParse(item);
     // A check from the future would stay fresh for ever.
     if (!row.success || rows.has(row.data.id) || (row.data.checkedAt && Date.parse(row.data.checkedAt) > latest + MAX_CLOCK_SKEW_MS)) continue;
     rows.set(row.data.id, scrubDeep(row.data));
   }
-  return { file: doc.data.file, rows: [...rows.values()], rejected: doc.data.rows.length - rows.size };
+  return { file: doc.data.file, rows: [...rows.values()], rejected: doc.data.rows.length - rows.size - retired };
 }

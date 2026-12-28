@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Fragment, useState } from "react";
 import type { ChannelId, ChannelView, MessageView } from "@/lib/contract";
 import { isOld, lessonLink, lessonText, lookOf, opening, testNotice, unreportedAlerts } from "@/lib/message";
-import { STATE_LABEL, ageText, doubtAbout, isStale, mapAncestor, sourceProblem, stateOf } from "@/lib/state";
+import { ageText, nodeStatusText, doubtAbout, isStale, mapAncestor, sourceProblem, stateOf } from "@/lib/state";
 import { CHANNEL, LOOK, PILL, SIGN, wordFor } from "./channel-level";
 import { ReadingList } from "./reading-list";
 import { Inbox, useApprovalNotices } from "./inbox";
@@ -23,7 +23,7 @@ const COPY: Record<ChannelId, { title: string; about: string; empty: string }> =
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
   reports: { title: "Доклади", about: "Какво е свършено и проверено.", empty: "Още няма доклади." },
   scripts: { title: "Скриптове", about: "Таймерите на машината ops-scripts и как мина всяко последно пускане.", empty: "Няма промени, откакто събирачът гледа." },
-  diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма промени, откакто събирачът гледа." },
+  diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма записани промени. Текущото състояние е показано по-горе." },
   learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
 const clock = new Intl.DateTimeFormat("bg-BG", {
@@ -76,11 +76,11 @@ function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "
         </p>
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
           <Heading className="text-xl leading-snug font-bold break-words">{lesson ? item.title.replace(/^#{1,6}\s+/u, "") : item.title}</Heading>
-          {item.body && <Body text={item.body} detail={detail} lesson={lesson} />}
-          {historical && <p className="mt-1 font-semibold">Тогава е отчетено възстановяване. Сега: {reliable ? STATE_LABEL[stateOf(node, now)] : "Непотвърдено"}.</p>}
+          {item.body ? <Body text={item.body} detail={detail} lesson={lesson} /> : report && detail && <p className="mt-1 text-soft">Източникът е изпратил само заглавие.</p>}
+          {historical && <p className="mt-1 font-semibold">Тогава е отчетено възстановяване. Сега: {reliable ? nodeStatusText(node, now) : "Непотвърдено"}.</p>}
           {report && (detail || item.level !== "info") && <p className="mt-2 rounded-lg bg-hollow p-3 text-soft">
             Докладът е за {clock.format(Date.parse(item.occurredAt))}. {node
-              ? `Сега · ${node.label}: ${reliable ? STATE_LABEL[stateOf(node, now)] : "Непотвърдено"}.`
+              ? `Сега · ${node.label}: ${reliable ? nodeStatusText(node, now) : "Непотвърдено"}.`
               : "Няма посочена система за проверка на текущото състояние."}
           </p>}
           <p className="mt-1 flex flex-wrap items-center gap-x-4 text-soft">

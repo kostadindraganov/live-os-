@@ -1,5 +1,5 @@
 import type { NodeView, PowerGap } from "./contract";
-import { ageText, isStale } from "./state";
+import { ageText, codingIdle, isStale } from "./state";
 
 const gaps: Record<PowerGap, string> = {
   source: "Няма текущ списък с машини от Proxmox.",
@@ -20,6 +20,7 @@ export function unknownReason(node: NodeView, now: number): string {
   if (node.power === "unknown") return `Proxmox не потвърждава състоянието на машината. ${node.powerGap ? gaps[node.powerGap] : "Регистрацията в Archestra не доказва, че работи."}`;
   if (node.kind === "script" && !node.lastUsedAt) return "Още няма завършено пускане, затова не знаем дали работи.";
   if (node.answerCheck) return "Няма потвърден скорошен отговор. Наличието в каталога не е проверка.";
+  if (codingIdle(node, now)) return "В покой през Archestra: няма отчетена работа през последните 5 минути. Това не проверява процеса на машината.";
   if (node.factory && node.catalogOnly) return "Няма потвърдена работа през последните 5 минути. Регистрацията сама по себе си не е активност.";
   return "Има скорошна проверка, но състоянието не е потвърдено.";
 }
@@ -28,7 +29,7 @@ export function measurementNote(node: NodeView) {
   if (node.kind === "mcp") return "Състоянието е на MCP сървъра, не на ресурсите, които той управлява.";
   if (node.id === "ninerouter") return "Връзката с 9Router не потвърждава, че всеки доставчик или модел отговаря.";
   if (node.kind === "client" && (node.id === "client/qm" || node.label.trim().toUpperCase() === "QM"))
-    return "Това е клиентът на Archestra. Пробата на модела QM в 9Router не проверява тази машина.";
+    return "Това е клиентът на Archestra. Пробата на модела QM в 9Router не проверява тази машина или достъпа ѝ до инструменти.";
   if (node.id === "ops-scripts") return "Статусът показва дали събирачът работи. Скриптовете и архивите имат собствени проверки.";
   if (node.id === "brain") return "Отговорът за документите не потвърждава достъп до списъка с банки.";
   if (node.id === "register") return "Достъпът до списъка с бази не доказва, че се четат таблиците във всяка база.";

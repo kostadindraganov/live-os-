@@ -80,7 +80,7 @@ export function plan3D(tree: Tree, links: SourceLink[], now: number, fresh: bool
   const narrow = width < 560;
   const layout = narrow ? NARROW : WIDE;
   const placed = place(layout, tree.top.filter((n) => stateOf(n, now) !== "stopped").map((node) => node.id));
-  const units = dockOrder(tree, now);
+  const units = dockOrder(tree);
   const cols = narrow ? 3 : width < 800 ? 6 : 8;
   const perPage = cols * (narrow ? 3 : 2);
   const pages = Math.max(1, Math.ceil(units.length / perPage));

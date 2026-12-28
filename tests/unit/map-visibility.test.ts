@@ -47,7 +47,7 @@ it("saves display choices per account and mode; neither collector fields nor the
   expect(arrival.nodes.find((n) => n.id === "factory/marshal")?.mapHidden).toBe(true);
   expect(arrival.mapExtras?.some((n) => n.id === "factory/marshal")).toBe(false);
   expect(summarize(data, Date.now()).blocked.map((n) => n.id)).toEqual(["nod"]);
-  expect(dockOrder(buildTree(data), Date.now())).toEqual([]);
+  expect(dockOrder(buildTree(data))).toEqual([]);
   expect(buildTree(data).children.get("factory/codeden")?.map((n) => n.id)).toEqual(["worker"]);
   expect(changeMapVisibility(db, "one", "live", nodes, { reset: true })).toBe(true);
   expect(hidden()).toEqual(["vault"]);
