@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView, type FactoryView } from "@/lib/coding";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, isActive, isStale, isUnit, scopeText, stateOf } from "@/lib/state";
+import { KIND_LABEL, ageText, blockedInsideText, descendants, isActive, isStale, isUnit, nodeStatusText, scopeText, stateOf } from "@/lib/state";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
 import { StateMark } from "./state-mark";
@@ -28,7 +28,7 @@ function Line({ node, blockedInside = 0, factory, suffix }: { suffix?: string; n
       </span>
       <span className="text-right text-soft">
         {blockedInside > 0 && !factory && <span className="block font-semibold text-blocked">{blockedInsideText(blockedInside)}</span>}
-        <span className="block">{coding?.label ?? (state === "ok" && (node.issues || node.advisory) ? "С предупреждения" : active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
+        <span className="block">{coding?.label ?? (state === "ok" && (node.issues || node.advisory) ? "С предупреждения" : nodeStatusText(node, now))}</span>
         {node.observedAt && <span className="block"><Num>{`${state === "unknown" ? "Последно" : "Проверено"} ${ageText(node.observedAt, now)}`}</Num></span>}
       </span>
     </>

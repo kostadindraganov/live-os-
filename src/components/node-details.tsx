@@ -12,7 +12,7 @@ import { nextRunText } from "@/lib/scripts";
 import { issueLabel, measurementNote, metricText, unknownReason } from "@/lib/observation";
 import { catalogueNote } from "@/lib/service-notes";
 import { isStorageNode } from "@/lib/storage";
-import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, nodeStatusText, scopeText, stateOf } from "@/lib/state";
+import { ACTIVE_LABEL, KIND_LABEL, ageText, descendants, isActive, nodeStatusText, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { PILL } from "./channel-level";
 import { Building, glazeOf } from "./miniature";
@@ -95,7 +95,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const view = useStorageView(stored ? node.id : null);
   const serviceOnly = ["brain", "register", "corpus", "coolify", "omnigraph"].includes(node.id);
   const advisory = state === "ok" && (serviceOnly && view !== undefined ? catalogueNote(node.id, view, now) ?? (node.id === "coolify" ? node.advisory : undefined) : node.advisory);
-  const warning = advisory || (state === "ok" && node.id === "ninerouter" && node.issues > 0 && `Отчетени грешки: ${node.issues}.`);
+  const warning = advisory || (state === "ok" && (node.id === "ninerouter" || node.id === "coolify") && node.issues > 0 && `${issueLabel(node)}: ${node.issues}.`);
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");
   // The physical machines are few and are what this system is about, so they are not folded.
@@ -176,7 +176,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
           {serviceOnly ? "Частични данни" : "С предупреждение"}</p>
         <p className="mt-1 wrap-anywhere">{warning}</p>
       </div> : coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
-        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly && state === "ok" ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
+        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly && state === "ok" ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : nodeStatusText(node, now)}</StatePill>}
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}

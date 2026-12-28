@@ -32,8 +32,9 @@ export function Diagnosis({ feed, feedOnline, items }: { feed: SourceHealth; fee
   return (
     <>
       <section aria-labelledby="now-title" className="mt-8">
-        <h2 id="now-title" className="text-2xl font-bold">Състояние сега</h2>
+        <h2 id="now-title" className="text-2xl font-bold">{doubt ? "Последно известно състояние" : "Състояние сега"}</h2>
         <p className="mt-2 font-semibold">{verdict(nodes, now, doubt)}</p>
+        {doubt && <p className="text-soft">Обхватът не е потвърден: {doubt}.</p>}
         <StatusTotals />
         <p className="text-soft">Броим всеки възел отделно, включително скритите от картата. Изправни са тези с прясно потвърждение и без предупреждения. В гаража се броят машини, а не всички спрени части.</p>
         {blocked.length + snoozed.length + stopped.length + unknown.length + withIssues.length > 0 ? (

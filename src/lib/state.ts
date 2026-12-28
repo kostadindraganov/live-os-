@@ -46,8 +46,9 @@ export const STATE_LABEL: Record<NodeState, string> = {
 
 /** A fresh gateway with no recent work may be presented as idle, not as a verified healthy worker. */
 export function codingIdle(node: NodeView, now: number) {
-  return node.kind === "agent" && (node.factory === "codeden" || node.parentId === "factory/codeden" ||
-    /^sf-/i.test(node.gatewayName ?? node.label)) && node.state === "ok" && !node.issues &&
+  const gateway = /^sf-/i.test(node.gatewayName ?? node.label);
+  return ((node.kind === "agent" && (node.factory === "codeden" || node.parentId === "factory/codeden" || gateway)) ||
+    (node.kind === "client" && gateway)) && node.state === "ok" && !node.issues &&
     !!node.observedAt && !isStale(node.observedAt, now) && Date.parse(node.observedAt) <= now + MAX_CLOCK_SKEW_MS &&
     (!node.power || node.power === "running") && !node.answerCheck && !recentWork(node, now);
 }

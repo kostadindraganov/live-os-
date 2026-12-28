@@ -88,7 +88,7 @@ for (const [name, width, height] of [["phone", 375, 812], ["desktop", 1440, 900]
     test.setTimeout(90_000);
     await page.setViewportSize({ width, height });
     await login(page, SITE, "/approvals");
-    const [first, second, wide] = [ask({ agent: "Researcher" }), ask({ agent: "DevOps", tool: "github__push_files", access: "write" }), ask({ agent: "Janitor", tool: "github__delete_file" })];
+    const [first, second, wide] = [ask({ agent: "Researcher" }), ask({ agent: "DevOps", tool: "github__push_files", access: "write", task: { id: "FT-412", title: "[ТЕСТ] Преглед на версиите" } }), ask({ agent: "Janitor", tool: "github__delete_file" })];
     await put(request, page, [first, second, wide]);
     await page.goto(`${SITE}/`);
     const card = page.getByRole("dialog");
@@ -145,6 +145,13 @@ for (const [name, width, height] of [["phone", 375, 812], ["desktop", 1440, 900]
     await expect(row(wide.id).getByRole("button", { name: "Разреши" })).toHaveCount(0);
     await expect(row(second.id)).toContainText("Четене и запис");
     await expect(row(second.id)).toContainText("само за тази задача");
+    const hideTests = page.getByRole("checkbox", { name: /Скрий маркираните тестове/ });
+    await hideTests.check();
+    await expect(row(second.id)).toHaveCount(0);
+    await expect(row(first.id)).toBeVisible();
+    await expect(page.locator("[data-waiting]")).toHaveAttribute("data-waiting", "3");
+    await hideTests.uncheck();
+    await expect(row(second.id)).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await page.screenshot({ path: `test-results/shots/${name}-approvals.png`, fullPage: true });

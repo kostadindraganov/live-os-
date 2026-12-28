@@ -192,7 +192,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
     state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
     : unit ? state === "ok" ? <UnitFacts node={node} /> : `MCP: ${STATE_LABEL[state]}`
-    : node.id === "coolify" ? `Система: ${state === "ok" && node.advisory ? "за преглед" : STATE_LABEL[state]}`
+    : node.id === "coolify" ? `Система: ${state === "ok" && (node.issues || node.advisory) ? "С предупреждение" : STATE_LABEL[state]}`
     : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Частични данни" : "За преглед"
     : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
