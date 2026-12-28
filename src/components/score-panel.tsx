@@ -91,6 +91,7 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
       <button type="button" onClick={close} className="-mt-2 -mr-2 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-hollow" aria-label="Затвори"><X className="size-6" aria-hidden="true" /></button>
     </div>
     <p className="mt-2 text-soft">{old ? "Стар одит" : "Дата на одита"}: {audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}{age && ` · ${age}`}</time> : "няма данни"}</p>
+    <p className="mt-1 text-soft">Скала 0–10: под 5 червено · 5–7 жълто · 7–8 преход към зелено · от 8 зелено. „Няма скор“ е сиво.</p>
     {audit && stale && <p className="mt-2" role="status">Последно прочетен одит. Връзката не е потвърдена.</p>}
     {audit?.partial && <p className="mt-2 text-soft">Част от оценките не се четат.</p>}
     {value ? <p className="score-big mt-4 flex items-center gap-3"><Dial score={value.score} /><span className="text-xl font-medium text-soft">/ 10</span></p>
