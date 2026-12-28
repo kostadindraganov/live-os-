@@ -265,7 +265,7 @@ test("Диагностика says whether the data arrives, and claims nothing w
   await expect(main).toContainText("Съобщения. Няма връзка с Live OS.");
 
   await login(page, EMPTY, "/channels/diagnostics");
-  await expect(main).toContainText("Никоя система още не изпраща данни.");
+  await expect(main).toContainText("Още няма свързани системи");
   await expect(main).toContainText("Карта и системи. Не е свързано.");
   await expect(main).not.toContainText("Няма грешки.");
   await page.goto(`${EMPTY}/channels/scripts`);

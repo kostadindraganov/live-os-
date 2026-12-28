@@ -81,14 +81,16 @@ export interface Placed {
 export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false, showVault = false): Placed {
   const spots = new Map<string, Spot>();
   // One dedicated row, before discovery overflow. Turning the second factory on does not move the first two.
-  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 : 0; // room for the scope label, including at the tablet breakpoint
+  // Keep the taller system captions clear of the factory buildings below.
+  const workshopGap = plan === WIDE ? 0.35 : 0;
+  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 + workshopGap : 0;
   const fixed = plan.rows + workshop;
   let next = 0;
   for (const id of ids) {
     if (listOnly(id, showVault)) continue;
     const index = WORKSHOP.indexOf(id);
     if (index !== -1) {
-      spots.set(id, { x: 50 + (index - 1) * (plan === NARROW ? 33 : 20), y: plan.rows + 0.6 });
+      spots.set(id, { x: 50 + (index - 1) * (plan === NARROW ? 33 : 20), y: plan.rows + 0.6 + workshopGap });
     } else if (Object.hasOwn(plan.spots, id)) {
       spots.set(id, plan.spots[id]!);
     } else {

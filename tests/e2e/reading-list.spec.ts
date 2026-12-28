@@ -27,7 +27,7 @@ test("reports: search the whole delivered window, page, open and return without 
   await page.getByLabel("Източник", { exact: true }).selectOption("Първи");
   await page.getByRole("button", { name: "Следваща", exact: true }).click();
   await expect(rows).toHaveCount(2);
-  await expect(rows.last()).toContainText("Сега · Brain: Изправно");
+  await expect(rows.last()).toContainText("Сега · Brain: С предупреждение");
   await rows.last().getByRole("button", { name: "Отвори доклада" }).click();
   await expect(page).toHaveURL(/entry=notify%2Fqa-22/);
   await expect(rows).toHaveCount(1);

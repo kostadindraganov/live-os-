@@ -5,13 +5,13 @@ import { summarize } from "@/lib/state";
 import { factoryView } from "@/lib/coding";
 import { useLive, useTree } from "./live-store";
 import { Loading } from "./loading";
-import { NodeRow } from "./node-row";
+import { StateMark } from "./state-mark";
 import { blockedNote } from "@/lib/incident-note";
 import { useChunk } from "./use-chunk";
 import { useSeen } from "./use-seen";
-import { Details } from "./node-details";
 
 const loadActions = () => import("./problem-actions").then((m) => m.ProblemActions);
+const loadDetails = () => import("./node-details").then((m) => m.Details);
 const loadCoding = () => import("./coding-panel").then((m) => m.CodingPanel);
 
 type Select = (id: string | null) => void;
@@ -55,9 +55,15 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
         <ul className="mt-2 divide-y divide-edge">
           {rows.slice(0, SHOWN).map((n) => {
             const factory = factoryView(tree, n, now);
-            return factory ? <NodeRow key={n.id} node={{ ...n, state: "blocked" }} opener onSelect={onOpen} note={factory.label} />
-              : <NodeRow key={n.id} node={n} opener onSelect={onOpen} note={blockedNote(tree, n, now)}>
-                {Actions ? <Actions kind="node" id={n.id} label={n.label} row /> : <div className="h-15" />}</NodeRow>;
+            return <li key={n.id}>
+              <button type="button" data-row={n.id} onClick={() => onOpen(n.id)} className="flex min-h-12 w-full items-center gap-3 rounded-lg p-2 text-left hover:bg-hollow">
+                <StateMark state="blocked" />
+                <span className="min-w-0 wrap-anywhere"><strong>{n.label}</strong>
+                  <span className="block text-soft">{factory?.label ?? blockedNote(tree, n, now)}</span>
+                </span>
+              </button>
+              {!factory && (Actions ? <Actions kind="node" id={n.id} label={n.label} row /> : <div className="h-15" />)}
+            </li>;
           })}
         </ul>
       )}
@@ -79,9 +85,11 @@ export function NodePanel({ doubt, selectedId, coding, onSelect, onOpen }: {
   const node = selectedId ? tree.byId.get(selectedId) : undefined;
   const list = coding || (node?.factory && node.kind === "system") || (node?.kind === "host" && node.parentId === "factory/unassigned");
   const roster = useChunk(loadCoding, !!list);
+  const { part: Details, failed, retry } = useChunk(loadDetails, !!node && !list, 12_000);
   if (list) return roster.part ? <roster.part key={node?.id ?? "all"} node={node} select={onSelect} />
     : <Loading failed={roster.failed} retry={roster.retry} close={() => onSelect(null)} />;
-  if (node) return <Details key={node.id} node={node} onSelect={onSelect} />;
+  if (node) return Details ? <Details key={node.id} node={node} onSelect={onSelect} />
+    : <Loading quiet failed={failed} retry={retry} close={() => onSelect(null)} />;
   return (
     <>
       {selectedId && <p role="status" className="mb-6 rounded-lg bg-white px-4 py-4 text-lg">Тази част вече не е на картата.</p>}
