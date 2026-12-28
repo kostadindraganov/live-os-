@@ -5,7 +5,7 @@ import { Collector } from "../../collector/collector.mts";
 import { readConfig } from "../../collector/config.mts";
 import { readRatings } from "@/server/audit";
 import { SnapshotKeeper } from "@/server/keepers";
-import { oldAudit, tone, visibleScores } from "@/lib/scores";
+import { auditAge, oldAudit, tone, visibleScores } from "@/lib/scores";
 
 const t = Date.parse("2026-10-01T05:00:00Z");
 const auditedAt = new Date(t - 86_400_000).toISOString();
@@ -16,6 +16,18 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("colours a score by its value only", () => {
   expect([0, 4.99, 5, 6.99, 7, 7.99, 8, 10].map(tone)).toEqual(["low", "low", "mid", "mid", "near", "near", "high", "high"]);
+});
+it("shows compact audit age independently of the stale threshold", () => {
+  const hour = 3_600_000;
+  const elapsed = (hours: number) => new Date(t - hours * hour).toISOString();
+  expect(auditAge(elapsed(23), t)).toBeNull();
+  expect(auditAge(elapsed(24), t)).toBe("преди 24 часа");
+  expect(auditAge(elapsed(45), t)).toBe("преди 45 часа");
+  expect(auditAge(elapsed(48), t)).toBe("преди 2 дни");
+  const audit = readRatings({ ...sample([good]), auditedAt: elapsed(73) }, t)!;
+  expect(auditAge(audit.auditedAt, t)).toBe("преди 3 дни");
+  expect(oldAudit(audit, t)).toBe(false);
+  expect(oldAudit(audit, t + 24 * hour)).toBe(true);
 });
 it("an audit of today is shown in the morning, each agent under its own id", async () => {
   vi.stubGlobal("fetch", async (_url: string, opts: RequestInit) => {

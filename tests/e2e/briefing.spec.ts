@@ -310,6 +310,37 @@ test("without an audit the score buttons show no number and never reuse the plan
   await strip.locator('[data-score="system"]').click();await expect(page.getByTestId("score-panel")).toContainText("още не е свързан");
 });
 
+test("a three-day audit keeps the score colors on the strip and on each agent", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await login(page, site);await expect(page.getByRole("dialog")).toBeVisible();await page.keyboard.press("Escape");
+  const snapshot = await (await page.request.get(`${site}/api/status`)).json();
+  const past = new Date(Date.parse(snapshot.serverNow) - 73 * 3600000).toISOString();
+  await page.route("**/api/status*", (route) => route.fulfill({ json: { ...snapshot, audit: { ...snapshot.audit, auditedAt: past } } }));
+  await openProfile(page);await page.getByRole("button", { name: /Обнови сега/ }).click();await page.keyboard.press("Escape");
+
+  const strip = page.getByTestId("score-strip");
+  await expect(strip.locator("time")).toHaveText("преди 3 дни");
+  await expect(strip.locator("time")).toHaveAttribute("datetime", past);
+  await expect(strip).toHaveAttribute("data-old", "false");
+  await expect(strip.locator('[data-score="brain"] .score-dial')).toHaveCSS("color", "rgb(220, 32, 54)");
+  await expect(strip.locator('[data-score="jarvis"] .score-dial')).toHaveCSS("color", "rgb(24, 160, 90)");
+  await expect(strip.locator('[data-score="agents"] .score-dial')).not.toHaveCSS("color", "rgb(115, 124, 136)");
+  await strip.locator('[data-score="agents"]').click();
+  const list = page.getByTestId("score-agents");
+  await expect(page.getByTestId("score-panel").locator("time")).toContainText("преди 3 дни");
+  for (const [label, tone, color] of [["Агент 4", "low", "rgb(220, 32, 54)"], ["Агент 5", "mid", "rgb(245, 196, 0)"], ["Агент 8", "high", "rgb(24, 160, 90)"]] as const) {
+    await list.getByRole("textbox").fill(label);
+    const dial = list.locator("li").filter({ hasText: new RegExp(`${label}$`) }).locator(".score-dial");
+    await expect(dial).toHaveAttribute("data-tone", tone);
+    await expect(dial).toHaveCSS("color", color);
+  }
+  await list.getByRole("textbox").fill("Проверител");
+  const missing = list.locator(".score-dial");
+  await expect(missing).toContainText("Няма скор");
+  await expect(missing).not.toHaveAttribute("data-tone");
+  await expect(missing.locator("span")).toHaveCSS("color", "rgb(69, 77, 87)");
+});
+
 test("old and unreadable audit: date stays anchored; a broken read invents no rating", async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await login(page, site);await expect(page.getByRole("dialog")).toBeVisible();await page.keyboard.press("Escape");
