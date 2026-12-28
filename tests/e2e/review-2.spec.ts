@@ -1,6 +1,6 @@
 import { type Page, type Route, expect, test } from "@playwright/test";
 import type { ChannelView } from "@/lib/contract";
-import { login } from "./helpers";
+import { login, refreshChannel } from "./helpers";
 
 /** The exact sequences that the second code review reproduced in a browser. */
 const SCRIPTED = "http://localhost:3105";
@@ -51,9 +51,15 @@ test("an unreadable source: no all-clear, and an old document does not heal it",
   await expect(main).toContainText("Няма аларми.");
 });
 
-/** Returns to the tab at 26 s, so that request overlaps the one of the 30 s timer. */
+/** Start a real refresh after hydration; overlap it with the next periodic poll. */
 async function overlap(page: Page) {
   await page.clock.install();
+  await page.addInitScript(() => {
+    const fetch = window.fetch.bind(window);
+    window.fetch = (input, init) => input === "/api/channels/alerts"
+      // Deliver a late result even after cancellation so the newest-request guard is tested too.
+      ? fetch(input, { ...init, signal: null }) : fetch(input, init);
+  });
   await login(page, "", "/channels/alerts");
   const view = (await (await page.request.get("/api/channels/alerts")).json()) as ChannelView;
   const at = (seconds: number, items: ChannelView["items"]): ChannelView => ({
@@ -61,16 +67,14 @@ async function overlap(page: Page) {
   });
   const held: Route[] = [];
   await page.route("**/api/channels/alerts", (route) => { held.push(route); });
-  await page.clock.runFor(26_000);
-  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await refreshChannel(page, "alerts");
   await expect.poll(() => held.length).toBe(1);
-  await page.clock.runFor(4_500);
+  await page.clock.runFor(31_000);
   await expect.poll(() => held.length).toBe(2);
   const alarm = { ...view.items[0]!, id: "new", level: "blocked" as const, title: "Нова спряна задача" };
   await held[1]!.fulfill({ json: at(30, [alarm]) });
   await expect(page.getByRole("heading", { name: alarm.title })).toBeVisible();
-  // The browser may already have dropped the older request. That is fine too.
-  const late = (answer: (route: Route) => Promise<void>) => answer(held[0]!).catch(() => {});
+  const late = (answer: (route: Route) => Promise<void>) => answer(held[0]!);
   const stillThere = async () => {
     await page.waitForTimeout(400);
     await expect(page.getByRole("heading", { name: alarm.title })).toBeVisible();

@@ -1,8 +1,8 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { LABELS, auditDate, oldAudit, points, tone, type ScoreId } from "@/lib/scores";
-import { ageText, isStale } from "@/lib/state";
+import { LABELS, auditAge, auditDate, oldAudit, points, tone, type ScoreId } from "@/lib/scores";
+import { isStale } from "@/lib/state";
 import { useLive } from "./live-store";
 
 /** The colour comes only from the published number. Without a number there is no tone, so it stays grey. */
@@ -20,17 +20,17 @@ export function useAudit() {
   const audit = useLive((s) => s.status.audit);
   const stale = useLive((s) => !s.online || s.status.source.state !== "ok" || !!(s.status.source.generatedAt && isStale(s.status.source.generatedAt, s.now)));
   const old = useLive((s) => oldAudit(s.status.audit, s.now));
-  const age = useLive((s) => audit ? ageText(audit.auditedAt, s.now) : null);
+  const age = useLive((s) => audit ? auditAge(audit.auditedAt, s.now) : null);
   return { audit, stale, old, age };
 }
 
 export function ScoreStrip({ ids, selected, open }: { ids: ScoreId[]; selected?: ScoreId; open: (id: ScoreId) => void }) {
   const { audit, stale, old, age } = useAudit();
-  return <section aria-label="Скор табло" className="score-strip" data-old={old} data-historical={!!age} data-testid="score-strip">
+  return <section aria-label="Скор табло" className="score-strip" data-old={old} data-testid="score-strip">
     <div className="score-heading">
       <svg className="score-mark" aria-hidden="true" viewBox="0 0 40 40"><use href="#score-mark" /></svg>
       <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt}
-        title={`${auditDate(audit.auditedAt)}${old ? " · стар одит" : ""}${stale ? " · без връзка" : ""}`}>{age}</time> : audit === null ? "Одитът не се чете" : "Няма одит"}</span>
+        title={`${auditDate(audit.auditedAt)}${old ? " · стар одит" : ""}${stale ? " · без връзка" : ""}`}>{age ?? auditDate(audit.auditedAt)}</time> : audit === null ? "Одитът не се чете" : "Няма одит"}</span>
     </div>
     <div className="score-list">
       {ids.map((id) => {

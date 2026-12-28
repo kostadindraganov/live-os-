@@ -69,10 +69,10 @@ function Agents({ audit }: { audit?: Audit | null }) {
 export function AgentScore({ id }: { id: string }) {
   const { audit, old, age } = useAudit();
   const value = audit?.agents.find((a) => a.nodeId === id);
-  return <p className="mt-4 flex items-center gap-3" data-old={old} data-historical={!!age} data-testid="agent-score">
+  return <p className="mt-4 flex items-center gap-3" data-old={old} data-testid="agent-score">
     <Dial score={value?.score} />
     <span><span className="block font-semibold">{old ? "Оценка от стар одит" : "Оценка от одита"}</span>
-      <span className="text-soft">{audit ? `${auditDate(audit.auditedAt)}${age ? ` · ${age} · не е текущ статус` : ""}` : audit === null ? "Не се чете" : "Няма данни"}</span></span>
+      <span className="text-soft">{audit ? `${auditDate(audit.auditedAt)}${age ? ` · ${age}` : ""}` : audit === null ? "Не се чете" : "Няма данни"}</span></span>
   </p>;
 }
 
@@ -85,13 +85,12 @@ export function ScorePanel({ id, close }: { id: ScoreId; close: () => void }) {
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
     else if ((title.current?.getBoundingClientRect().top ?? 0) < 0) title.current?.scrollIntoView({ block: "nearest" });
   }, [id]);
-  return <section className="reveal sheet p-5 sm:p-6" aria-labelledby="score-title" data-old={old} data-historical={!!age} data-testid="score-panel">
+  return <section className="reveal sheet p-5 sm:p-6" aria-labelledby="score-title" data-old={old} data-testid="score-panel">
     <div className="sticky top-0 z-10 flex items-start justify-between gap-3 bg-white py-1">
       <h2 ref={title} tabIndex={-1} id="score-title" className="scroll-mt-16 text-3xl leading-tight font-bold outline-none">{id === "jarvis" ? "Muse / Jarvis" : LABELS[id]}</h2>
       <button type="button" onClick={close} className="-mt-2 -mr-2 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-hollow" aria-label="Затвори"><X className="size-6" aria-hidden="true" /></button>
     </div>
-    <p className="mt-2 text-soft">{old ? "Стар одит" : "Дата на одита"}: {audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}</time> : "няма данни"}</p>
-    {age && <p className="mt-2 text-soft">{age} · оценка от одит, не текущ статус.</p>}
+    <p className="mt-2 text-soft">{old ? "Стар одит" : "Дата на одита"}: {audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}{age && ` · ${age}`}</time> : "няма данни"}</p>
     {audit && stale && <p className="mt-2" role="status">Последно прочетен одит. Връзката не е потвърдена.</p>}
     {audit?.partial && <p className="mt-2 text-soft">Част от оценките не се четат.</p>}
     {value ? <p className="score-big mt-4 flex items-center gap-3"><Dial score={value.score} /><span className="text-xl font-medium text-soft">/ 10</span></p>

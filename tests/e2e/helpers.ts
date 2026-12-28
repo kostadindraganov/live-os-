@@ -18,6 +18,16 @@ export async function openProfile(page: Page) {
   }).toPass();
 }
 
+/** A channel poll proves that its client effect is live; server-rendered text cannot. */
+export async function refreshChannel(page: Page, channel: string) {
+  await openProfile(page);
+  await Promise.all([
+    page.waitForRequest(req => new URL(req.url()).pathname === `/api/channels/${channel}`),
+    page.getByRole("button", { name: /Обнови сега/ }).click(),
+  ]);
+  await page.keyboard.press("Escape");
+}
+
 export async function logout(page: Page) {
   await openProfile(page);
   await page.getByRole("button", { name: "Изход" }).click();
