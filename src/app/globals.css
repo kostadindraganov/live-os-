@@ -135,11 +135,28 @@ aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6re
     linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 8.5rem / 82% 1rem no-repeat,
     linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 10.5rem / 72% 1rem no-repeat, white;
 }
-/* A selected detail or the brief should not sit under the floating chat button. */
+/* The launcher has its own lane alongside a wide map. On desktop it sits between the
+   open detail and the last column of buildings, never above the garage or the panel. */
+@media (40rem <= width < 64rem) {
+  #main:has(+ [data-float-stack]) [data-map-folded="false"] { padding-right: 4.25rem; }
+}
 @media (min-width: 64rem) {
-  body:has(#main [data-map-folded="true"]) [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.5rem); }
+  #main:has(+ [data-float-stack]) > div:has([data-map-folded="true"]) { column-gap: 5rem; }
+  #main:has([data-map-folded="true"]) + [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.25rem); }
+}
+@media (width < 64rem) {
+  #main:has([data-map-folded="false"]) + [data-float-stack] [data-chat-launcher] > span { @apply sr-only; }
+}
+@media (min-width: 64rem) {
+  #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] { padding-inline: 1rem !important; }
+  #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] > span { @apply sr-only; }
 }
 
+/* In the compact launcher the accessible text still announces unread replies. */
+#main:has(.map-stage) + [data-float-stack]:has(+ [role="status"]:not(:empty)) [data-chat-launcher]::after {
+  content: ""; position: absolute; top: 0; right: 0; width: .9rem; height: .9rem;
+  background: #ffc642; border: 2px solid white; border-radius: 50%;
+}
 /* Only the chat log scrolls. Short screens and an on-screen keyboard must not crop the composer. */
 [data-chat-panel] {
   container: chat / size;
@@ -228,6 +245,7 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
 }
 /* Keep the labels readable. The WebGL layer fades the same models in its instance colours. */
 .map-stage[data-coding="true"] [data-node]:not([data-factory]) { filter: grayscale(1); opacity: .82; }
+.map-stage[data-coding="true"] [data-node]:not([data-factory]) .map-label.text-blocked { color: var(--color-blocked-deep); }
 .map-stage[data-coding="true"] :is(.map-node:not([data-factory]) .bld, .map > svg, [data-testid="map3d"] > svg) { opacity: .28; }
 .map-unit { --w: 17cqw; --cell: 31cqw; }
 .map-node .bld { width: var(--w); height: auto; margin-top: calc(var(--w) * -110 / 180); }
@@ -237,6 +255,11 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
   max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
 }
 .map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
+/* The moving line and the road both pass behind a solid label, not between its letters. */
+.map-node:not(.map-unit) .map-label, #garage-total {
+  position: relative; z-index: 1; background: #f6f8fb; border-radius: .35rem;
+  box-shadow: 0 0 0 2px #f6f8fb;
+}
 /* A paths-stop-at-the-letters outline, as on printed maps. */
 .halo {
   --h: #f6f8fb;
@@ -247,7 +270,7 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
 .map-node, .garage-pin { left: var(--nx); top: var(--ny); }
 .garage-pin { position: absolute; transform: translate(-50%, -50%); width: clamp(4.5rem, 17cqw, 6.5rem); min-height: 3rem; }
 .garage-pin .bld { width: 100%; height: auto; transition: transform 180ms ease-out; }
-.garage-pin:is(:hover, [aria-expanded="true"]) .bld { transform: translateY(-4px); }
+.garage-pin button:is(:hover, [aria-expanded="true"]) .bld { transform: translateY(-4px); }
 .map-sign { position: absolute; left: 0; top: var(--ny); }
 @media (max-width: 39.99rem) { .only-wide { display: none !important; } }
 @media (min-width: 40rem) { .only-narrow { display: none !important; } }
@@ -378,8 +401,8 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
   .score-list button[data-score="openmausbot"] > span:last-child { overflow-wrap: anywhere; }
   .score-dial { width: 3.5rem; font-size: 1rem; }
 }
-[data-old="true"] .score-dial { --tone: #737c88 !important; color: #737c88; background: #f1f3f5; }
-[data-old="true"] .score-dial span, .score-dial[data-empty="true"] span { color: #454d57; }
+[data-historical="true"] .score-dial { --tone: #737c88 !important; color: #737c88; background: #f1f3f5; }
+[data-historical="true"] .score-dial span, .score-dial[data-empty="true"] span { color: #454d57; }
 .score-dial[data-empty="true"] { font-size: 1rem; line-height: .97; font-weight: 500; letter-spacing: -.025em; }
 /* The shared stack floats above the bottom navigation. Only the map switch needs a
    reserved lane: the four primary dials are one row immediately below the verdict. */

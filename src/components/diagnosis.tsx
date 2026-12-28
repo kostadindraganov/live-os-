@@ -1,6 +1,7 @@
 "use client";
 
-import type { SourceHealth } from "@/lib/contract";
+import type { FeedItem, SourceHealth } from "@/lib/contract";
+import { StatusTotals } from "./problem-chip";
 import { ageText, doubtAbout, sourceProblem, summarize } from "@/lib/state";
 import { useLive } from "./live-store";
 import { Num } from "./num";
@@ -21,7 +22,7 @@ function Sight({ name, source, online }: { name: string; source: SourceHealth; o
 }
 
 /** What is wrong right now, and whether we can see well enough to say so. */
-export function Diagnosis({ feed, feedOnline }: { feed: SourceHealth; feedOnline: boolean }) {
+export function Diagnosis({ feed, feedOnline, items }: { feed: SourceHealth; feedOnline: boolean; items: FeedItem[] }) {
   const nodes = useLive((s) => s.status.nodes);
   const source = useLive((s) => s.status.source);
   const online = useLive((s) => s.online);
@@ -32,9 +33,10 @@ export function Diagnosis({ feed, feedOnline }: { feed: SourceHealth; feedOnline
     <>
       <section aria-labelledby="now-title" className="mt-8">
         <h2 id="now-title" className="text-2xl font-bold">Грешки сега</h2>
-        <p className="mt-2 text-soft">Горният червен брояч е само за критични грешки. Спиранията, старите данни и непотвърдените състояния са отделни. Не се броят отказите за отделни справки.</p>
+        <StatusTotals />
+        <p className="text-soft">Броим всеки възел отделно, включително скритите от картата. Изправни са тези с прясно потвърждение и без предупреждения. В гаража се броят машини, а не всички спрени части.</p>
         {blocked.length + snoozed.length + stopped.length + unknown.length + withIssues.length > 0 ? (
-          <TroubleGroups />
+          <TroubleGroups items={items} />
         ) : (
           <p className="mt-4 text-lg text-soft">
             {doubt ? `${doubt}. Не знаем дали има грешки.` : notConnected.length === nodes.length ? "Никоя система още не изпраща данни." : "Няма грешки."}

@@ -3,6 +3,7 @@ import { ApprovalsProvider } from "@/components/approvals";
 import { ChatProvider } from "@/components/chat/chat-store";
 import { LiveProvider } from "@/components/live-store";
 import { Shell } from "@/components/shell";
+import { Logo } from "@/components/logo";
 import { getApprovals } from "@/server/approvals";
 import { readSession } from "@/server/auth";
 import { configuredChat } from "@/server/chat/turn";
@@ -16,7 +17,7 @@ export default async function PrivateLayout({ children }: { children: React.Reac
   return (
     <LiveProvider initial={status} csrfToken={session.csrfToken}>
       <ApprovalsProvider initial={approvals}>
-        <ChatProvider ready={configuredChat() !== null}><BuildingDefs><Shell>{children}</Shell></BuildingDefs></ChatProvider>
+        <ChatProvider ready={configuredChat() !== null}><BuildingDefs><Shell logo={<Logo className="size-11" />}>{children}</Shell></BuildingDefs></ChatProvider>
       </ApprovalsProvider>
     </LiveProvider>
   );

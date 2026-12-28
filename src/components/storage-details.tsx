@@ -110,16 +110,23 @@ function Inside({ group, now, open, own, told, onSelect }: { group: Group; now: 
   );
 }
 
+/** The service label and its catalogue use the same read, including retries after a failed request. */
+export function useStorageView(id: string | null) {
+  const [view, setView] = useState<StorageView | null>();
+  const graph = id === "omnigraph" || id?.startsWith("omnigraph/graph/");
+  usePolling<StorageView>(id ? `/api/storage?nodeId=${encodeURIComponent(id)}` : null, setView, true, graph ? 30_000 : undefined);
+  return view;
+}
+
 /**
  * A place that holds something: first how much and how it works, then what is inside, one press deeper. Never contents or secrets.
  * `rest` is the plain list from the map. It stays when the details do not name the same parts, so nothing disappears.
  */
-export function StorageDetails({ id, rest, onSelect }: { id: string; rest: ReactNode; onSelect: (id: string) => void }) {
+export function StorageDetails({ id, view, rest, onSelect }: {
+  id: string; view: StorageView | null | undefined; rest: ReactNode; onSelect: (id: string) => void;
+}) {
   const now = useLive((s) => s.now);
-  const [view, setView] = useState<StorageView | null>();
-  // Only a local cached view; even at the slow preference, leave time for the shared 20-second cache.
   const graph = id === "omnigraph" || id.startsWith("omnigraph/graph/");
-  usePolling<StorageView>(`/api/storage?nodeId=${encodeURIComponent(id)}`, setView, true, graph ? 30_000 : undefined);
   const tree = useTree();
   const online = useLive((s) => s.online && s.status.source.state === "ok");
   const omni = tree.byId.get("omnigraph");

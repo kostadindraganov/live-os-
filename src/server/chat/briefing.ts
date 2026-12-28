@@ -54,7 +54,8 @@ function nodeFacts(node: NodeView, tree: Tree, { status, messages, activity }: F
   const bad = inside.filter((n) => stateOf(n, now) === "blocked");
   return {
     име: node.label, вид: KIND_LABEL[node.kind][0], част_от: topAncestor(tree, node.id)?.label,
-    състояние: STATE_LABEL[state],
+    състояние: state === "ok" && node.advisory ? "Отговаря с предупреждения" : STATE_LABEL[state],
+    уточнение: state === "ok" ? node.advisory : undefined,
     ...(state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? last : {}),
     машина: !node.observedAt || isStale(node.observedAt, now) ? undefined : node.power === "running" ? "работи" : node.power === "stopped" ? "спряна" : node.power === "unknown" ? "непотвърдена" : undefined,
     кодери: rollup && { общо: rollup.total, работят: rollup.activeCount, непотвърдени: rollup.members.filter((m) => m.state === "unknown").length },
@@ -83,7 +84,7 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
   const node = nodeId ? tree.byId.get(nodeId) : undefined;
   if (nodeId && !node) return null;
 
-  const { blocked, snoozed, stopped, stale, unconfirmed, notConnected, withIssues } = summarize(status.nodes, now);
+  const { healthy, blocked, snoozed, stopped, stale, unconfirmed, notConnected, withIssues } = summarize(status.nodes, now);
   const place = (n: NodeView) => {
     const top = topAncestor(tree, n.id);
     return top && top !== n ? `${n.label} (${top.label})` : n.label;
@@ -95,7 +96,7 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
   const current = map.fresh ? {
     възли_общо: status.nodes.length,
     състояния: {
-      изправни: status.nodes.filter((n) => stateOf(n, now) === "ok").length,
+      изправни: healthy.length,
       с_проблем: blocked.length, заглушени: snoozed.length, спрени: stopped.length,
       непотвърдени: unconfirmed.length, без_свежи_данни: stale.length, още_не_свързани: notConnected.length, с_дребни_грешки: withIssues.length,
     },
@@ -105,7 +106,10 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
       с_проблем: some(agents.filter((n) => stateOf(n, now) === "blocked").map((n) => n.label), MANY),
       спрени: agents.filter((n) => stateOf(n, now) === "stopped").length,
     },
-    системи: some(tree.top.map((n) => `${n.label}: ${STATE_LABEL[factoryView(tree, n, now)?.state ?? stateOf(n, now)]}`), MANY),
+    системи: some(tree.top.map(n => {
+      const state = factoryView(tree, n, now)?.state ?? stateOf(n, now);
+      return `${n.label}: ${state === "ok" && n.advisory ? "С предупреждения" : STATE_LABEL[state]}`;
+    }), MANY),
     с_проблем: some(blocked.map((n) => ({ име: place(n), причина: cut(n.blockedReason, 200) ?? "не е посочена" })), MANY),
     заглушени_от_костадин_но_още_стоят: some(snoozed.map((n) => ({ име: place(n), причина: cut(n.blockedReason, 200) ?? "не е посочена" })), MANY),
     с_дребни_грешки: some(withIssues.map(place), MANY),

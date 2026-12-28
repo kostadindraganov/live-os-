@@ -25,6 +25,8 @@ export function unknownReason(node: NodeView, now: number): string {
 }
 
 export function measurementNote(node: NodeView) {
+  if (node.kind === "mcp") return "Състоянието е на MCP сървъра, не на ресурсите, които той управлява.";
+  if (node.id === "ninerouter") return "Връзката с 9Router не потвърждава, че всеки доставчик или модел отговаря.";
   if (node.kind === "client" && (node.id === "client/qm" || node.label.trim().toUpperCase() === "QM"))
     return "Това е клиентът на Archestra. Пробата на модела QM в 9Router не проверява тази машина.";
   if (node.id === "ops-scripts") return "Статусът показва дали събирачът работи. Скриптовете и архивите имат собствени проверки.";

@@ -9,8 +9,7 @@ import { ApprovalsBell } from "./approvals";
 import { CHANNEL } from "./channel-level";
 import { ChatDock } from "./chat/chat-dock";
 import { useLive } from "./live-store";
-import { Logo } from "./logo";
-import { ProblemChip } from "./problem-chip";
+import { ProblemChip, StatusTotals } from "./problem-chip";
 import { ProfileMenu } from "./profile-menu";
 import { SampleNotice } from "./sample-notice";
 import { useDismiss } from "./use-dismiss";
@@ -72,7 +71,7 @@ function Freshness() {
   return <span>{source.generatedAt ? `Обновено ${ageText(source.generatedAt, now)}` : "Още няма данни"}</span>;
 }
 
-export function Shell({ children }: { children: React.ReactNode }) {
+export function Shell({ children, logo }: { children: React.ReactNode; logo: React.ReactNode }) {
   const path = usePathname();
   const mode = useLive((s) => s.status.mode);
   return (
@@ -81,7 +80,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <header className="relative z-20">
       {mode === "mock" && !path.startsWith("/channels/") && <SampleNotice />}
         <div className="mx-auto flex max-w-[86rem] flex-wrap items-center gap-x-4 px-4 pt-2 sm:px-6">
-        <Link href="/" className="-ml-1 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-white"><Logo className="size-11" /><span className="sr-only">Live OS, към картата</span></Link>
+        <Link href="/" className="-ml-1 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-white">{logo}<span className="sr-only">Live OS, към картата</span></Link>
         <nav
           aria-label="Основна навигация"
           className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
@@ -102,6 +101,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           </ul>
         </nav>
         <div className="ml-auto flex items-center gap-1 text-soft sm:gap-3"><span className="hidden min-[88rem]:block"><Freshness /></span><ProblemChip /><ApprovalsBell /><ProfileMenu /></div>
+        <StatusTotals />
         </div>
       </header>
       <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-44 outline-none sm:px-6 lg:pb-28">

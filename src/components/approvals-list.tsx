@@ -25,6 +25,7 @@ export function ApprovalsList({ links }: { links: LinkState[] }) {
     Date.parse(a.expiresAt) - Date.parse(b.expiresAt) || Date.parse(a.requestedAt) - Date.parse(b.requestedAt) || a.id.localeCompare(b.id));
   const past = items.filter((i) => !isWaiting(i, now)).map(pastRow).sort((a, b) =>
     b.time - a.time || Date.parse(b.item.requestedAt) - Date.parse(a.item.requestedAt) || a.item.id.localeCompare(b.item.id));
+  const expired = past.filter(row => row.status === "expired").length;
   return (
     <div className="max-w-3xl">
       <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">Одобрения</h1>
@@ -50,7 +51,7 @@ export function ApprovalsList({ links }: { links: LinkState[] }) {
         )}
       {past.length > 0 && (
         <details className="mt-8" data-past>
-          <summary className="flex min-h-12 cursor-pointer items-center text-xl font-bold">Решени и изтекли&nbsp;<span className="num font-medium text-soft">{past.length}</span></summary>
+          <summary className="min-h-12 cursor-pointer py-2 text-xl font-bold tabular-nums">Решени: {past.length - expired} · Изтекли: {expired}</summary>
           <p className="text-soft">По време на решението или изтичането, от най-новото. Часовете са за София.</p>
           <ul className="divide-y divide-edge">
             {past.map(({ item, status, at }) => (

@@ -10,9 +10,11 @@ import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView } from "@/lib/coding";
 import { untilText } from "@/lib/scripts";
 import { issueLabel, measurementNote, metricText, unknownReason } from "@/lib/observation";
+import { catalogueNote } from "@/lib/service-notes";
 import { isStorageNode } from "@/lib/storage";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
+import { PILL } from "./channel-level";
 import { Building, glazeOf } from "./miniature";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
@@ -26,7 +28,7 @@ import { AgentWeekDetails } from "./agent-week";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
 import { ProblemActions } from "./problem-actions";
-import { StorageDetails } from "./storage-details";
+import { StorageDetails, useStorageView } from "./storage-details";
 import { useChunk } from "./use-chunk";
 
 const loadLog = () => import("./archestra-log");
@@ -90,7 +92,10 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   );
   // A place that holds something tells itself what is inside, so its plain list is only for when that cannot be read.
   const stored = isStorageNode(node.id);
-  const serviceOnly = state === "ok" && (node.id === "brain" || node.id === "register");
+  const view = useStorageView(stored ? node.id : null);
+  const serviceOnly = ["brain", "register", "corpus", "coolify", "omnigraph"].includes(node.id);
+  const advisory = state === "ok" && (serviceOnly && view !== undefined ? catalogueNote(node.id, view, now) : node.advisory);
+  const warning = advisory || (state === "ok" && node.id === "ninerouter" && node.issues > 0 && `Отчетени грешки: ${node.issues}.`);
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");
   // The physical machines are few and are what this system is about, so they are not folded.
@@ -167,9 +172,14 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       </div>
 
       <div className="px-6 pt-4 pb-6">
-      {(stored || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
-      {coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
-        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
+      {node.kind === "mcp" ? <span className="mr-2 text-soft">MCP:</span> :
+        (stored || hub || node.id === "ninerouter" || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
+      {warning ? <div data-advisory className={`mt-1 rounded-xl px-3 py-2 ${PILL.yellow}`}>
+        <p className="flex items-center gap-2 font-bold"><TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
+          {serviceOnly ? "Частични данни" : "Отговаря с предупреждения"}</p>
+        <p className="mt-1 wrap-anywhere">{warning}</p>
+      </div> : coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
+        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly && state === "ok" ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : STATE_LABEL[state]}</StatePill>}
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}
@@ -201,7 +211,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         ))}</ul>
       </section>}
 
-      {stored && <StorageDetails key={`store ${node.id}`} id={node.id} onSelect={onSelect} rest={stores && <div className="mt-6 divide-y divide-edge border-y border-edge"><Kinds kind="store" items={stores} onSelect={onSelect} /></div>} />}
+      {stored && <StorageDetails key={`store ${node.id}`} id={node.id} view={view} onSelect={onSelect} rest={stores && <div className="mt-6 divide-y divide-edge border-y border-edge"><Kinds kind="store" items={stores} onSelect={onSelect} /></div>} />}
 
       <dl className="mt-6 empty:hidden grid grid-cols-[minmax(0,1fr)_fit-content(55%)] gap-x-4 [&_dd]:wrap-anywhere gap-y-3 text-lg">
         {facts.map(([name, value, Icon]) => value && (

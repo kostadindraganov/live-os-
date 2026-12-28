@@ -26,7 +26,10 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const now = useLive((s) => s.now);
   const tree = useTree();
   const { blocked, snoozed, stopped, unknown, unconfirmed, stale, withIssues, notConnected } = summarize(nodes, now);
-  const rest = snoozed.length + unknown.length + withIssues.length + stopped.length;
+  // A note about coverage is not another incident. Count a node with both a note and errors only once.
+  const faults = withIssues.filter(n => n.issues > 0);
+  const notes = withIssues.filter(n => !n.issues);
+  const rest = snoozed.length + unknown.length + faults.length + stopped.length;
   // Keep the actual incident count, but do not spill individual workers onto the main screen.
   const rows = [...new Set(blocked.map((n) => n.factory && n.parentId ? tree.byId.get(n.parentId) ?? n : n))];
 
@@ -35,8 +38,9 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
       <h2 id="attention-title" tabIndex={-1} className="flex scroll-mt-4 items-center gap-3 text-2xl font-bold outline-none">
         <span>Критични грешки {blocked.length > 0 && <span className="num ml-1 inline-grid min-w-8 place-items-center rounded-full bg-blocked px-2 text-white">{blocked.length}</span>}</span>
       </h2>
-      {rest > 0 && <p className="mt-2 text-soft tabular-nums" data-other-states>Отделно: {([
-        ["непотвърдени", unconfirmed], ["стари данни", stale], ["спрени", stopped], ["заглушени", snoozed], ["с предупреждения", withIssues],
+      {rest + notes.length > 0 && <p className="mt-2 text-soft tabular-nums" data-other-states>Отделно: {([
+        ["непотвърдени", unconfirmed], ["стари данни", stale], ["спрени", stopped], ["заглушени", snoozed],
+        ["с дребни грешки", faults], ["уточнения за услуги", notes],
       ] as const).filter(([, list]) => list.length).map(([label, list]) => `${label} ${list.length}`).join(" · ")}</p>}
       {blocked.length === 0 ? (
         <p className="mt-4 text-lg text-soft">
@@ -44,7 +48,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
             : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
             : snoozed.length > 0 ? `Няма нови критични грешки. Заглушени: ${snoozed.length}.`
             : unknown.length > 0 ? "Няма критични грешки. Не всички състояния са потвърдени."
-            : rest ? "Няма потвърдени критични грешки."
+            : rest || notes.length ? "Няма потвърдени критични грешки."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
       ) : (

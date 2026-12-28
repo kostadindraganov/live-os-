@@ -5,19 +5,6 @@ import { LABELS, auditDate, oldAudit, points, tone, type ScoreId } from "@/lib/s
 import { ageText, isStale } from "@/lib/state";
 import { useLive } from "./live-store";
 
-/** Small porcelain steps echo the map buildings. The dial is an SVG, not another canvas. */
-function Steps() {
-  return <svg viewBox="0 0 40 40" className="score-mark" aria-hidden="true" fill="none" stroke="#283952" strokeWidth="1.2" strokeLinejoin="round">
-    <path d="M2 25 20 15 38 25 20 35Z" fill="#e1e8f2" stroke="#a7b7cc" />
-    <path d="M23 7 30 3 37 7 30 11Z" fill="white" />
-    <path d="M23 7V25L30 29V11Z" fill="#b4c5da" /><path d="M30 11 37 7V25L30 29Z" fill="#172640" />
-    <path d="M13 15 20 11 27 15 20 19Z" fill="white" />
-    <path d="M13 15V28L20 32V19Z" fill="#c8d4e6" /><path d="M20 19 27 15V28L20 32Z" fill="#344963" />
-    <path d="M3 23 10 19 17 23 10 27Z" fill="white" />
-    <path d="M3 23V29L10 33V27Z" fill="#d9e1ed" /><path d="M10 27 17 23V29L10 33Z" fill="#536d8b" />
-  </svg>;
-}
-
 /** The colour comes only from the published number. Without a number there is no tone, so it stays grey. */
 export function Dial({ score }: { score?: number }) {
   return <span className="score-dial" data-empty={score === undefined} data-tone={score === undefined ? undefined : tone(score)} style={{ "--score": score } as CSSProperties}>
@@ -39,12 +26,13 @@ export function useAudit() {
 
 export function ScoreStrip({ ids, selected, open }: { ids: ScoreId[]; selected?: ScoreId; open: (id: ScoreId) => void }) {
   const { audit, stale, old, age } = useAudit();
-  return <section aria-label="Скор табло" className="score-strip" data-old={old} data-testid="score-strip">
+  return <section aria-label="Скор табло" className="score-strip" data-old={old} data-historical={!!age} data-testid="score-strip">
     <div className="score-heading">
-      <Steps />
+      <svg className="score-mark" aria-hidden="true" viewBox="0 0 40 40"><use href="#score-mark" /></svg>
       <span className="font-bold">{old ? "Стар одит" : "Одит"} <span className="font-medium text-soft">· 0–10</span></span>
       <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt}>{auditDate(audit.auditedAt)}
-        {(age || stale) && <span className="block text-base font-bold">{stale ? "Без връзка" : age}</span>}</time> : audit === null ? "Не се чете" : "Няма данни"}</span>
+        {age && <strong className="block text-base text-amber-950">{age} · не е текущ статус</strong>}
+        {stale && <strong className="block text-base">Без връзка</strong>}</time> : audit === null ? "Не се чете" : "Няма данни"}</span>
     </div>
     <div className="score-list">
       {ids.map((id) => {

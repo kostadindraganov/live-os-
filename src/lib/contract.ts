@@ -199,6 +199,8 @@ export interface NodeView extends Omit<SourceNode, "observedAt"> {
   /** Set by the site, never by a gateway or a collector row. */
   mapChoice?: true;
   mapHidden?: true;
+  /** Derived by this site, not by the sender. A reachable service may have incomplete data. */
+  advisory?: string;
   cause?: { root: string; via: string; until: number };
   /** He knows about this problem and asked for quiet until then. */
   snoozedUntil?: number;

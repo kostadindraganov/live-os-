@@ -25,6 +25,7 @@ test("display only: waiting deadlines ascend, history uses the real event time a
   await expect(waiting.first()).toHaveAttribute("data-request", "now");
   await expect(page.getByRole("main")).toContainText("до 24 часа");
   const history = page.locator("[data-past]");
+  await expect(history.locator("summary")).toHaveText("Решени: 3 · Изтекли: 2");
   await history.locator("summary").click();
   expect(await history.locator("[data-request]").evaluateAll((all) => all.map((e) => e.getAttribute("data-request")))).toEqual(["recent", "elapsed", "past", "old", "unknown"]);
   await expect(history.locator('[data-status="expired"]')).toHaveCount(2);

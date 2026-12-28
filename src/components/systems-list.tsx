@@ -3,6 +3,7 @@
 import { PagedList } from "./paged-list";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView, type FactoryView } from "@/lib/coding";
@@ -27,7 +28,7 @@ function Line({ node, blockedInside = 0, factory, suffix }: { suffix?: string; n
       </span>
       <span className="text-right text-soft">
         {blockedInside > 0 && !factory && <span className="block font-semibold text-blocked">{blockedInsideText(blockedInside)}</span>}
-        <span className="block">{coding?.label ?? (active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
+        <span className="block">{coding?.label ?? (state === "ok" && node.advisory ? "С предупреждения" : active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
         {node.observedAt && <span className="block"><Num>{`${state === "unknown" ? "Последно" : "Проверено"} ${ageText(node.observedAt, now)}`}</Num></span>}
       </span>
     </>
@@ -38,7 +39,8 @@ export function SystemsList() {
   const now = useLive((s) => s.now);
   const tree = useTree();
   const [query, setQuery] = useState("");
-  const [filter, setFilter] = useState("all");
+  const params = useSearchParams();
+  const [filter, setFilter] = useState(params.get("filter") === "mcp" ? "mcp" : "all");
   const q = query.trim().toLocaleLowerCase("bg");
   const active = !!q || filter !== "all";
   // A suffix distinguishes homonyms without exposing their registry identifiers or hiding either entry.
@@ -57,6 +59,7 @@ export function SystemsList() {
     if (filter === "mcp") return isUnit(n);
     if (filter === "all") return true;
     const state = stateOf(n, now);
+    if (state === "ok") return filter === (n.issues || n.advisory ? "warning" : "ok");
     return state === "unknown" && n.observedAt && isStale(n.observedAt, now) ? filter === "stale" : state === filter;
   };
   const results = active ? [...tree.byId.values()].filter(n => matches(n) && [n.label, n.gatewayName, n.codingType, n.machine, n.role, mcpLabels.get(n.id)]
@@ -70,6 +73,7 @@ export function SystemsList() {
         className="mt-4 min-h-12 w-full rounded-xl border border-edge bg-white px-3 text-base" value={query} onChange={(e) => setQuery(e.target.value)} />
       <select aria-label="Филтър на системите" className="mt-2 min-h-12 w-full rounded-xl border border-edge bg-white px-3" value={filter} onChange={e => setFilter(e.target.value)}>
         <option value="all">Всички системи и фигури</option><option value="blocked">Критични грешки</option>
+        <option value="ok">Изправни</option><option value="warning">С предупреждения</option>
         <option value="unknown">Непотвърдени</option><option value="stale">Стари данни</option>
         <option value="stopped">Спрени</option><option value="hidden">Скрити от картата</option>
         <option value="garage">В гаража</option><option value="mcp">MCP сървъри към Archestra</option>
