@@ -12,7 +12,9 @@ test("service and MCP are separate; the garage and the chat have disjoint lanes,
       const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
       const garage = rect(".garage-pin");
       const launcher = rect("[data-chat-launcher]");
-      const caption = document.querySelector<HTMLElement>('[data-node="omnigraph"] .map-label:last-child')!;
+      // The scope label is sr-only (no .map-label) when a node has no scope, so the last caption is the status line.
+      const captions = [...document.querySelectorAll<HTMLElement>('[data-node="omnigraph"] .map-label')];
+      const caption = captions[captions.length - 1]!;
       return { clearAtAnyScroll: garage.right < launcher.left, painted: getComputedStyle(caption).backgroundColor !== "rgba(0, 0, 0, 0)",
         clipped: caption.scrollHeight > caption.clientHeight + 1, overflow: document.documentElement.scrollWidth > innerWidth };
     });
