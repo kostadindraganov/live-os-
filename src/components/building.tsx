@@ -1,6 +1,34 @@
 import type { ReactNode } from "react";
 import { BuildingArt } from "./miniature";
 
+/** White contour steps, like a relief map cast in porcelain. Decoration only. */
+const contour = (cx: number, cy: number, rx: number, ry: number, seed: number) => {
+  const points = Array.from({ length: 10 }, (_, i) => {
+    const angle = (i / 10) * Math.PI * 2;
+    const wobble = 1 + 0.13 * Math.sin(seed + i * 2.4) + 0.07 * Math.cos(seed * 2 + i * 4.1);
+    return [cx + Math.cos(angle) * rx * wobble, cy + Math.sin(angle) * ry * wobble] as const;
+  });
+  const mid = (a: readonly [number, number], b: readonly [number, number]) =>
+    `${((a[0] + b[0]) / 2).toFixed(2)},${((a[1] + b[1]) / 2).toFixed(2)}`;
+  const at = (i: number) => points[i % points.length]!;
+  return `M${mid(at(9), at(0))} ${points.map((p, i) => `Q${p[0].toFixed(2)},${p[1].toFixed(2)} ${mid(p, at(i + 1))}`).join(" ")}Z`;
+};
+
+// The drawing is static. The SVG viewport stretches with the measured map height.
+function Terrain() {
+  const height = 100;
+  const steps = [0, 1, 2, 3, 4].map((i) =>
+    contour(50 + i * 0.8, height * 0.47 - i * 0.6, 53 - i * 8.5, height * (0.53 - i * 0.085), 1.7 + i * 0.35),
+  );
+  const tones = ["#f1f4f8", "#f4f6fa", "#f7f9fc", "#fafbfd", "#ffffff"];
+  return steps.map((d, i) => (
+    <g key={i}>
+      <path d={d} fill="#d3dbe7" transform="translate(0.25 0.55)" />
+      <path d={d} fill={tones[i]} />
+    </g>
+  ));
+}
+
 /**
  * Isometric porcelain buildings drawn as plain SVG. Every pillar has its own
  * silhouette, so it can be told apart without reading or relying on colour.
@@ -302,6 +330,16 @@ export function BuildingDefs({ children, login = false }: { children: ReactNode;
   return <>
     <svg width="0" height="0" className="absolute" aria-hidden="true" focusable="false">
       <defs>
+        {!login && <symbol id="map-relief" viewBox="0 0 100 100" preserveAspectRatio="none" overflow="visible"><Terrain /></symbol>}
+        {!login && <symbol id="score-mark" viewBox="0 0 40 40" fill="none" stroke="#283952" strokeWidth="1.2" strokeLinejoin="round">
+          <path d="M2 25 20 15 38 25 20 35Z" fill="#e1e8f2" stroke="#a7b7cc" />
+          <path d="M23 7 30 3 37 7 30 11Z" fill="white" />
+          <path d="M23 7V25L30 29V11Z" fill="#b4c5da" /><path d="M30 11 37 7V25L30 29Z" fill="#172640" />
+          <path d="M13 15 20 11 27 15 20 19Z" fill="white" />
+          <path d="M13 15V28L20 32V19Z" fill="#c8d4e6" /><path d="M20 19 27 15V28L20 32Z" fill="#344963" />
+          <path d="M3 23 10 19 17 23 10 27Z" fill="white" />
+          <path d="M3 23V29L10 33V27Z" fill="#d9e1ed" /><path d="M10 27 17 23V29L10 33Z" fill="#536d8b" />
+        </symbol>}
         {/* Light and shadow only, laid over the glaze. */}
         <linearGradient id="bld-face" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#ffffff" stopOpacity="0.3" />

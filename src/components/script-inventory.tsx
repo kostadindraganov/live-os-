@@ -2,6 +2,7 @@
 
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import type { NodeView } from "@/lib/contract";
 import { runText, scriptsOf, untilText } from "@/lib/scripts";
 import { ageText, doubtAbout, stateOf } from "@/lib/state";
@@ -63,7 +64,10 @@ export function ScriptInventory() {
   const source = useLive((s) => s.status.source);
   const online = useLive((s) => s.online);
   const now = useLive((s) => s.now);
-  const { trouble, fine } = scriptsOf(nodes, now);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLocaleLowerCase("bg");
+  const scripts = nodes.filter(n => n.kind === "script");
+  const { trouble, fine } = scriptsOf(q ? scripts.filter(n => [n.label, n.about].join(" ").toLocaleLowerCase("bg").includes(q)) : scripts, now);
   const doubt = doubtAbout(source, now, online);
   const list = (scripts: NodeView[]) => (
     <ul className="sheet mt-3 divide-y divide-edge px-4 sm:px-6">{scripts.map((n) => <Script key={n.id} node={n} />)}</ul>
@@ -71,7 +75,10 @@ export function ScriptInventory() {
   return (
     <>
       {doubt && <p role="status" className="mt-6 rounded-lg bg-white px-4 py-4 text-lg font-semibold">{doubt}. Списъкът може да е стар или непълен.</p>}
-      {trouble.length + fine.length === 0 && !doubt && <p className="mt-8 text-xl">Още никой скрипт не изпраща данни.</p>}
+      {(scripts.length > 6 || query) && <input type="search" aria-label="Търси в скриптовете" value={query} onChange={e => setQuery(e.target.value)} placeholder="Име или описание"
+        className="mt-4 min-h-12 w-full rounded-xl border border-edge bg-white px-3 text-base" />}
+      {q && <p role="status" className="mt-2 text-soft">{trouble.length + fine.length ? `Намерени: ${trouble.length + fine.length}` : "Няма съвпадения."}</p>}
+      {scripts.length === 0 && !q && !doubt && <p className="mt-8 text-xl">Още никой скрипт не изпраща данни.</p>}
       {trouble.length > 0 && (
         <section aria-labelledby="trouble-title" className="mt-8">
           <h2 id="trouble-title" className="text-2xl font-bold">Искат внимание <span className="num font-medium text-soft">{trouble.length}</span></h2>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Building2, User, Users, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { NodeView } from "@/lib/contract";
@@ -17,32 +18,6 @@ import { TrafficDots } from "./traffic-dots";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
 const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
-
-/** White contour steps, like a relief map cast in porcelain. Decoration only. */
-const contour = (cx: number, cy: number, rx: number, ry: number, seed: number) => {
-  const points = Array.from({ length: 10 }, (_, i) => {
-    const angle = (i / 10) * Math.PI * 2;
-    const wobble = 1 + 0.13 * Math.sin(seed + i * 2.4) + 0.07 * Math.cos(seed * 2 + i * 4.1);
-    return [cx + Math.cos(angle) * rx * wobble, cy + Math.sin(angle) * ry * wobble] as const;
-  });
-  const mid = (a: readonly [number, number], b: readonly [number, number]) =>
-    `${((a[0] + b[0]) / 2).toFixed(2)},${((a[1] + b[1]) / 2).toFixed(2)}`;
-  const at = (i: number) => points[i % points.length]!;
-  return `M${mid(at(9), at(0))} ${points.map((p, i) => `Q${p[0].toFixed(2)},${p[1].toFixed(2)} ${mid(p, at(i + 1))}`).join(" ")}Z`;
-};
-
-function Terrain({ height }: { height: number }) {
-  const steps = [0, 1, 2, 3, 4].map((i) =>
-    contour(50 + i * 0.8, height * 0.47 - i * 0.6, 53 - i * 8.5, height * (0.53 - i * 0.085), 1.7 + i * 0.35),
-  );
-  const tones = ["#f1f4f8", "#f4f6fa", "#f7f9fc", "#fafbfd", "#ffffff"];
-  return steps.map((d, i) => (
-    <g key={i}>
-      <path d={d} fill="#d3dbe7" transform="translate(0.25 0.55)" />
-      <path d={d} fill={tones[i]} />
-    </g>
-  ));
-}
 
 /**
  * The snapshot whose traffic pulse is playing here, if any. The shared store records the start and
@@ -114,7 +89,7 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
   return (
     <>
     <svg className={`absolute inset-0 size-full overflow-visible ${className}`} viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
-      <Terrain height={height} />
+      <use href="#map-relief" width="100%" height="100%" />
       {roads.length > 0 && (
         <g data-roads={roads.length}>
           <path className="path-bed" d={all} strokeWidth={0.95 * scale} transform="translate(0 0.18)" />
@@ -162,10 +137,9 @@ const SCOPE_ICON: Record<string, typeof Users> = { org: Building2, team: Users, 
 /** What a healthy MCP shows under its name: how many tools it gives, and to whom. */
 function UnitFacts({ node }: { node: NodeView }) {
   const Icon = node.scope ? SCOPE_ICON[node.scope] : undefined;
-  if (node.toolsCount === undefined && !node.scope) return STATE_LABEL.ok;
   return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="sr-only">{STATE_LABEL.ok}. </span>
+    <span className="flex flex-wrap items-center justify-center gap-x-1">
+      <span className="whitespace-nowrap">MCP <span aria-hidden="true">✓</span><span className="sr-only">: {STATE_LABEL.ok}. </span></span>
       {node.toolsCount !== undefined && (
         <span className="inline-flex items-center gap-0.5" data-tools={node.toolsCount}>
           <Wrench aria-hidden="true" className="size-4" />
@@ -222,7 +196,9 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const line =
     state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
-    : unit && state === "ok" ? <UnitFacts node={node} />
+    : unit ? state === "ok" ? <UnitFacts node={node} /> : `MCP: ${STATE_LABEL[state]}`
+    : node.id === "coolify" ? `Система: ${state === "ok" && node.advisory ? "за преглед" : STATE_LABEL[state]}`
+    : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Частични данни" : "За преглед"
     : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
     : STATE_LABEL[state];
@@ -272,7 +248,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
 const noSubscription = () => () => {};
 export function LiveMap({ selectedId, onSelect, coding, garage }: {
   selectedId: string | undefined; onSelect: (id: string) => void; coding?: boolean;
-  garage: { count: number; expanded: boolean; open: () => void };
+  garage: { count: number; total: number | null; expanded: boolean; open: () => void };
 }) {
   const tree = useTree();
   const now = useLive((s) => s.now);
@@ -313,14 +289,19 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
       >
         <Ground plan={NARROW} placed={narrow} units={units} className="map-layer-narrow" pulse={pulse} onPulseEnd={endPulse} />
         <Ground plan={WIDE} placed={wide} units={units} className="map-layer-wide" pulse={pulse} onPulseEnd={endPulse} />
-        {showGarage && <button type="button" id="garage-open" className="garage-pin flex flex-col items-center font-bold"
-          aria-label={`Гараж, спрени: ${garage.count}`} aria-expanded={garage.expanded} onClick={garage.open}
+        {showGarage && <div className="garage-pin text-center font-bold"
           style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
-          <Building id="garage" state="ok" active={false} />
-          <span className="halo">Гараж </span>
-          <span className="absolute top-1 right-0 rounded-full bg-hollow px-1 leading-7 whitespace-nowrap text-ink shadow-sm">спрени: <span className="num">{garage.count}</span></span>
-        </button>}
+          <button type="button" id="garage-open" aria-describedby="garage-total" className="relative flex w-full flex-col items-center"
+            aria-label={`Гараж, спрени: ${garage.count}`} aria-expanded={garage.expanded} onClick={garage.open}>
+            <Building id="garage" state="ok" active={false} />
+            <span className="halo">Гараж </span>
+            <span className="absolute top-1 rounded-full bg-hollow px-1 leading-7 whitespace-nowrap text-ink shadow-sm">спрени: <span className="num">{garage.count}</span></span>
+          </button>
+          <span className="halo block text-base leading-tight font-medium whitespace-nowrap text-soft" id="garage-total">
+            {garage.total !== null && garage.count <= garage.total ? `от ${garage.total} общо` : "общо: —"}
+          </span>
+        </div>}
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
           if (!n && !w) return null;
@@ -346,6 +327,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         {excluded.map(n => <button key={n.id} type="button" data-excluded={n.id} onClick={() => onSelect(n.id)} className="block min-h-12 text-left wrap-anywhere hover:underline">
           {n.label} · {n.garageId ? "в гаража" : "скрито от настройките"}</button>)}
       </details>}
+      {inventory.length > 0 && <Link prefetch={false} href="/systems?filter=mcp" className="over-map mt-2 mr-4 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">Пълни имена и обхват на MCP</Link>}
       {foldable.length < 2 && (
         <button
           type="button"

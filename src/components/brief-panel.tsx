@@ -37,6 +37,7 @@ export function BriefPanel({ report, offline, close, select }: {
         {d.limited && <p>Само за прочетените записи:</p>}
         <p>Критични: {d.critical} · Непотвърдени: {d.unconfirmed}</p>
         <p>Стари данни: {d.stale} · Спрени: {d.stopped}</p>
+        <p>Изправни: {bgNumber.format(d.healthy)}</p>
         <Link className="inline-flex min-h-11 items-center font-semibold underline" href="/channels/diagnostics">Към диагностиката</Link>
       </div>}
       <details className="mt-2 text-soft"><summary className="cursor-pointer py-3 font-semibold">Последни данни по източник</summary>

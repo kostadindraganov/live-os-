@@ -131,6 +131,7 @@ export const SCOPE_LABEL: Record<string, string> = { org: "Цялата фабр
 export const scopeText = (scope: string | undefined) => scope && (Object.hasOwn(SCOPE_LABEL, scope) ? SCOPE_LABEL[scope] : scope);
 
 export interface Summary {
+  healthy: NodeView[];
   snoozed: NodeView[];
   blocked: NodeView[];
   stopped: NodeView[];
@@ -144,7 +145,9 @@ export interface Summary {
 export function summarize(nodes: NodeView[], now: number): Summary {
   const pick = (state: NodeState) => nodes.filter((n) => stateOf(n, now) === state);
   const unknown = pick("unknown");
+  const ok = pick("ok");
   return {
+    healthy: ok.filter(n => !n.issues && !n.advisory),
     blocked: pick("blocked"),
     snoozed: pick("snoozed"),
     stopped: pick("stopped"),
@@ -152,7 +155,7 @@ export function summarize(nodes: NodeView[], now: number): Summary {
     stale: unknown.filter((n) => n.observedAt && isStale(n.observedAt, now)),
     unconfirmed: unknown.filter((n) => n.observedAt && !isStale(n.observedAt, now)),
     notConnected: pick("not_connected"),
-    withIssues: nodes.filter((n) => n.issues > 0 && stateOf(n, now) === "ok"),
+    withIssues: ok.filter(n => n.issues > 0 || n.advisory),
   };
 }
 

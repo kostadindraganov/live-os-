@@ -52,7 +52,7 @@ export function makeBriefing({ visit, status, feed, approvals }: BriefInput, now
   const checked = usable(status.source, now) && status.nodes.some(n => fresh(n.observedAt, now));
   const summary = checked ? summarize(status.nodes, now) : null;
   const limited = !!status.source.rejected;
-  const diagnosis = summary ? { at: status.source.generatedAt!, critical: summary.blocked.length, limited,
+  const diagnosis = summary ? { at: status.source.generatedAt!, healthy: summary.healthy.length, critical: summary.blocked.length, limited,
     unconfirmed: summary.unconfirmed.length, stale: summary.stale.length, stopped: summary.stopped.length } : null;
   const person = (n: StatusView["nodes"][number]) => n.kind === "agent" || n.kind === "bot";
   if (!summary) missing.push("Няма свежи данни за състоянието на системите.");

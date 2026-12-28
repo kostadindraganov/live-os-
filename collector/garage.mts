@@ -53,12 +53,25 @@ export class GarageRouting {
     const match = lookup(guests ?? [], bindings);
     const links = new Set(connections.map((l) => l.to));
     const attached = new Map(connections.filter((l) => l.from.startsWith("archestra/mcp/")).map((l) => [l.from, l.to]));
+    const next = new Map<string, Location>();
     // A machine-off reading is direct evidence, not a cascade, and cannot be hidden by COLLECTOR_QUIET.
     for (const id of CORE_IDS) {
       const row = rows.get(id);
-      if (match(row ?? { id, state: "ok" }).guest?.state !== "stopped" && row?.state !== "stopped") continue;
+      const { guest } = match(row ?? { id, state: "ok" });
+      if (guest?.state !== "stopped" && row?.state !== "stopped") continue;
       const base = row ?? { id, kind: "system", state: "ok", observedAt: now };
-      const off = stopped(base, base.stoppedSince ?? now, now);
+      // A cached service row is not a fresh power reading. Keep a continuous operator outage across polls,
+      // but never carry its start across a new machine, a missing sample or an intervening start.
+      const at = guest?.state === "stopped" ? now : base.observedAt;
+      let since = base.stoppedSince ?? at;
+      if (isOperator(id) && guest?.state === "stopped") {
+        const prior = this.locations.get(id);
+        const sample = prior?.sample;
+        const elapsed = sample && Date.parse(now) - Date.parse(sample.at);
+        if (sample?.id === guest.id && elapsed !== undefined && elapsed >= 0 && elapsed <= 90_000) since = prior?.since ?? since;
+        next.set(id, { sample: { id: guest.id, at: now, state: "stopped" }, since });
+      }
+      const off = stopped(base, since, at);
       rows.set(id, isOperator(id) ? off : { ...off, state: "blocked", stoppedSince: undefined, independentFault: true,
         blockedReason: "Машината е изключена." });
     }
@@ -79,7 +92,6 @@ export class GarageRouting {
       }
     }
 
-    const next = new Map<string, Location>();
     const owners = new Map<number, string>();
     const candidates = [...rows.values()].filter((n) => !isCore(n.id) && n.id !== "vault" && n.factory !== "unassigned" &&
       ((!n.parentId && links.has(n.id)) || (n.parentId === "archestra" && n.kind === "mcp" && !attached.has(n.id))));

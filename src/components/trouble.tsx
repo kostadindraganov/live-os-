@@ -2,10 +2,10 @@
 
 import { BellOff, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock, TriangleAlert } from "lucide-react";
 import Link from "next/link";
-import type { NodeView } from "@/lib/contract";
+import type { FeedItem, NodeView } from "@/lib/contract";
 import { type Tree, ageText, isStale, stateOf, summarize } from "@/lib/state";
 import { issueLabel, unknownReason } from "@/lib/observation";
-import { blockedNote, where } from "@/lib/incident-note";
+import { blockedNote, stopTimeline, where } from "@/lib/incident-note";
 import { SIGN } from "./channel-level";
 import { useLive, useTree } from "./live-store";
 import { ProblemActions } from "./problem-actions";
@@ -42,17 +42,18 @@ export function TroubleRows({ list, note }: { list: NodeView[]; note?: (node: No
 }
 
 /** Everything that is wrong now. What is stopped is in the open, the rest is a count that opens on a tap, one at a time. */
-export function TroubleGroups() {
+export function TroubleGroups({ items }: { items: FeedItem[] }) {
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
   const { blocked, snoozed, stopped, stale, unconfirmed, withIssues } = summarize(nodes, now);
+  const warnings = withIssues.filter(n => n.advisory);
   const folded = [
     { id: "snoozed", title: "Заглушени", Icon: BellOff, list: snoozed, note: (n: NodeView) => `Напомняне на ${day.format(n.snoozedUntil)}. ${blockedNote(tree, n, now)}` },
     { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unconfirmed, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "stale", title: "Данни над 3 минути", Icon: Clock, list: stale, note: (n: NodeView) => unknownNote(tree, n, now) },
-    { id: "stopped", title: "Спрени", Icon: CirclePause, list: stopped, note: (n: NodeView) => `${where(tree, n)}${n.stoppedSince ? `Спиране: ${ageText(n.stoppedSince, now)}.` : "Без потвърдено начало."} Проверка ${ageText(n.observedAt!, now)}.` },
-    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues, note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `${issueLabel(n)}: ${n.issues}.`}` },
+    { id: "stopped", title: "Спрени", Icon: CirclePause, list: stopped, note: (n: NodeView) => `${where(tree, n)}${stopTimeline(n, items, now)}` },
+    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues.filter(n => !n.advisory), note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `${issueLabel(n)}: ${n.issues}.`}` },
   ];
   return (
     <div className="sheet mt-3 divide-y divide-edge px-4 sm:px-6">
@@ -62,6 +63,10 @@ export function TroubleGroups() {
           <TroubleRows list={blocked} />
         </div>
       )}
+      {warnings.length > 0 && <div data-trouble="warnings">
+        <h3 className="pt-4 pb-2 text-lg font-bold">Услуги с предупреждения <span className="num">{warnings.length}</span></h3>
+        <TroubleRows list={warnings} note={n => n.advisory!} />
+      </div>}
       {folded.map(({ id, title, Icon, list, note }) => list.length > 0 && (
         <details key={id} name="trouble" data-trouble={id} className="group">
           <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">

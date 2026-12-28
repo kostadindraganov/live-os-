@@ -13,6 +13,7 @@ import { fetchJson } from "./sources/http";
 import { mockFeed, mockSnapshot } from "./sources/mock";
 import { isAllowedSourceUrl } from "./source-url";
 import { storageView } from "./storage";
+import { withStatusNotes } from "./status-notes";
 
 function createStore() {
   const settings = env();
@@ -47,9 +48,11 @@ export async function getStatus(): Promise<StatusView> {
   await statusPoller.refresh();
   const now = Date.now();
   const view = snapshot.view();
-  return { mode, serverNow: new Date(now).toISOString(), source: statusPoller.health, ...view, audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly,
-    // Poll health describes this read. The last accepted observations have their own deadlines.
-    ...withMapVisibility(db(), MAP_OWNER, mode, withSnoozes(db(), groupFailures(view.nodes, now), now)) };
+  const source = statusPoller.health;
+  const map = withMapVisibility(db(), MAP_OWNER, mode, withSnoozes(db(), groupFailures(view.nodes, now), now));
+  return { mode, serverNow: new Date(now).toISOString(), source, links: view.links, ...map,
+    audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly,
+    nodes: withStatusNotes(map.nodes, snapshot.storage, snapshot.backups, mode, source, now) };
 }
 
 /** What changed lately. Asked only under a problem, so it does not travel with every look at the map. */

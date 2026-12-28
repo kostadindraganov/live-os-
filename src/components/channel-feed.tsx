@@ -63,7 +63,8 @@ function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "
   const report = item.channel === "reports";
   const lesson = item.channel === "learning";
   const detail = (report || lesson) && !open;
-  const look = lookOf(item, node, now);
+  const historical = item.transition === "recovered" && !!node && (!reliable || stateOf(node, now) !== "ok");
+  const look = historical ? "past" : lookOf(item, node, now);
   const { Icon, color, pill } = LOOK[look];
   return (
     <li data-look={look}>
@@ -76,6 +77,7 @@ function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
           <Heading className="text-xl leading-snug font-bold break-words">{lesson ? item.title.replace(/^#{1,6}\s+/u, "") : item.title}</Heading>
           {item.body && <Body text={item.body} detail={detail} lesson={lesson} />}
+          {historical && <p className="mt-1 font-semibold">Тогава е отчетено възстановяване. Сега: {reliable ? STATE_LABEL[stateOf(node, now)] : "Непотвърдено"}.</p>}
           {report && (detail || item.level !== "info") && <p className="mt-2 rounded-lg bg-hollow p-3 text-soft">
             Докладът е за {clock.format(Date.parse(item.occurredAt))}. {node
               ? `Сега · ${node.label}: ${reliable ? STATE_LABEL[stateOf(node, now)] : "Непотвърдено"}.`
@@ -180,7 +182,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         </section>}
       </>}
       {channel === "scripts" && <ScriptInventory />}
-      {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} />}
+      {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} items={items} />}
       {board && <h2 className="mt-12 text-2xl font-bold">Какво се промени</h2>}
       {trouble && <p role="status" className="mt-6 rounded-lg bg-white px-4 py-4 text-lg font-semibold">{trouble}</p>}
       {source.rejected > 0 && (

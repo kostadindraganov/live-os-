@@ -1,5 +1,6 @@
 import { ChevronDown, ExternalLink, LockKeyhole } from "lucide-react";
 import { daysBefore, graphDay, GRAPH_STALE, type GraphPoint, type GraphRow, type GraphWrites } from "@/lib/omnigraph";
+import { oldWrite } from "@/lib/service-notes";
 import { ageText } from "@/lib/state";
 import { bgNumber as number } from "@/lib/numbers";
 import type { StorageView } from "@/lib/storage";
@@ -72,11 +73,12 @@ function Breakdown({ graph }: { graph: GraphRow }) {
 function Graph({ graph, now }: { graph: GraphRow; now: number }) {
   const { id, counts, writes } = graph;
   const last = writes?.last?.at;
-  const old = last && id !== "archive" && now - Date.parse(last) > 7 * 86_400_000;
+  const old = oldWrite(graph, now);
   const detail = !!counts && id !== "brain";
   const line = <span className="min-w-0 flex-1">
     <span className="flex flex-wrap items-center gap-2 font-bold">{id}
-      {old && <span className="rounded bg-amber-100 px-2 text-sm text-amber-950">Остарял</span>}
+      {old && <span className="rounded bg-amber-100 px-2 text-base text-amber-950">{id === "archive" ? "Стар запис" : "Остарял"}</span>}
+      {counts && !counts.edges && <span className="text-base text-amber-950">{counts.nodes ? "Без връзки" : "Празен граф"}</span>}
       {id === "brain" && <span className="inline-flex items-center gap-1 text-sm font-normal text-soft"><LockKeyhole aria-hidden="true" className="size-4" />Само бройки</span>}
     </span>
     {counts ? <span className="mt-0.5 flex flex-wrap gap-x-3 tabular-nums">
@@ -111,7 +113,7 @@ export function OmniGraphDetails({ view, now, offline }: { view: StorageView | n
     {view?.mode === "mock" && <p>Примерни данни, не живо измерване.</p>}
     {current && readable ? <>
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-2 font-semibold">
-        <span className="text-fine">{partial ? "Чете се частично" : "Чете се"}</span><span className="tabular-nums">{number.format(data.responseMs)} мс</span>
+        <span className={partial ? "text-amber-950" : "text-fine"}>{partial ? "Чете се частично" : "Данните се четат"}</span><span className="tabular-nums">{number.format(data.responseMs)} мс</span>
       </div>
       <p className="text-soft">През Archestra · {ageText(data.checkedAt, now)}</p>
       {partial && view?.summary.reason && <p className="mt-2 wrap-anywhere text-soft">{view.summary.reason}</p>}
