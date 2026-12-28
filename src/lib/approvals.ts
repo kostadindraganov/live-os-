@@ -80,6 +80,10 @@ export interface ApprovalsView {
 export const STATUS_TEXT: Record<ApprovalStatus, string> = {
   pending: "Чака теб", approved: "Разрешено", denied: "Отказано", expired: "Изтекла, без разрешение",
 };
+/** A marker on the task title is explicit; text in the reason is not. Presentation only. */
+export const isTestApproval = (item: Pick<ApprovalView, "task">) =>
+  /^(?:\[(?:test|тест)\]|(?:test|тест)\s*:)/iu.test(item.task.title.trim());
+
 export const accessText = (access: string) => ({ read: "Само четене", write: "Четене и запис" })[access] ?? access;
 
 /** An answer is taken only while the source is there and fresh. Otherwise a change or a conflict could be missed. */

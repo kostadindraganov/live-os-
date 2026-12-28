@@ -3,7 +3,7 @@
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import type { NodeView } from "@/lib/contract";
-import { ACTIVE_LABEL, STATE_LABEL, isActive, stateOf } from "@/lib/state";
+import { isActive, nodeStatusText, stateOf } from "@/lib/state";
 import { useLive } from "./live-store";
 import { NodeIcon } from "./tile";
 
@@ -23,7 +23,7 @@ export function NodeRow({ node, note, children, opener, onSelect, prefix }: { no
         <span className="min-w-0 flex-1">
           <span className="block font-semibold break-words">{node.label}</span>
           {node.mapHidden && <span className="block text-soft">Скрита от картата</span>}
-          <span className="block text-soft">{prefix && `${prefix} · `}{note ?? (active ? ACTIVE_LABEL : STATE_LABEL[state])}</span>
+          <span className="block text-soft">{prefix && `${prefix} · `}{note ?? nodeStatusText(node, now)}</span>
         </span>
         <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
       </button>

@@ -311,7 +311,7 @@ describe("scripts: the words", () => {
     expect(runText(node({ exitCode: 0, observedAt: at(-10) }), T0)).toBe("Неизвестно"); // old good news is not good news
     expect(runText(node({ lastUsedAt: undefined }), T0)).toBe("Неизвестно"); // never finished a run
     expect(stateOf(node({ kind: "agent", lastUsedAt: undefined }), T0)).toBe("ok");
-    expect([untilText(at(5), T0), untilText(at(120), T0), untilText(at(-3), T0)]).toEqual(["след 5 мин", "след 2 часа", "всеки момент"]);
+    expect([untilText(at(5), T0), untilText(at(120), T0), untilText(at(-3), T0)]).toEqual(["след 5 мин", "след 2 часа", "Очаквано преди 3 мин · няма нов час"]);
   });
 
   it("puts trouble first and other kinds out", () => {

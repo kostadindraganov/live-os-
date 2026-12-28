@@ -76,7 +76,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(roster(page).locator("[data-figure]:visible")).toHaveCount(width === 375 ? 0 : 12);
   await expect(roster(page).locator("[data-coding-agent]").nth(1)).toContainText("Екип 49");
   await expect(worker(page, 49)).toContainText("Работи сега");
-  await expect(worker(page, 1)).toContainText("Свободен");
+  await expect(worker(page, 1)).toContainText("В покой");
   await expect(roster(page).getByRole("heading", { name: /Claude Code/ })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0);
   await page.screenshot({ path: `test-results/shots/coding-list-${width}.png` });
@@ -97,7 +97,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(worker(page, 51)).toBeVisible();
   await expect(roster(page).locator("[data-coding-agent]")).toHaveCount(1);
   await field.fill("Кодери по машини");
-  await expect(worker(page, 48)).toContainText("Неизвестно");
+  await expect(worker(page, 48)).toContainText("В покой");
   await roster(page).getByRole("button", { name: "Затвори" }).click();
   await expect(page.locator("#coding-open")).toBeFocused();
   if (width === 375) {

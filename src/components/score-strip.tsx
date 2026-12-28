@@ -29,9 +29,8 @@ export function ScoreStrip({ ids, selected, open }: { ids: ScoreId[]; selected?:
   return <section aria-label="Скор табло" className="score-strip" data-old={old} data-testid="score-strip">
     <div className="score-heading">
       <svg className="score-mark" aria-hidden="true" viewBox="0 0 40 40"><use href="#score-mark" /></svg>
-      <span className="font-bold">{old ? "Стар одит" : "Одит"} <span className="font-medium text-soft">· 0–10</span></span>
-      <span className="score-date text-soft tabular-nums">{audit ? <><time dateTime={audit.auditedAt} title={auditDate(audit.auditedAt)}>{age ?? auditDate(audit.auditedAt)}</time>
-        {stale && <strong className="block text-base">Без връзка</strong>}</> : audit === null ? "Не се чете" : "Няма данни"}</span>
+      <span className="score-date text-soft tabular-nums">{audit ? <time dateTime={audit.auditedAt}
+        title={`${auditDate(audit.auditedAt)}${old ? " · стар одит" : ""}${stale ? " · без връзка" : ""}`}>{age ?? auditDate(audit.auditedAt)}</time> : audit === null ? "Одитът не се чете" : "Няма одит"}</span>
     </div>
     <div className="score-list">
       {ids.map((id) => {

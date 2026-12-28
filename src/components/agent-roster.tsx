@@ -9,7 +9,7 @@ import { useRef, useState } from "react";
 import { Tile, PROBLEM } from "./tile";
 import { useWeek, WeekLine } from "./agent-week";
 import type { NodeView } from "@/lib/contract";
-import { ACTIVE_LABEL, STATE_LABEL, isActive, stateOf } from "@/lib/state";
+import { isActive, nodeStatusText, stateOf } from "@/lib/state";
 
 // Pictograms, not an inferred job description. Only the source supplies a role label.
 const roles: [RegExp, LucideIcon][] = [
@@ -74,7 +74,7 @@ export function AgentRoster({ agents, now, onSelect }: { agents: NodeView[]; now
               <span className="min-w-0 flex-1">
                 <span className="block font-bold wrap-anywhere">{agent.label}</span>
                 <span className={`block text-base leading-tight ${state === "blocked" ? "font-semibold text-blocked-deep" : active ? "font-semibold text-ink" : "text-soft"}`}>
-                  {active ? ACTIVE_LABEL : state === "ok" && agent.catalogOnly ? "Наличен" : STATE_LABEL[state]}
+                  {!active && state === "ok" && agent.catalogOnly && nodeStatusText(agent, now) !== "В покой" ? "Наличен" : nodeStatusText(agent, now)}
                 </span>
                 {week && compare && record && <WeekLine row={record} />}
               </span>

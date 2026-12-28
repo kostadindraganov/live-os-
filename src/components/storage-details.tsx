@@ -139,6 +139,7 @@ export function StorageDetails({ id, view, rest, onSelect }: {
   const shelf = shelves(tree, id, now);
   const plain = counted(shelf) ? <div data-shelves className="mt-6"><h3 className="text-xl font-bold">Какво има вътре</h3><div className="mt-2 border-y border-edge"><Shelves list={shelf} onSelect={onSelect} /></div></div> : rest;
   const inventory = id === "brain" ? "Списък с банки" : id === "register" || id.startsWith("register/base/") ? "Списък с таблици" : null;
+  if (view === undefined && (id === "brain" || id === "coolify")) return plain;
   if (!view) return <><p role="status" className="mt-6 text-soft">{view === null
     ? <>{inventory && <strong>{inventory}: не се чете. </strong>}Подробностите за хранилището не се заредиха. Опитваме пак сами.</>
     : "Чета какво има вътре…"}</p>{plain}</>;
@@ -166,9 +167,9 @@ export function StorageDetails({ id, view, rest, onSelect }: {
       <p className={s.status === "unreadable" ? "mt-1 font-semibold text-blocked-deep" : "mt-1 text-soft"}>Каталог: {STORAGE_STATUS_LABEL[s.status]}</p>
       <p className="mt-1 text-lg">{s.about}</p>
       {mode === "mock" && <p className="mt-2 font-semibold">Примерни данни, не живо измерване.</p>}
-      {(unread || s.status === "partial") && <p className="mt-1 text-soft">{inventory
+      {id !== "brain" && (unread || s.status === "partial") && <p className="mt-1 text-soft">{inventory
         ? "Връзката с услугата не потвърждава достъп до целия списък." : "Услугата и достъпът до данните се проверяват отделно."}</p>}
-      {s.reason && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
+      {s.reason && s.reason !== s.about && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
       <dl className="mt-4 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] gap-x-4 gap-y-3 text-lg">
         {main.map(([name, value, Icon]) => value && <div key={name} className="contents">
           <dt className="flex items-center gap-3 text-soft"><Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />{name}</dt>

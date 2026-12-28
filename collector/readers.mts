@@ -655,7 +655,8 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
   });
   const running = rows.filter((r) => r.state === "ok").length;
   const stopped = rows.filter((r) => r.state === "stopped").length;
-  const servers = Array.isArray(serversAnswer) ? list(serversAnswer, "servers") : [];
+  const serversReadable = Array.isArray(serversAnswer) || (isObject(serversAnswer) && Array.isArray(serversAnswer.servers));
+  const servers = serversReadable ? list(serversAnswer, "servers") : [];
   const unreachable = servers.filter((srv) => srv.is_reachable === false || srv.is_usable === false).length;
 
   const vulnRows = isObject(vulnAnswer) && Array.isArray(vulnAnswer.resources) ? list(vulnAnswer.resources, "vulnerabilities") : null;
@@ -667,10 +668,12 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
   const checkNeeded = security.filter((sec) => sec.status === "check_needed").length;
   const unknown = security.length - alerts.length - checkNeeded - security.filter((s) => s.status === "ok").length;
   const failed = rows.length - running - stopped;
+  const unhealthy = rows.filter(r => r.state === "ok" && r.issues).length;
   const ratio = (n: number, total: number) => `${n} от ${total}`;
   const stats = [
-    ...(servers.length ? [{ label: "Машини", value: String(servers.length) }] : []),
+    { label: "Машини", value: serversReadable ? String(servers.length) : "Не се чете" },
     { label: "Работещи ресурси", value: ratio(running, resources.length) },
+    ...(unhealthy ? [{ label: "От работещите · с проблем в проверката", value: ratio(unhealthy, running) }] : []),
     { label: "Спрени ресурси", value: ratio(stopped, resources.length) },
     ...(failed ? [{ label: "Ресурси с грешка", value: ratio(failed, resources.length) }] : []),
     ...(resources.length > rows.length ? [{ label: "Без потвърден статус", value: ratio(resources.length - rows.length, resources.length) }] : []),
@@ -693,7 +696,7 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     blockedReason,
     issues: security.length ? checkNeeded + unknown : resources.length || !vulnRows ? 1 : 0,
     about: !vulnRows ? "Алертите за сигурност не се четат в момента." : "Ресурсите са приложения, услуги и бази. Справката за сигурност е отделен списък и може да не включва всички ресурси.",
-    unproven: !vulnRows || !Array.isArray(serversAnswer) || (resources.length > 0 && !security.length),
+    unproven: !vulnRows || !serversReadable || (resources.length > 0 && !security.length),
     stats,
   });
   return { rows, storage: { coolify: inventory } };
