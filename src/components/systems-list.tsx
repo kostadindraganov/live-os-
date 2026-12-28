@@ -4,7 +4,7 @@ import { PagedList } from "./paged-list";
 import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { NodeView } from "@/lib/contract";
 import { codingStatus, factoryView, type FactoryView } from "@/lib/coding";
 import { KIND_LABEL, ageText, blockedInsideText, descendants, isActive, isStale, isUnit, nodeStatusText, scopeText, stateOf } from "@/lib/state";
@@ -40,7 +40,11 @@ export function SystemsList() {
   const tree = useTree();
   const [query, setQuery] = useState("");
   const params = useSearchParams();
-  const [filter, setFilter] = useState(params.get("filter") === "mcp" ? "mcp" : "all");
+  // The map links here with ?filter=mcp. Leaving that address (for example „Списък“ in the navigation) must
+  // not keep the old filter and the old result on the screen (QA #254).
+  const urlFilter = params.get("filter") === "mcp" ? "mcp" : "all";
+  const [filter, setFilter] = useState(urlFilter);
+  useEffect(() => { setFilter(urlFilter); setQuery(""); }, [urlFilter]);
   const q = query.trim().toLocaleLowerCase("bg");
   const active = !!q || filter !== "all";
   // A suffix distinguishes homonyms without exposing their registry identifiers or hiding either entry.
