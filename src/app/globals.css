@@ -245,6 +245,7 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
 }
 /* Keep the labels readable. The WebGL layer fades the same models in its instance colours. */
 .map-stage[data-coding="true"] [data-node]:not([data-factory]) { filter: grayscale(1); opacity: .82; }
+.map-stage[data-coding="true"] [data-node]:not([data-factory]) .map-label.text-blocked { color: var(--color-blocked-deep); }
 .map-stage[data-coding="true"] :is(.map-node:not([data-factory]) .bld, .map > svg, [data-testid="map3d"] > svg) { opacity: .28; }
 .map-unit { --w: 17cqw; --cell: 31cqw; }
 .map-node .bld { width: var(--w); height: auto; margin-top: calc(var(--w) * -110 / 180); }

@@ -22,6 +22,8 @@ function routerNote(router: NodeView, parts: NodeView[], now: number) {
 function hubNote(parts: NodeView[], backups: Backups | null, now: number) {
   const stopped = parts.filter(n => stateOf(n, now) === "stopped").length;
   const notes = stopped ? [`Спрени части: ${stopped}.`] : [];
+  // The backup report is optional. Its absence is not an observed fault of Archestra.
+  if (!backups) return notes.join(" ");
   const way = wayBack("archestra", backups);
   const latest = way.backups[0];
   if (latest && now - Date.parse(latest.at) >= 86_400_000) notes.push(`Последен архив: ${ageText(latest.at, now)}.`);

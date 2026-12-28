@@ -14,6 +14,7 @@ import { catalogueNote } from "@/lib/service-notes";
 import { isStorageNode } from "@/lib/storage";
 import { ACTIVE_LABEL, KIND_LABEL, STATE_LABEL, ageText, descendants, isActive, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
+import { PILL } from "./channel-level";
 import { Building, glazeOf } from "./miniature";
 import { useLive, useTree } from "./live-store";
 import { Num } from "./num";
@@ -173,7 +174,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       <div className="px-6 pt-4 pb-6">
       {node.kind === "mcp" ? <span className="mr-2 text-soft">MCP:</span> :
         (stored || hub || node.id === "ninerouter" || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
-      {warning ? <div data-advisory className="mt-1 rounded-xl bg-amber-50 px-3 py-2 text-amber-950">
+      {warning ? <div data-advisory className={`mt-1 rounded-xl px-3 py-2 ${PILL.yellow}`}>
         <p className="flex items-center gap-2 font-bold"><TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
           {serviceOnly ? "Частични данни" : "Отговаря с предупреждения"}</p>
         <p className="mt-1 wrap-anywhere">{warning}</p>
