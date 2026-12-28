@@ -40,7 +40,12 @@ test("one parked node keeps its count attached to the Garage caption, not 9Route
     const [a, b] = await Promise.all([caption.boundingBox(), count.boundingBox()]);
     expect(a && b && b.y - (a.y + a.height)).toBeLessThanOrEqual(3);
     expect(a && b && b.y >= a.y).toBe(true);
-    await expect(page.locator('[data-node="ninerouter"]')).not.toContainText("спрени: 1");
+    const router = page.locator('[data-node="ninerouter"]');
+    await expect(router).not.toContainText("спрени: 1");
+    if (width >= 640) {
+      const [g, r, map] = await Promise.all([garage.boundingBox(), router.boundingBox(), page.locator(".map").boundingBox()]);
+      expect(g && r && map ? Math.abs(g.x + g.width / 2 - r.x - r.width / 2) / map.width : 0).toBeGreaterThan(0.05);
+    }
   }
   await page.getByRole("button", { name: "Гараж, спрени: 1" }).click();
   await expect(page.getByTestId("garage")).toContainText("QA спрян");

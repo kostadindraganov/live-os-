@@ -32,7 +32,7 @@ export const WIDE: Plan = {
   rows: 4,
   rowRatio: 0.172,
   minRow: 8.5,
-  garage: { x: 90, y: 2.5 },
+  garage: { x: 80, y: 2.5 },
   // Left: operators. Top: knowledge. Right: models. Bottom: machines. Archestra in the middle.
   spots: {
     nod: { x: 10, y: 0.5 }, brain: { x: 30, y: 0.5 }, register: { x: 50, y: 0.5 },
@@ -51,7 +51,7 @@ export const NARROW: Plan = {
   rows: 5,
   rowRatio: 0.45,
   minRow: 10,
-  garage: { x: 50, y: 3.5 },
+  garage: { x: 50, y: 3.56 },
   spots: {
     nod: { x: 17, y: 0.5 }, brain: { x: 50, y: 0.5 }, register: { x: 83, y: 0.5 },
     openmausbot: { x: 17, y: 1.5 }, archestra: { x: 50, y: 1.95 }, corpus: { x: 83, y: 1.5 },

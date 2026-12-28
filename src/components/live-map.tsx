@@ -302,7 +302,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
             aria-label={`Гараж, спрени: ${garage.count}`} aria-expanded={garage.expanded} onClick={garage.open}>
             <Building id="garage" state="ok" active={false} />
             <span className="rounded-lg bg-white px-1 leading-tight shadow-sm">
-              <span className="block">Гараж</span>
+              <span className="block">Гараж </span>
               <span data-garage-count className="block whitespace-nowrap text-soft">спрени: <span className="num">{garage.count}</span></span>
             </span>
           </button>
