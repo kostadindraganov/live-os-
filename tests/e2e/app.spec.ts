@@ -108,7 +108,7 @@ test("follow a stopped agent from the first screen, and use Back", async ({ page
   await page.goBack();
   await expect(page.getByRole("heading", { name: "Researcher" })).toBeVisible();
   await page.getByRole("button", { name: "Затвори" }).click();
-  await expect(page.getByRole("heading", { name: "Критични грешки" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Проблеми" })).toBeVisible();
 });
 
 test("stale, unconnected and stopped look different", async ({ page }) => {
@@ -173,7 +173,7 @@ test("the header says how many problems there are, on every page and width, and 
   const chip = page.locator("[data-problems]");
   for (const width of [320, 375, 393, 768, 1024, 1280, 1408, 1440, 1920]) {
     await page.setViewportSize({ width, height: 852 });
-    await expect(chip).toHaveText("2критични");
+    await expect(chip).toHaveText("2проблема");
     await expect(chip).toBeInViewport({ ratio: 1 });
     // One row: the logo, the sign and the profile stand on one line, and none lies over another.
     const boxes = await page.locator("header a:not(nav a), header [data-problems], header button[aria-controls]").evaluateAll((all) =>
@@ -188,7 +188,7 @@ test("the header says how many problems there are, on every page and width, and 
   await expect(page.locator('[data-trouble="blocked"]').getByRole("link")).toHaveCount(2);
   await expect(page.locator('[data-trouble="stale"]')).toContainText("Corpus");
   await expect(page.locator('[data-trouble="stopped"]')).toContainText("Karakeep");
-  await expect(chip).toHaveText("2критични");
+  await expect(chip).toHaveText("2проблема");
 });
 
 test("no building, open or not, has a dark outline", async ({ page }) => {

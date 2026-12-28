@@ -60,7 +60,7 @@ describe("Докато ме нямаше", () => {
     const row = x.status.nodes[0]!;
     x.status.nodes = [{ ...row, id: "coolify", state: "blocked", observedAt: iso(-40_000) },
       { ...row, id: "client/qm", power: "unknown" }, { ...row, state: "stopped" }];
-    expect(makeBriefing(x, T)).toMatchObject({ lead: "Критични сега: 1", diagnosis: { critical: 1, unconfirmed: 1, stopped: 1 },
+    expect(makeBriefing(x, T)).toMatchObject({ lead: "Проблеми сега: 1", diagnosis: { critical: 1, unconfirmed: 1, stopped: 1 },
       groups: [{ rows: [{ nodeId: "coolify" }] }] });
     x.feed.source = { ...healthy, generatedAt: iso(-500) };
     x.feed.items = [change(-600)];

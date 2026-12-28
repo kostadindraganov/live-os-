@@ -87,7 +87,7 @@ test("an error is a red marker on its system and a line in the side panel", asyn
 test("the first screen: the map, three channels and only critical errors", async ({ page }) => {
   await login(page);
   const side = page.getByRole("complementary", { name: "Подробности" });
-  await expect(side.getByRole("heading")).toHaveText(["Критични грешки 2", "Последни съобщения"]);
+  await expect(side.getByRole("heading")).toHaveText(["Проблеми 2", "Последни съобщения"]);
   await expect(side).not.toContainText("Ops Watcher"); // small errors wait in Диагностика
   await expect(side.getByRole("link", { name: "Още 5 за преглед в Диагностика" })).toBeVisible();
   await expect(side.locator('[data-latest="alerts"]')).toContainText("Няма свежи данни от базата");
@@ -183,7 +183,7 @@ for (const [name, width, height] of [["phone", 375, 812], ["tablet", 768, 1024],
     await login(page);
     const panel = page.getByTestId("node-panel");
     const archestra = page.locator('[data-node="archestra"]');
-    const list = page.getByRole("heading", { name: /^Критични грешки/ });
+    const list = page.getByRole("heading", { name: /^Проблеми/ });
     for (const close of ["Escape", "Back", "button"]) {
       await archestra.click();
       await expect(panel).toHaveCount(1);

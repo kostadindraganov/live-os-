@@ -3,7 +3,7 @@
 import { BellOff, ChevronDown, ChevronRight, CircleHelp, CirclePause, Clock, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import type { FeedItem, NodeView } from "@/lib/contract";
-import { type Tree, ageText, isStale, stateOf, summarize } from "@/lib/state";
+import { type Tree, ageText, isStale, nodeStatusText, stateOf, summarize } from "@/lib/state";
 import { issueLabel, unknownReason } from "@/lib/observation";
 import { blockedNote, stopTimeline, where } from "@/lib/incident-note";
 import { SIGN } from "./channel-level";
@@ -27,10 +27,10 @@ export function TroubleRows({ list, note }: { list: NodeView[]; note?: (node: No
       {list.map((node) => (
         <li key={node.id}>
           <Link href={`/?node=${encodeURIComponent(node.id)}`} className="-mx-4 flex min-h-16 items-center gap-4 rounded-lg px-4 py-2 hover:bg-hollow">
-            <StateTile state={stateOf(node, now)} minor />
+            <StateTile state={stateOf(node, now)} minor={!!(node.issues || node.advisory)} />
             <span className="min-w-0 flex-1 text-lg">
               <span className="block font-semibold break-words">{node.label}</span>
-              <span className="block text-soft break-words">{note ? note(node) : blockedNote(tree, node, now)}</span>
+              <span className="block text-soft break-words">{node.id === "coolify" && `${nodeStatusText(node, now)} · `}{note ? note(node) : blockedNote(tree, node, now)}</span>
             </span>
             <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
           </Link>
@@ -53,13 +53,13 @@ export function TroubleGroups({ items }: { items: FeedItem[] }) {
     { id: "unknown", title: "Непотвърдено състояние", Icon: CircleHelp, list: unconfirmed, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "stale", title: "Данни над 3 минути", Icon: Clock, list: stale, note: (n: NodeView) => unknownNote(tree, n, now) },
     { id: "stopped", title: "Спрени", Icon: CirclePause, list: stopped, note: (n: NodeView) => `${where(tree, n)}${stopTimeline(n, items, now)}` },
-    { id: "issues", title: "С дребни грешки", Icon: TriangleAlert, list: withIssues.filter(n => !n.advisory), note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `${issueLabel(n)}: ${n.issues}.`}` },
+    { id: "issues", title: "С предупреждения", Icon: TriangleAlert, list: withIssues.filter(n => !n.advisory), note: (n: NodeView) => `${where(tree, n)}${n.exitCode === 10 && n.about ? n.about : `${issueLabel(n)}: ${n.issues}.`}` },
   ];
   return (
     <div className="sheet mt-3 divide-y divide-edge px-4 sm:px-6">
       {blocked.length > 0 && (
         <div data-trouble="blocked">
-          <h3 className="pt-4 pb-2 text-lg font-bold text-blocked">С проблем <span className="num">{blocked.length}</span></h3>
+          <h3 className="pt-4 pb-2 text-lg font-bold text-blocked">Проблеми <span className="num">{blocked.length}</span></h3>
           <TroubleRows list={blocked} />
         </div>
       )}

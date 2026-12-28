@@ -69,7 +69,7 @@ test("a lesson has a real end and only its explicit safe source opens in another
 
 test("an explicit test may be filtered; the alarm counter and critical event remain", async ({ page }) => {
   await show(page, "alerts", [{ title: "[Test] Проба", level: "attention" }, { title: "[Test] Критичен", level: "blocked" }]);
-  const current = page.getByRole("link", { name: /Критични сега:/ });
+  const current = page.getByRole("link", { name: /Проблеми сега:/ });
   await expect(current).toHaveAttribute("href", "/channels/diagnostics");
   await expect(current).toContainText("Researcher");
   const count = page.locator("[data-alarms]");
@@ -89,10 +89,22 @@ test("an empty alert feed does not conceal a critical Coolify node or invent a N
   await page.route("**/api/status", (r) => r.fulfill({ json: { ...status, nodes: [coolify] } }));
   await page.route("**/api/channels/alerts", (r) => r.fulfill({ json: { ...feed, items: [] } }));
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
-  const faults = page.getByRole("region", { name: /Критични грешки от картата/ });
+  const faults = page.getByRole("region", { name: /Проблеми от картата/ });
   await expect(faults.getByRole("link", { name: /Coolify/ })).toHaveAttribute("href", "/?node=coolify");
   await expect(faults.locator('[data-actions="node:coolify"]')).toHaveCount(1);
-  await expect(faults.getByRole("heading")).toHaveText("Критични грешки от картата · 1");
+  await expect(faults.getByRole("heading")).toHaveText("Проблеми от картата · 1");
   await expect(page.getByText("Няма аларми.")).toHaveCount(0);
   await expect(page.getByRole("article")).toHaveCount(0);
+});
+
+
+test("Coolify with a partial security check is a warning, not a current alarm", async ({ page }) => {
+  await login(page, "", "/channels/alerts");
+  const status = await (await page.request.get("/api/status")).json() as StatusView;
+  const coolify = { ...status.nodes.find(n => n.id === "coolify")!, state: "ok", issues: 1, advisory: "Непълна справка." };
+  await page.route("**/api/status", route => route.fulfill({ json: { ...status, nodes: [coolify] } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+  await expect(page.getByRole("link", { name: "Coolify · С предупреждение" })).toHaveAttribute("href", "/?node=coolify");
+  await expect(page.getByRole("link", { name: /Проблеми сега:/ })).toHaveCount(0);
+  await expect(page.locator("[data-problems]")).toHaveAttribute("data-problems", "warning");
 });

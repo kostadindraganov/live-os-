@@ -173,10 +173,10 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
         (stored || hub || node.id === "ninerouter" || node.id === "ops-scripts") && node.kind === "system" && <span className="mr-2 text-soft">Услуга:</span>}
       {warning ? <div data-advisory className={`mt-1 rounded-xl px-3 py-2 ${PILL.yellow}`}>
         <p className="flex items-center gap-2 font-bold"><TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
-          {serviceOnly ? "Частични данни" : "С предупреждение"}</p>
+          {serviceOnly && node.id !== "coolify" ? "Частични данни" : nodeStatusText(node, now)}</p>
         <p className="mt-1 wrap-anywhere">{warning}</p>
       </div> : coding ? <StatePill state={coding.state} active={coding.working}>{coding.label}</StatePill> :
-        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly && state === "ok" ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : nodeStatusText(node, now)}</StatePill>}
+        <StatePill state={agent && state === "ok" && node.catalogOnly && !isActive(node, now) ? "not_connected" : state} active={isActive(node, now)}>{serviceOnly && node.id !== "coolify" && state === "ok" ? "Отговаря" : isActive(node, now) ? ACTIVE_LABEL : agent && state === "ok" && node.catalogOnly ? "Наличен" : nodeStatusText(node, now)}</StatePill>}
       {state === "blocked" && (
         <p className="mt-4 rounded-xl border-l-4 border-blocked bg-blocked-wash px-4 py-4 text-lg">{node.blockedReason ?? "Системата не е посочила причина."}</p>
       )}

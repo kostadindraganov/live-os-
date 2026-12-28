@@ -44,7 +44,7 @@ export const WIDE: Plan = {
   },
   extra: [{ x: 10, y: 3.5 }, { x: 30, y: 3.5 }],
   cols: 5,
-  dock: { cols: 8, shown: 16, head: 0.95, row: 1.1, tail: 0.55, trunk: 37.5 },
+  dock: { cols: 8, shown: 16, head: 0.95, row: 1.45, tail: 0.55, trunk: 37.5 },
 };
 
 export const NARROW: Plan = {

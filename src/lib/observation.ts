@@ -42,7 +42,7 @@ export function measurementNote(node: NodeView) {
 /** Coolify separates rows still awaiting review from security alerts and actual failed resources. */
 export function issueLabel(node: NodeView) {
   if (node.id !== "coolify") return "Дребни грешки";
-  return node.stats?.some(s => s.label === "Сигурност · записи с предупреждение")
+  return node.stats?.some(s => ["Сигурност · записи с проблем", "Сигурност · записи с предупреждение"].includes(s.label))
     ? "За проверка и неясни записи · общо" : "Непълни справки";
 }
 

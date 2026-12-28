@@ -71,7 +71,7 @@ function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "
       <article className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-2 py-5">
         <Tile Icon={Icon} color={color} />
         <p className="flex flex-wrap items-center justify-between gap-x-3">
-          <span className={`rounded-full px-3 py-0.5 text-lg font-bold ${pill}`}>{wordFor(look, item.channel)}</span>
+          <span className={`rounded-full px-3 py-0.5 text-lg font-bold ${pill}`}>{item.nodeId === "coolify" && look === "warning" ? "Предупреждение" : wordFor(look, item.channel)}</span>
           <span className="text-soft"><Num>{ageText(item.occurredAt, now)}</Num></span>
         </p>
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
@@ -116,6 +116,8 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const { channel, source } = view;
   const mapReady = useLive(s => s.status.source.state === "ok" && !doubtAbout(s.status.source, s.now, s.online));
   const critical = channel === "alerts" && mapReady ? [...byId.values()].filter(n => stateOf(n, now) === "blocked") : [];
+  const coolify = channel === "alerts" && mapReady ? byId.get("coolify") : undefined;
+  const coolifyWarning = coolify && stateOf(coolify, now) === "ok" && !!(coolify.issues || coolify.advisory);
   const { known, waiting } = useApprovalNotices();
   const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : channel === "learning"
     ? view.items.map((i) => ({ ...i, title: lessonText(i.title) || "Урок", source: lessonText(i.source) || "Учене" })) : view.items;
@@ -164,8 +166,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       </div>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
       {channel === "alerts" && <><Inbox inline /><HiddenProblems />
+        {coolifyWarning && <Link href="/?node=coolify" className={`mt-3 block rounded-xl p-3 font-semibold ${PILL.yellow}`}>Coolify · {nodeStatusText(coolify, now)}</Link>}
         {critical.length > 0 && <Link href="/channels/diagnostics" className="mt-3 block min-h-12 rounded-xl bg-blocked-wash p-3 text-blocked-deep wrap-anywhere">
-          <strong>Критични сега: {critical.length}</strong> · {critical.slice(0, 3).map(n => n.label).join(", ")}{critical.length > 3 && "…"}
+          <strong>Проблеми сега: {critical.length}</strong> · {critical.slice(0, 3).map(n => n.label).join(", ")}{critical.length > 3 && "…"}
           <span className="block underline">Към диагностиката</span>
         </Link>}
         {marked.size > 0 && <label className="mt-4 flex min-h-12 items-center gap-3">
@@ -174,9 +177,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         </label>}
         {hideTests && marked.size > 0 && <p className="text-soft" role="status">Скрити тестове: {marked.size}. Броячът на алармите не се променя.</p>}
         {(!freshMap || snapshot.rejected > 0) && <p role="status" className="mt-4 font-semibold">{freshMap
-          ? "Част от данните за критични грешки не се четат." : "Критичните грешки от картата не са потвърдени с актуални данни."}</p>}
+          ? "Част от данните за проблеми не се четат." : "Проблемите от картата не са потвърдени с актуални данни."}</p>}
         {mapAt && visible.length > 0 && <section aria-labelledby="map-alerts" className="sheet mt-4 px-4 pt-4 sm:px-6">
-          <h2 id="map-alerts" className="text-xl font-bold text-blocked">Критични грешки от картата · {visible.length}</h2>
+          <h2 id="map-alerts" className="text-xl font-bold text-blocked">Проблеми от картата · {visible.length}</h2>
           <p className="mt-1 text-soft">Без отделно съобщение в списъка. Картата е обновена {ageText(mapAt, now)}.</p>
           <TroubleRows list={visible} />
         </section>}

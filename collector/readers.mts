@@ -678,7 +678,7 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     ...(failed ? [{ label: "Ресурси с грешка", value: ratio(failed, resources.length) }] : []),
     ...(resources.length > rows.length ? [{ label: "Без потвърден статус", value: ratio(resources.length - rows.length, resources.length) }] : []),
     ...(security.length ? [
-      { label: "Сигурност · записи с предупреждение", value: ratio(alerts.length, security.length) },
+      { label: "Сигурност · записи с проблем", value: ratio(alerts.length, security.length) },
       ...(noFix ? [{ label: "От тях без поправка", value: ratio(noFix, alerts.length) }] : []),
       ...(checkNeeded ? [{ label: "Записи за проверка", value: ratio(checkNeeded, security.length) }] : []),
       ...(unknown ? [{ label: "Непроверени или неясни записи", value: ratio(unknown, security.length) }] : []),
@@ -686,7 +686,7 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     ] : [{ label: "Справка за сигурността", value: vulnRows ? "Без записи" : "Не се чете" }]),
   ];
   const blockedReason = alerts.length
-    ? `Сигурност: ${ratio(alerts.length, security.length)} записа са с предупреждение. Броят на уязвимостите е отделен от броя на ресурсите.`
+    ? `Сигурност: ${ratio(alerts.length, security.length)} записа са с проблем. Броят на уязвимостите е отделен от броя на ресурсите.`
     : unreachable
       ? `${unreachable} ${unreachable === 1 ? "машина не отговаря" : "машини не отговарят"} на Coolify.`
       : undefined;

@@ -20,6 +20,7 @@ export function lookOf(item: FeedItem, node: NodeView | undefined, now: number):
   if (item.transition === "problem" && item.level !== "blocked") return "past";
   // Its own notice is in the feed only while the source is silent, so its age says nothing.
   if (isOld(item, now) && !item.id.startsWith("collector/") && !(item.level === "blocked" && stillStands(item, node, now))) return "past";
+  if (item.nodeId === "coolify" && node && stateOf(node, now) === "ok") return item.level === "blocked" ? "past" : "warning";
   // Notify sends an alarm by its type, without a level, and the collector passes it on as "attention". See NOTIFY_TYPE there.
   return item.level === "blocked" || (item.channel === "alerts" && item.id.startsWith("notify/")) ? "alarm" : "warning";
 }

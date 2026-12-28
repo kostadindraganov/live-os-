@@ -11,7 +11,7 @@ import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
 import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
 import {
-  ACTIVE_LABEL, STATE_LABEL, ageText, blockedInsideText, descendants, dockOrder, doubtAbout, isActive, isStale, isUnit, nodeStatusText, scopeText, stateOf,
+  ACTIVE_LABEL, STATE_LABEL, WARNING_LABEL, ageText, blockedInsideText, descendants, dockOrder, doubtAbout, isActive, isStale, isUnit, nodeStatusText, scopeText, stateOf,
 } from "@/lib/state";
 import { Building, type Peg, glazeOf } from "./miniature";
 import { TrafficDots } from "./traffic-dots";
@@ -140,10 +140,10 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
 }
 
 /** What a healthy MCP shows under its name: how many tools it gives, and to whom. */
-function UnitFacts({ toolsCount }: { toolsCount?: number }) {
+function UnitFacts({ toolsCount, warning }: { toolsCount?: number; warning: boolean }) {
   return (
     <span className="flex flex-wrap items-center justify-center gap-x-1">
-      <span className="whitespace-nowrap">MCP <span aria-hidden="true">✓</span><span className="sr-only">: {STATE_LABEL.ok}. </span></span>
+      <span className="whitespace-nowrap">MCP {!warning && <span aria-hidden="true">✓</span>}<span className="sr-only">: {warning ? WARNING_LABEL : STATE_LABEL.ok}. </span></span>
       {toolsCount !== undefined && (
         <span className="inline-flex items-center gap-0.5" data-tools={toolsCount}>
           <Wrench aria-hidden="true" className="size-4" />
@@ -196,9 +196,9 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
 
   const line =
     state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
-    : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
-    : unit ? state === "ok" ? <UnitFacts toolsCount={node.toolsCount} /> : `MCP: ${STATE_LABEL[state]}`
-    : node.id === "coolify" ? `Система: ${state === "ok" && (node.issues || node.advisory) ? "С предупреждение" : STATE_LABEL[state]}`
+    : state === "ok" && blocked > 0 && node.id !== "coolify" ? blockedInsideText(blocked)
+    : unit ? state === "ok" ? <UnitFacts toolsCount={node.toolsCount} warning={!!(node.issues || node.advisory)} /> : `MCP: ${STATE_LABEL[state]}`
+    : node.id === "coolify" ? `Система: ${nodeStatusText(node, now)}`
     : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Частични данни" : "За преглед"
     : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
@@ -227,13 +227,13 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
         <span key={moving ? pulse : "still"} className={`block ${moving ? `hop ${late}` : ""}`}>
           <Building id={node.id} shape={unit ? "mcp" : node.id} state={state} active={active} pegs={pegs} />
         </span>
-        {!unit && blocked > 0 ? (
+        {!unit && blocked > 0 && (node.id !== "coolify" || state === "blocked") ? (
           <span className="num map-badge grid size-7 place-items-center rounded-full bg-blocked text-base font-bold text-white ring-3 ring-white">
             {blocked}
             <span className="sr-only font-sans"> с проблем</span>
           </span>
         ) : state === "ok" && (issues > 0 || node.advisory) ? (
-          <span className="map-badge grid size-7 place-items-center rounded-full bg-[#fff1b8] text-[#5e4300] shadow-sm" data-map-warning>
+          <span className="map-warning grid size-7 place-items-center rounded-full bg-[#fff1b8] text-[#5e4300] shadow-sm" data-map-warning>
             <TriangleAlert aria-hidden="true" className="size-5" />
             <span className="sr-only">Предупреждение{issues > 0 ? `: ${issues}` : ""}</span>
           </span>
@@ -243,9 +243,9 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
       {factory ? <FactoryCaption view={factory} /> : <span className={`map-label halo leading-tight text-base ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>}
-      <span data-scope={node.scope ?? ""} className="map-label halo text-base leading-tight text-soft">
+      <span data-scope={node.scope ?? ""} className={scope ? "map-label halo text-base leading-tight text-soft" : "sr-only"}>
         <span className="sr-only">Обхват: {scope ?? "няма данни"}</span>
-        <span aria-hidden="true">{node.scope === "org" ? "Фабрика" : scope ?? "—"}</span>
+        {scope && <span aria-hidden="true">{node.scope === "org" ? "Фабрика" : scope}</span>}
       </span>
     </button>
   );
@@ -254,7 +254,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
 const noSubscription = () => () => {};
 export function LiveMap({ selectedId, onSelect, coding, garage }: {
   selectedId: string | undefined; onSelect: (id: string) => void; coding?: boolean;
-  garage: { count: number; total: number | null; expanded: boolean; open: () => void };
+  garage: { count: number; expanded: boolean; open: () => void };
 }) {
   const tree = useTree();
   const now = useLive((s) => s.now);
@@ -298,7 +298,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         {showGarage && <div className="garage-pin text-center font-bold"
           style={{ "--nx": `${NARROW.garage.x}%`, "--ny": `${100 * NARROW.garage.y / narrow.rows}%`,
             "--wx": `${WIDE.garage.x}%`, "--wy": `${100 * WIDE.garage.y / wide.rows}%` } as CSSProperties}>
-          <button type="button" id="garage-open" aria-describedby="garage-total" className="relative flex w-full flex-col items-center"
+          <button type="button" id="garage-open" className="relative flex w-full flex-col items-center"
             aria-label={`Гараж, спрени: ${garage.count}`} aria-expanded={garage.expanded} onClick={garage.open}>
             <Building id="garage" state="ok" active={false} />
             <span className="rounded-lg bg-white px-1 leading-tight shadow-sm">
@@ -306,9 +306,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
               <span data-garage-count className="block whitespace-nowrap text-soft">спрени: <span className="num">{garage.count}</span></span>
             </span>
           </button>
-          <span className="halo block text-base leading-tight font-medium whitespace-nowrap text-soft" id="garage-total">
-            {garage.total !== null && garage.count <= garage.total ? `от ${garage.total} общо` : "общо: —"}
-          </span>
+
         </div>}
         {[...tree.top, ...units].map((node) => {
           const [n, w] = [narrow.spots.get(node.id), wide.spots.get(node.id)];
@@ -330,7 +328,7 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
           </h2>
         )}
       </div>
-      {inventory.length > 0 && <p className="over-map mt-2 flex items-center gap-2 text-soft"><Wrench aria-hidden="true" className="size-4 shrink-0" /> Числото до ключа е брой инструменти. „Общо“ включва сгънатите, скритите и паркираните MCP.</p>}
+      {inventory.length > 0 && <p data-mcp-counts className="over-map mt-2 text-soft">На картата: {units.length} от {inventory.length} MCP. „Показани“ брои само разгънатите. Ключът показва брой инструменти.</p>}
       {!!excluded.length && <details className="over-map mt-2 text-soft" data-mcp-excluded>
         <summary className="cursor-pointer py-3 font-semibold wrap-anywhere underline">Извън картата: {excluded.length} MCP{excluded.length === 1 && ` · ${excluded[0]!.label} (${excluded[0]!.garageId ? "в гаража" : "скрит"})`}</summary>
         {excluded.map(n => <button key={n.id} type="button" data-excluded={n.id} onClick={() => onSelect(n.id)} className="block min-h-12 text-left wrap-anywhere hover:underline">

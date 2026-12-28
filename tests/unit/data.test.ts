@@ -135,10 +135,10 @@ describe("state", () => {
     const off = view({ id: "c", state: "stopped" });
     const rows = [recent, stale, off, view({ state: "blocked" })];
     expect(summarize(rows, T0)).toMatchObject({ unconfirmed: [recent], stale: [stale], stopped: [off], blocked: [{ id: "n" }] });
-    expect(brief(rows, T0, null)).toMatchObject({ count: 1, text: "критична" });
+    expect(brief(rows, T0, null)).toMatchObject({ count: 1, text: "проблем" });
     expect(brief([off], T0, null).tone).toBe("doubt");
     expect(verdict([off], T0, null)).not.toContain("Всичко");
-    expect(brief([view({ issues: 1 })], T0, null).tone).toBe("doubt");
+    expect(brief([view({ issues: 1 })], T0, null).tone).toBe("warning");
   });
 
   it("turns old data into unknown, even if the last report said blocked", () => {
@@ -484,8 +484,8 @@ describe("review: the documented examples", () => {
     expect(brief([at("ok")], T0, "x")).toMatchObject({ tone: "doubt", text: "Неясно" });
     expect(brief([at("ok", null)], T0, null)).toMatchObject({ tone: "doubt", text: "Неясно" });
     expect(brief([at("ok")], T0 + STALE_AFTER_MS + 1, null)).toMatchObject({ tone: "doubt", count: 1, text: "без данни" });
-    expect(brief([at("blocked")], T0, "x")).toMatchObject({ tone: "problem", count: 1, text: "критична" });
-    expect(brief([at("blocked"), at("blocked")], T0, null)).toMatchObject({ count: 2, text: "критични" });
+    expect(brief([at("blocked")], T0, "x")).toMatchObject({ tone: "problem", count: 1, text: "проблем" });
+    expect(brief([at("blocked"), at("blocked")], T0, null)).toMatchObject({ count: 2, text: "проблема" });
   });
 
   it("still need a label for unknown systems", () => {

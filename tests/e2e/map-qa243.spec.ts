@@ -20,9 +20,10 @@ test("2D scope is readable independently of node kind or health; missing scope i
     await expect(git).toHaveAccessibleName(/GitHub.*Има проблем.*Обхват: Цялата фабрика/);
     await expect(git.locator('[data-scope="org"] > [aria-hidden]')).toBeVisible();
     await expect(page.locator('[data-node="brain"] [data-scope="team"] > [aria-hidden]')).toHaveText("Екип");
-    await expect(page.locator('[data-node="ninerouter"] [data-scope=""] > [aria-hidden]')).toHaveText("—");
+    await expect(page.locator('[data-node="ninerouter"] [data-scope=""]')).toHaveText("Обхват: няма данни");
+    await expect(page.locator('[data-node="ninerouter"] [data-scope=""] > [aria-hidden]')).toHaveCount(0);
     for (const node of await page.locator(".map-node:visible").all()) {
-      await expect(node.locator("[data-scope] > [aria-hidden]")).toBeVisible();
+      await expect(node.locator("[data-scope]")).toBeAttached();
     }
   }
 });
@@ -36,6 +37,7 @@ test("one parked node keeps its count attached to the Garage caption, not 9Route
     const garage = page.getByRole("button", { name: "Гараж, спрени: 1" });
     const count = garage.locator("[data-garage-count]");
     await expect(count).toHaveText("спрени: 1");
+    await expect(page.locator(".garage-pin")).not.toContainText(/от .* общо/);
     const caption = garage.getByText("Гараж", { exact: true });
     const [a, b] = await Promise.all([caption.boundingBox(), count.boundingBox()]);
     expect(a && b && b.y - (a.y + a.height)).toBeLessThanOrEqual(3);
@@ -73,4 +75,22 @@ test("the actual 2D Archestra–OmniGraph path retains its endpoints and clears 
     expect(result.endpointError, `${width}px`).toBeLessThan(2);
     expect(result.crossings, `${width}px`).toEqual([]);
   }
+});
+
+
+test("Coolify uses the same problem and warning labels in the map and details", async ({ page }) => {
+  await login(page);
+  const item = page.locator('[data-node="coolify"]');
+  const panel = page.getByTestId("node-panel");
+  await plant(page, s => ({ ...s, nodes: s.nodes.map(n => n.id === "coolify"
+    ? { ...n, state: "blocked", blockedReason: "Нужна е поправка по сигурността.", issues: 2, advisory: undefined } : n) }));
+  await expect(item).toContainText("Има проблем");
+  await expect(item.locator("[data-map-warning]")).toHaveCount(0);
+  await item.click();
+  await expect(panel).toContainText("Има проблем");
+  await plant(page, s => ({ ...s, nodes: s.nodes.map(n => n.id === "coolify"
+    ? { ...n, state: "ok", blockedReason: undefined, issues: 1, advisory: "Непълна справка." } : n) }));
+  await expect(item).toContainText("С предупреждение");
+  await expect(panel.locator("[data-advisory]")).toContainText("С предупреждение");
+  await expect(panel).not.toContainText("Има проблем");
 });
