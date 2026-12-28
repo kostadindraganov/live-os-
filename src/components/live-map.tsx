@@ -76,10 +76,17 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
       id !== link.from && id !== link.to && Math.abs(a.x - b.x) < 5 && Math.abs(s.x - a.x) < 5 &&
       s.y > Math.min(a.y, b.y) && s.y < Math.max(a.y, b.y));
     const bend = inTheWay ? (plan === NARROW ? 34 : 14) : 0;
+    const id = `${link.from}>${link.to}`;
+    const outward = link.from === "archestra";
+    // A dedicated lane between Corpus above and ops-scripts below, in both directions.
+    const lane = height / rows;
+    const via = plan === WIDE && /^(archestra>omnigraph|omnigraph>archestra)$/.test(id)
+      ? `Q${outward ? 54 : 86},${lane} ${outward ? 61 : 81},${lane} H${outward ? 81 : 61} Q${outward ? 86 : 54},${lane}`
+      : `Q${(a.x + b.x) / 2 + bend},${(ay + by) / 2}`;
     const states = [stateOf(from, now), stateOf(to, now)];
     const stale = states.includes("stopped") || states.includes("unknown") || states.includes("not_connected");
     return [{
-      id: `${link.from}>${link.to}`, d: `M${a.x},${ay} Q${(a.x + b.x) / 2 + bend},${(ay + by) / 2} ${b.x},${by}`,
+      id, d: `M${a.x},${ay} ${via} ${b.x},${by}`,
       stale, live: link.active && !stale, failed: link.failed,
     }];
   });
@@ -102,7 +109,7 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
         </g>
       )}
       {systems.map(({ id, d, live, stale }) => (
-        <g key={id} data-link={live ? "active" : stale ? "stale" : "idle"}>
+        <g key={id} data-link-id={id} data-link={live ? "active" : stale ? "stale" : "idle"}>
           <path className="path-bed" d={d} strokeWidth={1.35 * scale} transform="translate(0 0.18)" />
           <path className="path-top" d={d} strokeWidth={1.05 * scale} />
           {stale && <path className="path-stale" d={d} strokeWidth={0.22 * scale} />}
@@ -133,18 +140,17 @@ function Ground({ plan, placed, units, className, pulse, onPulseEnd }: {
 }
 
 /** What a healthy MCP shows under its name: how many tools it gives, and to whom. */
-function UnitFacts({ node }: { node: NodeView }) {
+function UnitFacts({ toolsCount }: { toolsCount?: number }) {
   return (
     <span className="flex flex-wrap items-center justify-center gap-x-1">
       <span className="whitespace-nowrap">MCP <span aria-hidden="true">✓</span><span className="sr-only">: {STATE_LABEL.ok}. </span></span>
-      {node.toolsCount !== undefined && (
-        <span className="inline-flex items-center gap-0.5" data-tools={node.toolsCount}>
+      {toolsCount !== undefined && (
+        <span className="inline-flex items-center gap-0.5" data-tools={toolsCount}>
           <Wrench aria-hidden="true" className="size-4" />
-          <span className="num">{bgNumber.format(node.toolsCount)}</span>
+          <span className="num">{bgNumber.format(toolsCount)}</span>
           <span className="sr-only"> инструмента. </span>
         </span>
       )}
-      {node.scope && <span data-scope={node.scope} className="sr-only">Обхват: {scopeText(node.scope)}</span>}
     </span>
   );
 }
@@ -191,13 +197,14 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const line =
     state === "unknown" && node.observedAt && isStale(node.observedAt, now) ? `Няма данни ${ageText(node.observedAt, now).replace("преди ", "")}`
     : state === "ok" && blocked > 0 ? blockedInsideText(blocked)
-    : unit ? state === "ok" ? <UnitFacts node={node} /> : `MCP: ${STATE_LABEL[state]}`
+    : unit ? state === "ok" ? <UnitFacts toolsCount={node.toolsCount} /> : `MCP: ${STATE_LABEL[state]}`
     : node.id === "coolify" ? `Система: ${state === "ok" && (node.issues || node.advisory) ? "С предупреждение" : STATE_LABEL[state]}`
     : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Частични данни" : "За преглед"
     : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
     : state === actual ? nodeStatusText(node, now) : STATE_LABEL[state];
 
+  const scope = scopeText(node.scope);
   return (
     <button
       type="button"
@@ -236,6 +243,10 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
       {factory ? <FactoryCaption view={factory} /> : <span className={`map-label halo leading-tight text-base ${blocked > 0 ? "font-semibold text-blocked" : "text-soft"}`}>
         {line}
       </span>}
+      <span data-scope={node.scope ?? ""} className="map-label halo text-base leading-tight text-soft">
+        <span className="sr-only">Обхват: {scope ?? "няма данни"}</span>
+        <span aria-hidden="true">{node.scope === "org" ? "Фабрика" : scope ?? "—"}</span>
+      </span>
     </button>
   );
 }
@@ -290,8 +301,10 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
           <button type="button" id="garage-open" aria-describedby="garage-total" className="relative flex w-full flex-col items-center"
             aria-label={`Гараж, спрени: ${garage.count}`} aria-expanded={garage.expanded} onClick={garage.open}>
             <Building id="garage" state="ok" active={false} />
-            <span className="halo">Гараж </span>
-            <span className="absolute top-1 rounded-full bg-hollow px-1 leading-7 whitespace-nowrap text-ink shadow-sm">спрени: <span className="num">{garage.count}</span></span>
+            <span className="rounded-lg bg-white px-1 leading-tight shadow-sm">
+              <span className="block">Гараж</span>
+              <span data-garage-count className="block whitespace-nowrap text-soft">спрени: <span className="num">{garage.count}</span></span>
+            </span>
           </button>
           <span className="halo block text-base leading-tight font-medium whitespace-nowrap text-soft" id="garage-total">
             {garage.total !== null && garage.count <= garage.total ? `от ${garage.total} общо` : "общо: —"}
