@@ -31,5 +31,5 @@ export function auditAge(iso: string, now: number): string | null {
 export const oldAudit = (audit: Audit | null | undefined, now: number) =>
   !!audit && now - Date.parse(audit.auditedAt) > audit.staleAfterHours * 3600_000;
 /** Kostadin's scale: under 5 red, from 5 yellow, from 7 to 8 it turns into green, from 8 green. */
-export const tone = (n: number) => n < 5 ? "low" : n < 7 ? "mid" : n < 8 ? "near" : "high";
+export const tone = (n: number) => n < 5 ? "low" : n < 8 ? "mid" : "high";
 export const points = (n: number) => String(n).replace(".", ",");

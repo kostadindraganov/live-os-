@@ -389,7 +389,6 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
 .score-dial[data-tone] circle:first-child { stroke: color-mix(in oklab, var(--tone) 32%, #fff); }
 .score-dial[data-tone="low"] { --tone: #dc2036; }
 .score-dial[data-tone="mid"] { --tone: #f5c400; }
-.score-dial[data-tone="near"] { --tone: color-mix(in oklab, #18a05a calc(100% * (var(--score) - 7)), #f5c400); }
 .score-dial[data-tone="high"] { --tone: #18a05a; }
 .score-big .score-dial { width: 5.5rem; font-size: 1.75rem; }
 @media (prefers-reduced-motion: no-preference) {

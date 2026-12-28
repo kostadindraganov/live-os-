@@ -246,7 +246,7 @@ for (const [width, height] of [[320, 680], [375, 812], [768, 1024], [1440, 900]]
   await expect(strip.locator("time")).toHaveAttribute("datetime", auditAt);
   await expect(strip.locator('[data-score="brain"]')).toContainText("0");
   await expect(strip.locator('[data-score="jarvis"]')).toContainText("8,7");
-  expect(await strip.locator(".score-dial").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.tone))).toEqual(["high", "low", "near", "high"]);
+  expect(await strip.locator(".score-dial").evaluateAll((all) => all.map((e) => (e as HTMLElement).dataset.tone))).toEqual(["high", "low", "mid", "high"]);
   await expect(page.locator("[data-map-switch]")).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   const geometry = async () => page.evaluate(() => {
