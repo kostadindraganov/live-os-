@@ -28,8 +28,7 @@ function Line({ item }: { item: Judged }) {
             <span className="block font-semibold break-words">{supply.label}</span>
             <span className={`block break-words ${tone === "problem" ? "font-semibold text-blocked-deep" : tone === "soon" ? "font-semibold text-ink" : "text-soft"}`}><Num>{text}</Num></span>
             {supply.checkedAt && old && <span className="block font-semibold text-soft">Стара проверка · {ageText(supply.checkedAt, now)}</span>}
-            {share !== null && <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-hollow shadow-[inset_0_0_0_1px_var(--color-edge)]"
-              >
+            {share !== null && <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-hollow shadow-[inset_0_0_0_1px_var(--color-edge)]">
               <span className="block h-full rounded-full" style={{ width: `${share * 100}%`, background: tone === "problem" ? PROBLEM : color }} />
             </span>}
           </span>
@@ -80,4 +79,12 @@ export function SuppliesPanel({ close }: { close: () => void }) {
       </>}
       {supplies && missing.length > 0 && (
         <div className="mt-6 border-t border-edge pt-4" data-missing={missing.join(" ")}>
-          <h3 class="
+          <h3 className="text-xl font-bold">Не се чете</h3>
+          <p className="mt-1 text-lg">{missing.map((k) => SUPPLY_LABEL[k]).join(", ")}.</p>
+          <p className="mt-1 text-soft">{supplies.file === "ok" ? "Проверката на ops-scripts още не ги записва." : supplies.file === "missing" ? "На ops-scripts още няма проверка, която да ги записва." : "Файлът от проверката на ops-scripts е повреден."}</p>
+        </div>
+      )}
+      {!!supplies?.rejected && <p className="mt-4 text-soft">Записи, които не се четат: <span className="num">{supplies.rejected}</span>.</p>}
+    </section>
+  );
+}
