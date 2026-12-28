@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import type { StatusView } from "@/lib/contract";
 import { login } from "./helpers";
 
-test("Archestra connections do not present partial Brain or OmniGraph data as healthy", async ({ page }) => {
+test("Archestra connections answer while the partial Brain or OmniGraph catalogue stays flagged", async ({ page }) => {
   await login(page);
   const status = await (await page.request.get("/api/status")).json() as StatusView;
   const partial: StatusView = { ...status, nodes: status.nodes.map(n =>
@@ -11,18 +11,25 @@ test("Archestra connections do not present partial Brain or OmniGraph data as he
       : n) };
   await page.route("**/api/status", route => route.fulfill({ json: partial }));
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
-  await expect(page.locator('[data-node="brain"]')).toContainText("Частични данни");
-  await expect(page.locator('[data-node="omnigraph"]')).toContainText("Частични данни");
+  // The service answers, so the caption says so. The warning icon keeps the partial catalogue visible.
+  await expect(page.locator('[data-node="brain"]')).toContainText("Отговаря");
+  await expect(page.locator('[data-node="brain"]')).not.toContainText("Частични данни");
+  await expect(page.locator('[data-node="omnigraph"]')).toContainText("Отговаря");
+  await expect(page.locator('[data-node="omnigraph"]')).not.toContainText("Частични данни");
+  await expect(page.locator('[data-node="brain"] [data-map-warning]')).toBeVisible();
+  await expect(page.locator('[data-node="omnigraph"] [data-map-warning]')).toBeVisible();
   await page.locator('[data-node="archestra"]').click();
   const panel = page.getByTestId("node-panel");
   for (const name of ["Brain", "OmniGraph"]) {
     const link = panel.getByRole("button", { name: new RegExp(`^${name}\\s*,`) });
-    await expect(link.locator("span").filter({ hasText: "Частични данни" })).toBeVisible();
+    await expect(link.locator("span").filter({ hasText: "Отговаря · частичен каталог" })).toBeVisible();
     await expect(link.locator("svg.lucide-triangle-alert")).toHaveCount(1);
     await expect(link.locator("svg.lucide-circle-check")).toHaveCount(0);
     await link.click();
     await expect(panel.getByRole("heading", { name, exact: true })).toBeVisible();
-    await expect(panel.locator("[data-advisory]")).toContainText("Частични данни");
+    await expect(panel.locator("[data-advisory]")).toContainText("Отговаря");
+    await expect(panel.locator("[data-advisory]")).toContainText("данните не са пълни");
+    await expect(panel.locator("[data-advisory]")).not.toContainText("Частични данни");
     await page.locator('[data-node="archestra"]').click();
   }
 });
