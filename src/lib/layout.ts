@@ -32,7 +32,7 @@ export const WIDE: Plan = {
   rows: 4,
   rowRatio: 0.172,
   minRow: 8.5,
-  garage: { x: 90, y: 2.5 },
+  garage: { x: 80, y: 2.5 },
   // Left: operators. Top: knowledge. Right: models. Bottom: machines. Archestra in the middle.
   spots: {
     nod: { x: 10, y: 0.5 }, brain: { x: 30, y: 0.5 }, register: { x: 50, y: 0.5 },
@@ -44,14 +44,14 @@ export const WIDE: Plan = {
   },
   extra: [{ x: 10, y: 3.5 }, { x: 30, y: 3.5 }],
   cols: 5,
-  dock: { cols: 8, shown: 16, head: 0.75, row: 1.1, tail: 0.55, trunk: 37.5 },
+  dock: { cols: 8, shown: 16, head: 0.95, row: 1.1, tail: 0.55, trunk: 37.5 },
 };
 
 export const NARROW: Plan = {
   rows: 5,
   rowRatio: 0.45,
   minRow: 10,
-  garage: { x: 50, y: 3.5 },
+  garage: { x: 50, y: 3.56 },
   spots: {
     nod: { x: 17, y: 0.5 }, brain: { x: 50, y: 0.5 }, register: { x: 83, y: 0.5 },
     openmausbot: { x: 17, y: 1.5 }, archestra: { x: 50, y: 1.95 }, corpus: { x: 83, y: 1.5 },
@@ -82,7 +82,7 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
   const spots = new Map<string, Spot>();
   // One dedicated row, before discovery overflow. Turning the second factory on does not move the first two.
   // Keep the taller system captions clear of the factory buildings below.
-  const workshopGap = plan === WIDE ? 0.35 : 0;
+  const workshopGap = plan === WIDE ? 0.55 : 0;
   const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 + workshopGap : 0;
   const fixed = plan.rows + workshop;
   let next = 0;
@@ -111,6 +111,6 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
   return {
     rows,
     spots: new Map([...spots].map(([id, s]) => [id, { x: s.x, y: (s.y / rows) * 100 }])),
-    sign: docked.length > 0 ? ((main + SIGN_GAP) / rows) * 100 : null,
+    sign: docked.length > 0 ? ((main + SIGN_GAP + (plan === WIDE ? 0.2 : 0)) / rows) * 100 : null,
   };
 }
