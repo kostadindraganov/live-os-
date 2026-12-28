@@ -24,8 +24,9 @@ export interface Audit {
 const date = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", year: "numeric" });
 export const auditDate = (iso: string) => date.format(Date.parse(iso)).replace(/\s*г\.$/, "");
 export function auditAge(iso: string, now: number): string | null {
-  const days = Math.floor((now - Date.parse(iso)) / 86_400_000);
-  return days >= 1 ? `преди ${days} ${days === 1 ? "ден" : "дни"}` : null;
+  const hours = Math.floor((now - Date.parse(iso)) / 3_600_000);
+  if (!Number.isFinite(hours) || hours < 24) return null;
+  return hours < 48 ? `преди ${hours} часа` : `преди ${Math.floor(hours / 24)} дни`;
 }
 export const oldAudit = (audit: Audit | null | undefined, now: number) =>
   !!audit && now - Date.parse(audit.auditedAt) > audit.staleAfterHours * 3600_000;

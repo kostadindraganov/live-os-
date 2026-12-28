@@ -21,7 +21,9 @@ it("shows compact audit age independently of the stale threshold", () => {
   const hour = 3_600_000;
   const elapsed = (hours: number) => new Date(t - hours * hour).toISOString();
   expect(auditAge(elapsed(23), t)).toBeNull();
-  expect(auditAge(elapsed(24), t)).toBe("преди 1 ден");
+  expect(auditAge(elapsed(24), t)).toBe("преди 24 часа");
+  expect(auditAge(elapsed(45), t)).toBe("преди 45 часа");
+  expect(auditAge(elapsed(48), t)).toBe("преди 2 дни");
   const audit = readRatings({ ...sample([good]), auditedAt: elapsed(73) }, t)!;
   expect(auditAge(audit.auditedAt, t)).toBe("преди 3 дни");
   expect(oldAudit(audit, t)).toBe(false);

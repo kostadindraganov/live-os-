@@ -1,6 +1,6 @@
 import { type Page, expect, test } from "@playwright/test";
 import type { ChannelView, StatusView } from "@/lib/contract";
-import { login } from "./helpers";
+import { login, refreshChannel } from "./helpers";
 
 const EMPTY = "http://localhost:3103";
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
@@ -258,8 +258,12 @@ test("Диагностика says whether the data arrives, and claims nothing w
   await login(page, "", "/channels/diagnostics");
   const main = page.getByRole("main");
   await expect(main).toContainText("Карта и системи. Обновено");
+  await refreshChannel(page, "diagnostics");
   await page.route("**/api/channels/diagnostics", (route) => route.abort());
-  await page.clock.runFor(31_000);
+  await Promise.all([
+    page.waitForEvent("requestfailed", req => new URL(req.url()).pathname === "/api/channels/diagnostics"),
+    page.clock.runFor(31_000),
+  ]);
   await expect(main).toContainText("Съобщения. Няма връзка с Live OS.");
 
   await login(page, EMPTY, "/channels/diagnostics");
