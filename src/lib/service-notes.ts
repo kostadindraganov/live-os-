@@ -1,4 +1,3 @@
-import { ageText } from "./state";
 import { GRAPH_STALE, type GraphRow } from "./omnigraph";
 import type { StorageView } from "./storage";
 
@@ -15,15 +14,9 @@ export function catalogueNote(id: string, view: StorageView | null, now: number)
     const stats = view?.graphStats;
     if (!stats || now - Date.parse(stats.checkedAt) > GRAPH_STALE || status === "stale")
       return "Отговаря частично: няма актуална статистика за графовете.";
-    const read = stats.graphs.filter(g => g.counts);
-    const linked = read.filter(g => g.counts!.edges > 0);
-    const notes = [];
     if (status !== "ok" || stats.graphs.some(g => g.writes?.partialWeek || g.writes?.partialToday))
-      notes.push("Част от измерванията липсват.");
-    if (linked.length < read.length) notes.push(`С връзки: ${linked.length} от ${read.length} прочетени графа.`);
-    const old = read.filter(g => oldWrite(g, now)).map(g => g.writes!.last!.at).sort((a, b) => Date.parse(a) - Date.parse(b))[0];
-    if (old) notes.push(`Има граф без нови записи от ${ageText(old, now).replace("преди ", "")}.`);
-    return notes.length ? notes.join(" ") : undefined;
+      return "Част от измерванията липсват.";
+    return;
   }
   if (status === "ok") return;
   if (status === "stale") return "Отговаря частично: няма свежи данни за каталога.";
