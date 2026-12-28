@@ -1,0 +1,13 @@
+/*
+ * The chat button stands in one fixed column over the page. On a phone and a tablet it must come after an open
+ * detail panel, never over its last lines. globals.css already does this for the supplies panel and the node
+ * panel; the garage, the briefing and a score panel are the same kind of open panel (QA #254).
+ */
+@media (max-width: 63.99rem) {
+  #main:has([data-testid="garage"]) + [data-float-stack],
+  #main:has([data-testid="briefing"]) + [data-float-stack],
+  #main:has([data-testid="score-panel"]) + [data-float-stack] {
+    position: static;
+    margin: -9rem 1rem calc(5rem + env(safe-area-inset-bottom));
+  }
+}
