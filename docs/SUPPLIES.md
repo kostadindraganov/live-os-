@@ -19,7 +19,6 @@ Live OS не пресмята и не предполага количества.
 {
   "version": 1,
   "rows": [
-    { "id": "bonus/hyperagent", "kind": "bonus", "label": "Hyperagent бонус", "expiresAt": "2027-01-02T23:59:59+02:00", "checkedAt": "2026-12-25T19:00:00Z", "source": "Hyperagent, Billing" },
     { "id": "credits/firecrawl", "kind": "credits", "label": "Firecrawl", "left": 61000, "total": 100000, "unit": "кредита", "checkedAt": "2026-12-25T19:00:00Z", "source": "Firecrawl API" },
     { "id": "quota/voyage-1", "kind": "quota", "label": "Voyage, акаунт 1", "left": 151000000, "total": 200000000, "unit": "токена", "tier": "free", "checkedAt": "2026-12-25T19:00:00Z", "source": "quota-check" },
     { "id": "quota/voyage-2", "kind": "quota", "label": "Voyage, акаунт 2", "source": "quota-check", "unread": "Акаунтът не отговори." },
@@ -28,7 +27,7 @@ Live OS не пресмята и не предполага количества.
 }
 ```
 
-Числата в примера са измислени. Датата на бонуса е от Костадин.
+Числата в примера са измислени. Hyperagent бонус и YouTube Premium са свалени от таблото. Не ги записвай при следващото обновяване на `supplies.json`; Live OS пропуска и старите записи, без да ги брои за грешки.
 
 - `kind`: `bonus`, `credits`, `quota`, `subscription`, `certificate`. Ако никой не изпраща даден вид, панелът го казва с „Не се чете“.
 - `checkedAt` е кога **наистина** е проверено, не кога е записан файлът. Без него редът е „Не се чете“, каквото и да пише в него.

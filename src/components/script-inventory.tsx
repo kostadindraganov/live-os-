@@ -4,7 +4,7 @@ import { ChevronDown } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import type { NodeView } from "@/lib/contract";
-import { runText, scriptsOf, untilText } from "@/lib/scripts";
+import { nextRunText, runText, scriptsOf } from "@/lib/scripts";
 import { ageText, doubtAbout, stateOf } from "@/lib/state";
 import { PILL } from "./channel-level";
 import { useLive, useTree } from "./live-store";
@@ -18,7 +18,7 @@ function Script({ node }: { node: NodeView }) {
   const state = stateOf(node, now);
   const facts: [string, string | undefined][] = [
     ["Последно пускане", node.lastUsedAt && ageText(node.lastUsedAt, now)],
-    ["Следващо пускане", node.nextRunAt && state !== "unknown" ? untilText(node.nextRunAt, now) : undefined],
+    ["Следващо пускане", nextRunText(node, now)],
     ["Код от последното пускане", node.exitCode?.toString()],
     ["Проверено", node.observedAt ? ageText(node.observedAt, now) : undefined],
     ["Къде", node.parentId ? byId.get(node.parentId)?.label : undefined],

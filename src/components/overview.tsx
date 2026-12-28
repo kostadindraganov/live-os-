@@ -109,7 +109,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
   const open = panelKey !== undefined;
 
   return (
-    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-8">
+    <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:gap-x-20">
       <div className="lg:sticky lg:top-4 lg:self-start">
         {/* Said to a screen reader. On the screen the sign in the header says it. */}
         <h1 className="sr-only" data-testid="verdict">{verdict(nodes, now, doubt)}</h1>

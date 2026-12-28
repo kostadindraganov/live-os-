@@ -1,4 +1,11 @@
 /** What runs out: by date, by amount, or both. A row without a check is a row that says so. */
+/** Retired source rows must not return on the next facts refresh. */
+export function retiredSupply(id: string, label: string) {
+  const key = id.toLowerCase().replace(/[^a-z0-9]/g, "");
+  return ["bonushyperagent", "hyperagentbonus", "subscriptionyoutubepremium", "subscriptionyoutube", "youtubepremium"].includes(key)
+    || /^(?:hyperagent\s+(?:бонус|bonus)|youtube\s+premium)$/iu.test(label.trim());
+}
+
 export const SUPPLY_KINDS = ["bonus", "credits", "quota", "subscription", "certificate"] as const;
 export type SupplyKind = (typeof SUPPLY_KINDS)[number];
 export interface Supply {

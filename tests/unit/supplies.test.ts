@@ -84,7 +84,7 @@ describe("what the site takes", () => {
   });
   it("takes the documented example word for word", () => {
     const doc = JSON.parse(/```json\n([\s\S]*?)```/.exec(readFileSync("docs/SUPPLIES.md", "utf8"))![1]!);
-    expect(readSupplies({ file: "ok", rows: doc.rows }, T0)).toMatchObject({ rejected: 0, rows: { length: 5 } });
+    expect(readSupplies({ file: "ok", rows: doc.rows }, T0)).toMatchObject({ rejected: 0, rows: { length: 4 } });
   });
 });
 

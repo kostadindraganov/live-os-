@@ -200,7 +200,7 @@ test("HTTP collector to UI: adjacent factories, sf-claude inventory without rece
   const panel = page.getByTestId("node-panel");
   const facts = page.getByTestId("coding-facts");
   const inventory = page.getByTestId("gateway-inventory");
-  await expect(panel).toContainText("Неизвестно");
+  await expect(panel).toContainText("В покой");
   await expect(panel).not.toContainText("Работи сега");
   for (const label of ["sf-claude", "Claude Code", "CODE-FACTORY", "Инструменти31", "Зададени скилове2"]) await expect(inventory).toContainText(label);
   await expect(inventory).not.toContainText("Не се чете");

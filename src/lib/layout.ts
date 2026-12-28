@@ -44,7 +44,7 @@ export const WIDE: Plan = {
   },
   extra: [{ x: 10, y: 3.5 }, { x: 30, y: 3.5 }],
   cols: 5,
-  dock: { cols: 8, shown: 16, head: 0.75, row: 0.85, tail: 0.4, trunk: 37.5 },
+  dock: { cols: 8, shown: 16, head: 0.75, row: 1.1, tail: 0.55, trunk: 37.5 },
 };
 
 export const NARROW: Plan = {
@@ -61,7 +61,7 @@ export const NARROW: Plan = {
   },
   extra: [],
   cols: 3,
-  dock: { cols: 3, shown: 9, head: 0.6, row: 0.8, tail: 0.35, trunk: 33.3 },
+  dock: { cols: 3, shown: 9, head: 0.7, row: 1.05, tail: 0.5, trunk: 33.3 },
 };
 
 const WORKSHOP = ["factory/codeden", "factory/unassigned", "factory/marshal"];
@@ -81,14 +81,16 @@ export interface Placed {
 export function place(plan: Plan, ids: string[], units: string[] = [], showAll = false, showVault = false): Placed {
   const spots = new Map<string, Spot>();
   // One dedicated row, before discovery overflow. Turning the second factory on does not move the first two.
-  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 : 0; // room for the scope label, including at the tablet breakpoint
+  // Keep the taller system captions clear of the factory buildings below.
+  const workshopGap = plan === WIDE ? 0.35 : 0;
+  const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 + workshopGap : 0;
   const fixed = plan.rows + workshop;
   let next = 0;
   for (const id of ids) {
     if (listOnly(id, showVault)) continue;
     const index = WORKSHOP.indexOf(id);
     if (index !== -1) {
-      spots.set(id, { x: 50 + (index - 1) * (plan === NARROW ? 33 : 20), y: plan.rows + 0.6 });
+      spots.set(id, { x: 50 + (index - 1) * (plan === NARROW ? 33 : 20), y: plan.rows + 0.6 + workshopGap });
     } else if (Object.hasOwn(plan.spots, id)) {
       spots.set(id, plan.spots[id]!);
     } else {

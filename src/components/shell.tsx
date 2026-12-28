@@ -9,7 +9,7 @@ import { ApprovalsBell } from "./approvals";
 import { CHANNEL } from "./channel-level";
 import { ChatDock } from "./chat/chat-dock";
 import { useLive } from "./live-store";
-import { ProblemChip, StatusTotals } from "./problem-chip";
+import { ProblemChip } from "./problem-chip";
 import { ProfileMenu } from "./profile-menu";
 import { SampleNotice } from "./sample-notice";
 import { useDismiss } from "./use-dismiss";
@@ -101,7 +101,6 @@ export function Shell({ children, logo }: { children: React.ReactNode; logo: Rea
           </ul>
         </nav>
         <div className="ml-auto flex items-center gap-1 text-soft sm:gap-3"><span className="hidden min-[88rem]:block"><Freshness /></span><ProblemChip /><ApprovalsBell /><ProfileMenu /></div>
-        <StatusTotals />
         </div>
       </header>
       <main id="main" tabIndex={-1} className="mx-auto max-w-[86rem] px-4 pt-4 pb-44 outline-none sm:px-6 lg:pb-28">

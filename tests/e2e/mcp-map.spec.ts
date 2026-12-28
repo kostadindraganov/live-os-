@@ -34,10 +34,10 @@ test("the MCP count explains a parked server separately from hidden settings", a
     return [...nodes, ...Array.from({ length: 5 }, (_, i) => ({ ...template, id: `extra-${i}` })),
       { ...template, id: "parked", label: "ARTEX", state: "stopped", garageId: "parked" }];
   }, 1);
-  await expect(page.locator(".map-sign")).toContainText("на картата: 25 от 26 · в гаража: ARTEX");
+  await expect(page.locator(".map-sign")).toContainText("показани: 9 · общо: 26 · в гаража: ARTEX", { useInnerText: true });
   await expect(page.locator("#garage-open")).toHaveAccessibleName("Гараж, спрени: 1");
   await change((nodes) => nodes.map((n) => n.id === "archestra/mcp/github" ? { ...n, mapHidden: true } : n), 2);
-  await expect(page.locator(".map-sign")).toContainText("на картата: 19 от 20 · скрити: 1");
+  await expect(page.locator(".map-sign")).toContainText("показани: 9 · общо: 20 · скрити: 1", { useInnerText: true });
 });
 
 for (const [name, width, height, first] of [["phone", 375, 812, 9], ["desktop", 1440, 900, 16]] as const) {
@@ -136,22 +136,27 @@ for (const width of [320, 375, 639, 640, 656, 668, 768, 1024, 1048, 1050, 1280, 
   });
 }
 
-test("a stopped MCP comes first, is red and is counted once; a new one appears by itself", async ({ page }) => {
+test("a blocked MCP stays in its slot, is counted once and a new one appears by itself", async ({ page }) => {
   await login(page);
+  await page.getByRole("button", { name: "Покажи всички 20 MCP сървъра" }).click();
   const next = await scripted(page);
+  const stopped = page.locator('.map-unit[data-node="archestra/mcp/vercel"]');
+  const spot = () => stopped.evaluate(el => [el.getAttribute("style"), getComputedStyle(el).left]);
+  const before = await spot();
+  await next(nodes => nodes.map(n => n.id === "archestra/mcp/vercel" ? { ...n, state: "blocked", blockedReason: "Достъпът е изтекъл." } : n), 15);
+  await expect(stopped).toHaveAttribute("data-state", "blocked");
+  expect(await spot()).toEqual(before);
   await next((nodes) => [
     ...nodes.map((n) => (n.id === "archestra/mcp/vercel" ? { ...n, state: "blocked" as const, blockedReason: "Достъпът е изтекъл." } : n)),
     { ...nodes.find((n) => n.id === "archestra/mcp/github")!, id: "archestra/mcp/aaa-new", label: "Aaa нов", active: false },
   ], 30);
-  const stopped = page.locator('.map-unit[data-node="archestra/mcp/vercel"]');
   await expect(stopped).toHaveAttribute("data-state", "blocked");
   await expect(stopped).toContainText("Има проблем");
-  await expect(units(page).first()).toHaveAttribute("data-node", "archestra/mcp/vercel");
-  await expect(page.getByRole("heading", { name: /MCP сървъри към Archestra/ })).toContainText("на картата: 21 от 21 · с проблем: 1");
+  await expect(page.getByRole("heading", { name: /MCP сървъри към Archestra/ })).toContainText("показани: 21 · общо: 21 · с проблем: 1", { useInnerText: true });
   await expect(page.locator('[data-node="archestra"]')).toContainText("1 проблем вътре"); // Researcher only
   await expect(page.locator('.map-unit[data-node="archestra/mcp/aaa-new"]')).toBeVisible();
   await next(nodes => nodes.map(n => n.id === "archestra/mcp/github" ? { ...n, label: "ARTEX", garageId: n.id, state: "stopped" } : n), 60);
-  await expect(page.locator(".map-sign")).toContainText("19 от 20");
+  await expect(page.locator(".map-sign")).toContainText("показани: 19 · общо: 20", { useInnerText: true });
   await expect(page.locator("[data-mcp-excluded] summary")).toContainText("ARTEX (в гаража)");
 });
 
