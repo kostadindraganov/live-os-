@@ -32,7 +32,7 @@ it("counts only fresh, clean nodes; a partial catalogue and a healthy MCP are in
   expect(summarize(full, now).healthy).toHaveLength(1);
 });
 
-it("separates a fresh OmniGraph read from sparse topology and a long pause in archive writes", () => {
+it("does not warn for stale or empty graphs but still warns for partial measurements", () => {
   const writes = { today: 0, week: 0 };
   const [graph] = withStatusNotes([node("omnigraph")], { omnigraph: { checkedAt: ago(0), groups: [], graphStats: {
     checkedAt: ago(0), responseMs: 6, graphs: [
@@ -42,9 +42,14 @@ it("separates a fresh OmniGraph read from sparse topology and a long pause in ar
       { id: "archive", counts: { nodes: 0, edges: 0 }, writes: { ...writes, last: { at: ago(14 * 24), by: "not-for-the-map" } } },
     ],
   } } }, null, "mock", source, now);
-  expect(graph?.advisory).toContain("С връзки: 2 от 4");
-  expect(graph?.advisory).toContain("14 дни");
+  expect(graph?.advisory).toBeUndefined();
   expect(JSON.stringify(graph)).not.toMatch(/not-for-the-map|archive|agent-work|graphStats/);
+  const [partial] = withStatusNotes([node("omnigraph")], { omnigraph: { checkedAt: ago(0), groups: [], graphStats: {
+    checkedAt: ago(0), responseMs: 6, graphs: [
+      { id: "agent-work", counts: { nodes: 107, edges: 0 }, writes: { ...writes, partialWeek: true } },
+    ],
+  } } }, null, "mock", source, now);
+  expect(partial?.advisory).toContain("Част от измерванията липсват.");
 });
 
 it("qualifies the actual backup, stopped children and router warnings without inferring counts from model listings", () => {

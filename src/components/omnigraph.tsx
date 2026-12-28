@@ -103,6 +103,7 @@ export function OmniGraphDetails({ view, now, offline }: { view: StorageView | n
   const readable = visible.length > 0;
   const logged = graphs.filter((g) => g.id !== "brain");
   const logs = logged.flatMap((g) => g.writes ?? []);
+  const partialHistory = logs.some((r) => r.partialWeek);
   const latest = logged.filter((r) => r.writes?.last).sort((a, b) => b.writes!.last!.at.localeCompare(a.writes!.last!.at))[0];
   const last = latest?.writes?.last;
   const connected = visible.filter((g) => g.counts!.edges > 0).length;
@@ -127,7 +128,9 @@ export function OmniGraphDetails({ view, now, offline }: { view: StorageView | n
           <dd className="text-lg font-bold tabular-nums">{graphDay(now) === graphDay(Date.parse(data.checkedAt)) ? total(logs, logged.length, key) : missing}</dd>
         </div>)}</dl>
         <p className="mt-1 text-sm text-soft">Записвания{graphs.length > 1 && " без brain"} · софийско време</p>
-        {(partial || logs.some((r) => r.partialWeek)) && <p className="mt-1 text-sm text-soft">Непълни данни. Знакът ≥ означава „поне“.</p>}
+        {(partial || partialHistory) && <p className="mt-1 text-sm text-soft">{partialHistory
+          ? "Непълни данни: историята на записванията е по-дълга от прочетеното, затова бройката е само долна граница. Знакът ≥ означава „поне“."
+          : "Непълни данни: част от графовете или дневниците им не се четат. Знакът ≥ означава „поне“."}</p>}
       </>}
       <ul className="mt-4 divide-y divide-edge border-y border-edge">{graphs.map((g) => <Graph key={g.id} graph={g} now={now} />)}</ul>
     </> : <div className="mt-2 rounded-xl bg-hollow p-3"><strong>Не се чете</strong><p className="mt-1 wrap-anywhere text-soft">{(!offline && !data && view?.summary.reason) || "Няма актуален отговор за графовете през Archestra."}</p></div>}

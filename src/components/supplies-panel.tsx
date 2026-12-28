@@ -51,8 +51,11 @@ export function SuppliesPanel({ close }: { close: () => void }) {
   const supplies = useLive((s) => s.status.supplies);
   const now = useLive((s) => s.now);
   const { rows, missing } = judgeAll(supplies, now);
-  const near = rows.filter((r) => r.tone === "problem" || r.tone === "soon");
-  const rest = rows.filter((r) => r.tone === "fine" || r.tone === "unread");
+  // „Скоро“ is only a real future deadline, nearest first. An expired date, a paid tier or an empty
+  // balance is a problem to read below, never something that is still ahead of him.
+  const upcoming = (r: Judged) => (r.tone === "problem" || r.tone === "soon") && r.days !== null && r.days >= 0;
+  const near = rows.filter(upcoming).sort((a, b) => a.days! - b.days! || a.supply.label.localeCompare(b.supply.label, "bg"));
+  const rest = rows.filter((r) => !upcoming(r));
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
