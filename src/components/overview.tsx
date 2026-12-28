@@ -98,7 +98,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  const { notConnected, stopped: allStopped } = summarize(nodes, now);
+  const { notConnected } = summarize(nodes, now);
   const stopped = nodes.filter((n) => n.garageId === n.id && !n.mapHidden);
   const rest = [
     source.rejected > 0 && `Непрочетени записи: ${source.rejected}.`,
@@ -138,7 +138,7 @@ export function Overview({ latest, briefing }: { latest: LatestView; briefing: B
             }}><CodeXml className="size-5" aria-hidden="true" />Кодиращи агенти</button>}
           </div>
           <LiveMap selectedId={openOnMapId} onSelect={openFrom("node")} coding={coding}
-            garage={{ count: stopped.length, total: doubt || notConnected.length === nodes.length ? null : allStopped.length, expanded: parking, open: () => {
+            garage={{ count: stopped.length, expanded: parking, open: () => {
               if (parking) return select(null);
               opener.current = "#garage-open";
               window.history.pushState(null, "", "/?view=garage");

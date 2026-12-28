@@ -36,6 +36,16 @@ test("the MCP count explains a parked server separately from hidden settings", a
   }, 1);
   await expect(page.locator(".map-sign")).toContainText("показани: 9 · общо: 26 · в гаража: ARTEX", { useInnerText: true });
   await expect(page.locator("#garage-open")).toHaveAccessibleName("Гараж, спрени: 1");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator(".map-sign")).toContainText("показани: 16 · общо: 26", { useInnerText: true });
+  await expect(page.locator("[data-mcp-counts]")).toContainText("На картата: 25 от 26 MCP");
+  await page.getByRole("button", { name: "Покажи всички 25 MCP сървъра" }).click();
+  await expect(units(page)).toHaveCount(25);
+  const labels = units(page).locator(".mcp-name");
+  expect(await labels.evaluateAll(all => all.filter(n => n.scrollHeight > n.clientHeight + 1).map(n => n.textContent))).toEqual([]);
+  await expect(page.locator(".map-sign")).toContainText("показани: 25 · общо: 26", { useInnerText: true });
+  await page.getByRole("button", { name: "Покажи по-малко MCP сървъри" }).click();
+  await page.setViewportSize({ width: 375, height: 812 });
   await change((nodes) => nodes.map((n) => n.id === "archestra/mcp/github" ? { ...n, mapHidden: true } : n), 2);
   await expect(page.locator(".map-sign")).toContainText("показани: 9 · общо: 20 · скрити: 1", { useInnerText: true });
 });

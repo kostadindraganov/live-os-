@@ -12,7 +12,9 @@ test("service and MCP are separate; the garage and the chat have disjoint lanes,
       const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
       const garage = rect(".garage-pin");
       const launcher = rect("[data-chat-launcher]");
-      const caption = document.querySelector<HTMLElement>('[data-node="omnigraph"] .map-label:last-child')!;
+      // The scope label is sr-only (no .map-label) when a node has no scope, so the last caption is the status line.
+      const captions = [...document.querySelectorAll<HTMLElement>('[data-node="omnigraph"] .map-label')];
+      const caption = captions[captions.length - 1]!;
       return { clearAtAnyScroll: garage.right < launcher.left, painted: getComputedStyle(caption).backgroundColor !== "rgba(0, 0, 0, 0)",
         clipped: caption.scrollHeight > caption.clientHeight + 1, overflow: document.documentElement.scrollWidth > innerWidth };
     });
@@ -47,7 +49,7 @@ test("diagnostics and header agree; a prior recovery does not paint a currently 
   await page.route("**/api/channels/diagnostics", r => r.fulfill({ json: { mode: "mock", source: status.source, channel: "diagnostics", items } }));
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
   await expect(page.locator("header [data-totals]")).toHaveCount(0);
-  await expect(page.locator("main [data-totals]")).toContainText(/Изправни: 1.*Критични: 0.*Спрени: 1/);
+  await expect(page.locator("main [data-totals]")).toContainText(/Изправни: 1.*Проблеми: 0.*Спрени: 1/);
   await expect(page.locator('[data-trouble="warnings"]')).toContainText("каталогът не се чете");
   await page.locator('[data-trouble="stopped"] summary').click();
   await expect(page.locator('[data-trouble="stopped"]')).toContainText(/Спряно от.*Последно възстановяване.*ново спиране/);

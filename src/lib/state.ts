@@ -53,9 +53,11 @@ export function codingIdle(node: NodeView, now: number) {
     (!node.power || node.power === "running") && !node.answerCheck && !recentWork(node, now);
 }
 
+export const WARNING_LABEL = "С предупреждение";
+
 export function nodeStatusText(node: NodeView, now: number) {
   const state = stateOf(node, now);
-  return codingIdle(node, now) ? "В покой" : state === "ok" && (node.issues || node.advisory) ? "С предупреждение"
+  return codingIdle(node, now) ? "В покой" : state === "ok" && (node.issues || node.advisory) ? WARNING_LABEL
     : isActive(node, now) ? ACTIVE_LABEL : STATE_LABEL[state];
 }
 
@@ -210,14 +212,14 @@ export function verdict(nodes: NodeView[], now: number, doubt: string | null): s
 }
 
 /** The same answer in one or two words, for the header. Green only when nothing is in doubt. */
-export function headline(nodes: NodeView[], now: number, doubt: string | null): { tone: "problem" | "doubt" | "fine"; count: number | null; text: string } {
+export function headline(nodes: NodeView[], now: number, doubt: string | null): { tone: "problem" | "warning" | "doubt" | "fine"; count: number | null; text: string } {
   const { blocked, snoozed, stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
-  if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "критична" : "критични" };
+  if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "проблем" : "проблема" };
   if (doubt || notConnected.length === nodes.length) return { tone: "doubt", count: null, text: "Неясно" };
   if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: unconfirmed.length ? "неясни" : "без данни" };
   // Quiet is not fixed.
   if (snoozed.length > 0) return { tone: "doubt", count: snoozed.length, text: "заглушени" };
-  if (withIssues.length) return { tone: "doubt", count: withIssues.length, text: "за преглед" };
+  if (withIssues.length) return { tone: "warning", count: withIssues.length, text: withIssues.length === 1 ? "предупреждение" : "предупреждения" };
   if (stopped.length) return { tone: "doubt", count: stopped.length, text: stopped.length === 1 ? "спрян" : "спрени" };
   return { tone: "fine", count: null, text: "Наред" };
 }

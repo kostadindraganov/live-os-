@@ -36,7 +36,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   return (
     <section ref={ref} aria-labelledby="attention-title" data-critical={blocked.length} className="sheet p-6">
       <h2 id="attention-title" tabIndex={-1} className="flex scroll-mt-4 items-center gap-3 text-2xl font-bold outline-none">
-        <span>Критични грешки {blocked.length > 0 && <span className="num ml-1 inline-grid min-w-8 place-items-center rounded-full bg-blocked px-2 text-white">{blocked.length}</span>}</span>
+        <span>Проблеми {blocked.length > 0 && <span className="num ml-1 inline-grid min-w-8 place-items-center rounded-full bg-blocked px-2 text-white">{blocked.length}</span>}</span>
       </h2>
       {rest + notes.length > 0 && <p className="mt-2 text-soft tabular-nums" data-other-states>Отделно: {([
         ["непотвърдени", unconfirmed], ["стари данни", stale], ["спрени", stopped], ["заглушени", snoozed],
@@ -46,9 +46,9 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
         <p className="mt-4 text-lg text-soft">
           {doubt ? `${doubt}. Не знаем дали нещо чака.`
             : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
-            : snoozed.length > 0 ? `Няма нови критични грешки. Заглушени: ${snoozed.length}.`
-            : unknown.length > 0 ? "Няма потвърдени критични грешки. Някои състояния са неизвестни."
-            : rest || notes.length ? "Няма потвърдени критични грешки."
+            : snoozed.length > 0 ? `Няма нови проблеми. Заглушени: ${snoozed.length}.`
+            : unknown.length > 0 ? "Няма потвърдени проблеми. Някои състояния са неизвестни."
+            : rest || notes.length ? "Няма потвърдени проблеми."
             : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
         </p>
       ) : (

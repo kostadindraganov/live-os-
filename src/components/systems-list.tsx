@@ -72,7 +72,7 @@ export function SystemsList() {
       <input type="search" aria-label="Търси във всички системи" placeholder="Система, агент, машина или роля"
         className="mt-4 min-h-12 w-full rounded-xl border border-edge bg-white px-3 text-base" value={query} onChange={(e) => setQuery(e.target.value)} />
       <select aria-label="Филтър на системите" className="mt-2 min-h-12 w-full rounded-xl border border-edge bg-white px-3" value={filter} onChange={e => setFilter(e.target.value)}>
-        <option value="all">Всички системи и фигури</option><option value="blocked">Критични грешки</option>
+        <option value="all">Всички системи и фигури</option><option value="blocked">Проблеми</option>
         <option value="ok">Изправни</option><option value="warning">С предупреждения</option>
         <option value="unknown">Непотвърдени</option><option value="stale">Стари данни</option>
         <option value="stopped">Спрени</option><option value="hidden">Скрити от картата</option>

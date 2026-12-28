@@ -229,7 +229,7 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
 /* The width is given: otherwise a least height would also make the map wider, through its ratio. */
 .map-stage { isolation: isolate; }
 .map { container-type: inline-size; position: relative; z-index: 0; isolation: isolate; width: 100%; }
-.map > svg { pointer-events: none; }
+.map > svg { pointer-events: none; z-index: -1; }
 .map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
 .map-node[data-core="true"] { --w: 32.5cqw; }
 .map-node[data-node="ops-scripts"] { --w: 18.2cqw; }
@@ -258,10 +258,11 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
   max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
 }
-.map-unit .mcp-name { -webkit-line-clamp: 3; }
+.map-unit .mcp-name { width: 100%; -webkit-line-clamp: 5; }
+.map-warning { position: absolute; right: 4%; top: calc(var(--w) * -.25); }
 .map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
 /* The moving line and the road both pass behind a solid label, not between its letters. */
-.map-node:not(.map-unit) .map-label, #garage-total {
+.map-node:not(.map-unit) .map-label, .map-unit .mcp-name {
   position: relative; z-index: 1; background: #f6f8fb; border-radius: .35rem;
   box-shadow: 0 0 0 2px #f6f8fb;
 }

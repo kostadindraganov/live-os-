@@ -62,7 +62,7 @@ test("two visits: real changes, pending and blocked now; sidebar focus and a rea
   await expect(button).toHaveAttribute("aria-expanded", "true");
   const sidebar = page.getByTestId("briefing");
   await expect(sidebar).toContainText("Справка към");
-  await expect(sidebar.locator("[data-brief-diagnosis]")).toContainText("Критични: 2");
+  await expect(sidebar.locator("[data-brief-diagnosis]")).toContainText("Проблеми: 2");
   await expect(sidebar).toContainText("края на периода");
   await expect(sidebar.getByRole("button", { name: /Archestra/ })).toHaveCount(1);
   await expect(page.locator("#brief-title")).toBeFocused();

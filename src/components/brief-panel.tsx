@@ -35,7 +35,7 @@ export function BriefPanel({ report, offline, close, select }: {
       {d && <div className="mt-4 rounded-lg border border-edge p-3 tabular-nums" data-brief-diagnosis>
         <p className="font-semibold">{offline || isStale(d.at, now) ? "Последна справка" : "Диагностика"} · {clock.format(Date.parse(d.at))}</p>
         {d.limited && <p>Само за прочетените записи:</p>}
-        <p>Критични: {d.critical} · Непотвърдени: {d.unconfirmed}</p>
+        <p>Проблеми: {d.critical} · Непотвърдени: {d.unconfirmed}</p>
         <p>Стари данни: {d.stale} · Спрени: {d.stopped}</p>
         <p>Изправни: {bgNumber.format(d.healthy)}</p>
         <Link className="inline-flex min-h-11 items-center font-semibold underline" href="/channels/diagnostics">Към диагностиката</Link>

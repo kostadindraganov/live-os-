@@ -61,7 +61,7 @@ export function makeBriefing({ visit, status, feed, approvals }: BriefInput, now
     if (summary.unknown.some(person)) missing.push("Има непрочетени данни за агентите.");
     for (const agent of [false, true]) {
       const rows = summary.blocked.filter(n => person(n) === agent).map(n => ({ label: n.label, nodeId: n.id, time: n.observedAt! }));
-      if (rows.length) groups.push({ title: agent ? "Блокирани агенти сега" : "Други критични проблеми сега", limited, rows });
+      if (rows.length) groups.push({ title: agent ? "Блокирани агенти сега" : "Други проблеми сега", limited, rows });
     }
   }
   if (recovered.length) groups.push({ title: "Оправени проблеми", limited: historyLimited, rows: recovered.map(row), path: "/channels/diagnostics" });
@@ -73,7 +73,7 @@ export function makeBriefing({ visit, status, feed, approvals }: BriefInput, now
   const done = work?.tasks.filter((t) => t.status === "done" && t.completedAt && between(t.completedAt)) ?? [];
   if (done.length) groups.push({ title: "Завършени задачи", limited: work!.partial || behind(work!.generatedAt), rows: done.map((t) => ({ label: `${t.id} · ${t.title}`, time: t.completedAt! })) });
   const first = groups[0];
-  const lead = !problems.length && diagnosis?.critical ? `Критични сега: ${limited ? "поне " : ""}${diagnosis.critical}`
+  const lead = !problems.length && diagnosis?.critical ? `Проблеми сега: ${limited ? "поне " : ""}${diagnosis.critical}`
     : first ? `${first.title}: ${first.limited ? "поне " : ""}${first.rows.length}`
     : since === null ? "Първо влизане" : missing.length ? "Непълни данни" : "Нищо ново";
   return { since, opened, at: now, lead, groups, missing, diagnosis,

@@ -20,5 +20,5 @@ test("he makes an alarm quiet, it leaves the red count, waits in the list, and c
   await page.locator('[data-trouble="snoozed"] summary').click();
   await page.locator('[data-trouble="snoozed"]').getByRole("link", { name: /Coolify/ }).click();
   await page.locator("[data-remind]").getByRole("button", { name: "Върни я сега" }).click();
-  await expect(page.locator("[data-problems]")).toHaveText("1критична");
+  await expect(page.locator("[data-problems]")).toHaveText("1проблем");
 });
