@@ -254,10 +254,11 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
             {linked.map((other) => {
               const view = factoryView(tree, other, now);
               const state = view?.mark ?? stateOf(other, now);
+              const partial = !view && state === "ok" && !!other.advisory && (other.id === "brain" || other.id === "omnigraph");
               return <li key={other.id}>
                 <button type="button" onClick={() => onSelect(other.id)} className="btn btn-plain !px-3 !text-base">
-                  <StateMark state={state} active={view?.working ?? isActive(other, now)} /> {other.label}
-                  <span className={view ? "text-soft" : "sr-only"}>, {view?.label ?? nodeStatusText(other, now)}</span>
+                  <StateMark state={state} active={view?.working ?? isActive(other, now)} warning={partial} /> {other.label}
+                  <span className={view || partial ? "text-soft" : "sr-only"}>, {partial ? "Частични данни" : view?.label ?? nodeStatusText(other, now)}</span>
                   {other.mapHidden && <span className="text-soft">· скрито от картата</span>}
                 </button>
               </li>;

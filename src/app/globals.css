@@ -121,9 +121,10 @@ aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6re
   .coding-back { position: sticky; top: 0; z-index: 1; width: 100%; padding-block: .75rem; background: white; }
 }
 
-/* Keep the bottom control clear of the balance, including the single-column tablet layout. */
+/* Keep the control below open details in the single-column phone and tablet layout. */
 @media (max-width: 63.99rem) {
-  #main:has([data-testid="supplies"]) + [data-float-stack] {
+  #main:has([data-testid="supplies"]) + [data-float-stack],
+  #main:has([data-testid="node-panel"]) + [data-float-stack] {
     position: static;
     margin: -9rem 1rem calc(5rem + env(safe-area-inset-bottom));
   }
@@ -148,7 +149,10 @@ aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6re
   #main:has([data-map-folded="false"]) + [data-float-stack] [data-chat-launcher] > span { @apply sr-only; }
 }
 @media (min-width: 64rem) {
-  #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] { padding-inline: 1rem !important; }
+  /* Important utilities outrank unlayered important rules; keep this in their layer. */
+  @layer utilities {
+    #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] { padding-inline: 1rem !important; }
+  }
   #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] > span { @apply sr-only; }
 }
 
