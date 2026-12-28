@@ -28,7 +28,8 @@ function Line({ item }: { item: Judged }) {
             <span className="block font-semibold break-words">{supply.label}</span>
             <span className={`block break-words ${tone === "problem" ? "font-semibold text-blocked-deep" : tone === "soon" ? "font-semibold text-ink" : "text-soft"}`}><Num>{text}</Num></span>
             {supply.checkedAt && old && <span className="block font-semibold text-soft">Стара проверка · {ageText(supply.checkedAt, now)}</span>}
-            {share !== null && <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-hollow shadow-[inset_0_0_0_1px_var(--color-edge)]">
+            {share !== null && <span aria-hidden="true" className="mt-2 block h-2 overflow-hidden rounded-full bg-hollow shadow-[inset_0_0_0_1px_var(--color-edge)]"
+              >
               <span className="block h-full rounded-full" style={{ width: `${share * 100}%`, background: tone === "problem" ? PROBLEM : color }} />
             </span>}
           </span>
@@ -51,8 +52,11 @@ export function SuppliesPanel({ close }: { close: () => void }) {
   const supplies = useLive((s) => s.status.supplies);
   const now = useLive((s) => s.now);
   const { rows, missing } = judgeAll(supplies, now);
-  const near = rows.filter((r) => r.tone === "problem" || r.tone === "soon");
-  const rest = rows.filter((r) => r.tone === "fine" || r.tone === "unread");
+  // „Скоро“ is only a real future deadline, nearest first. An expired date, a paid tier or an empty
+  // balance is a problem to read below, never something that is still ahead of him.
+  const upcoming = (r: Judged) => (r.tone === "problem" || r.tone === "soon") && r.days !== null && r.days >= 0;
+  const near = rows.filter(upcoming).sort((a, b) => a.days! - b.days! || a.supply.label.localeCompare(b.supply.label, "bg"));
+  const rest = rows.filter((r) => !upcoming(r));
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
@@ -76,12 +80,4 @@ export function SuppliesPanel({ close }: { close: () => void }) {
       </>}
       {supplies && missing.length > 0 && (
         <div className="mt-6 border-t border-edge pt-4" data-missing={missing.join(" ")}>
-          <h3 className="text-xl font-bold">Не се чете</h3>
-          <p className="mt-1 text-lg">{missing.map((k) => SUPPLY_LABEL[k]).join(", ")}.</p>
-          <p className="mt-1 text-soft">{supplies.file === "ok" ? "Проверката на ops-scripts още не ги записва." : supplies.file === "missing" ? "На ops-scripts още няма проверка, която да ги записва." : "Файлът от проверката на ops-scripts е повреден."}</p>
-        </div>
-      )}
-      {!!supplies?.rejected && <p className="mt-4 text-soft">Записи, които не се четат: <span className="num">{supplies.rejected}</span>.</p>}
-    </section>
-  );
-}
+          <h3 class="

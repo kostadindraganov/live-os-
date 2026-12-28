@@ -70,7 +70,9 @@ function journal(raw: unknown, history: History, now: number, day: string): Grap
   for (const r of overlap < 0 ? receipts : receipts.slice(0, overlap)) {
     if (r.day >= first && r.day <= day) values.set(r.day, (values.get(r.day) ?? 0) + 1);
   }
-  const cut = extend ? previous.incompleteThrough : more ? oldest?.day : undefined;
+  // The cut is only the tail this page cannot reach. Never carry an old cut forward: once the page
+  // reaches back past the week, the daily totals are complete again and must not stay "partial".
+  const cut = more ? oldest?.day : undefined;
   const days = [...values].map(([day, count]) => ({ day, count }));
   history.journal = { days, head: head?.id, incompleteThrough: cut };
   return {
