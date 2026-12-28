@@ -199,7 +199,8 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
     : state === "ok" && blocked > 0 && node.id !== "coolify" ? blockedInsideText(blocked)
     : unit ? state === "ok" ? <UnitFacts toolsCount={node.toolsCount} warning={!!(node.issues || node.advisory)} /> : `MCP: ${STATE_LABEL[state]}`
     : node.id === "coolify" ? `Система: ${nodeStatusText(node, now)}`
-    : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Частични данни" : "За преглед"
+    // The service answers, so say so. The advisory note and the warning icon carry the partial catalogue.
+    : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Отговаря" : "За преглед"
     : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
     : state === actual ? nodeStatusText(node, now) : STATE_LABEL[state];
