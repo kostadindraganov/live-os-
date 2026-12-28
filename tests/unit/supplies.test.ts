@@ -18,6 +18,8 @@ describe("what one row may claim", () => {
     expect(say({ kind: "bonus", expiresAt: "2027-01-02T23:59:59+02:00" })).toEqual(["soon", "Остават 8 дни"]);
     expect(say({ kind: "bonus", expiresAt: iso(T0 + 1.5 * DAY) })).toEqual(["soon", "Остават 1 ден"]);
     expect(say({ expiresAt: iso(T0 + 3_600_000) })).toEqual(["soon", "Изтича днес"]);
+    // QA #254: T0 is 22:00 in Sofia, so three hours later is already the next calendar day, not "днес".
+    expect(say({ kind: "bonus", expiresAt: iso(T0 + 3 * 3_600_000) })).toEqual(["soon", "Остават 1 ден"]);
     expect(say({ expiresAt: iso(T0 - 1) })).toEqual(["problem", "Изтече"]);
     expect(say({ kind: "subscription", renews: true, expiresAt: iso(T0 + 30.5 * DAY) })).toEqual(["fine", "Подновява се след 30 дни"]);
     expect(say({ kind: "subscription", renews: true, expiresAt: iso(T0 + 5.5 * DAY) })).toEqual(["soon", "Подновява се след 5 дни"]);
