@@ -23,6 +23,10 @@ export interface Audit {
 }
 const date = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "2-digit", month: "2-digit", year: "numeric" });
 export const auditDate = (iso: string) => date.format(Date.parse(iso)).replace(/\s*г\.$/, "");
+export function auditAge(iso: string, now: number): string | null {
+  const days = Math.floor((now - Date.parse(iso)) / 86_400_000);
+  return days >= 1 ? `преди ${days} ${days === 1 ? "ден" : "дни"}` : null;
+}
 export const oldAudit = (audit: Audit | null | undefined, now: number) =>
   !!audit && now - Date.parse(audit.auditedAt) > audit.staleAfterHours * 3600_000;
 /** Kostadin's scale: under 5 red, from 5 yellow, from 7 to 8 it turns into green, from 8 green. */
