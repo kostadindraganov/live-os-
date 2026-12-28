@@ -65,8 +65,8 @@ export function ChatDock() {
   return (
     <>
       <div className="float-stack" data-float-stack>
-      <button ref={button} data-chat-launcher type="button" aria-expanded={open} onClick={() => store.setState(OPENED)}
-        className={`btn btn-ask h-14 min-w-14 !rounded-full !px-4 ring-3 ring-white lg:!px-6 ${open ? "invisible" : ""}`}>
+      <button ref={button} data-chat-launcher type="button" aria-expanded={open} onClick={() => { if (!open) store.setState(OPENED); }}
+        className="btn btn-ask h-14 min-w-14 !rounded-full !px-4 ring-3 ring-white lg:!px-6">
         <MessagesSquare aria-hidden="true" className="size-6" />
         <span className={unread ? "" : "max-lg:sr-only"}>{unread ? "Нов отговор" : "Чат"}</span>
       </button>
