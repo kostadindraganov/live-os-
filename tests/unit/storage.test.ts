@@ -50,15 +50,24 @@ it("an unavailable bank list is not a genuine zero", () => {
   expect(view("brain", brainInventory({ error: hidden, banks: [] })).summary).toMatchObject({ status: "unreadable", count: null });
 });
 
-it("a confirmed-absent optional catalogue is neutral, an incomplete scan still warns", () => {
-  const absent = Object.assign(new Error("Metadata catalogue not exposed"), { complete: true });
-  const incomplete = Object.assign(new Error("Metadata catalogue not exposed"), { complete: false });
-  expect(view("brain", brainInventory(absent)).summary).toMatchObject({ status: "ok", count: null });
-  expect(view("brain", brainInventory(incomplete)).summary).toMatchObject({ status: "unreadable", count: null });
-  const tables = { success: true, tables: [{ name: "docs", schema: "main", row_count: 23 }] };
-  expect(view("corpus", corpusInventory(tables, absent)).summary).toMatchObject({ status: "ok", count: null });
-  expect(view("corpus", corpusInventory(tables, incomplete)).summary).toMatchObject({ status: "partial", count: null });
-  expect(view("corpus", corpusInventory(undefined, absent)).summary).toMatchObject({ status: "unreadable", count: null });
+it("distinguishes confirmed absence from a failed or partial primary read without making up a count", () => {
+  const banks = { name: "Банки", count: null, items: [] };
+  const collections = { name: "Колекции", count: null, items: [] };
+  const tables = { name: "Таблици", count: 1, items: [{ name: "docs" }] };
+  for (const marker of [undefined, "not-exposed"] as const) {
+    expect(view("brain", { groups: [{ ...banks, gap: marker }] }).summary)
+      .toMatchObject({ status: "ok", count: null, catalogueCoverage: "not-exposed" });
+    const corpus = { ...collections, gap: marker };
+    expect(view("corpus", { groups: [corpus, tables] }).summary)
+      .toMatchObject({ status: "ok", count: null, catalogueCoverage: "not-exposed" });
+    const partial = view("corpus", { groups: [corpus, { ...tables, gap: "limited" }] });
+    expect(partial.summary).toMatchObject({ status: "partial", count: null, reason: expect.stringContaining("частичен") });
+    expect(partial.summary.catalogueCoverage).toBeUndefined();
+    expect(view("corpus", { groups: [corpus] }).summary).toMatchObject({ status: "unreadable", count: null });
+  }
+  expect(view("brain", { groups: [{ ...banks, count: 0 }] }).summary)
+    .toMatchObject({ status: "ok", count: 0, catalogueCoverage: "readable" });
+  expect(view("brain", { groups: [], gap: "banks" }).summary.catalogueCoverage).toBeUndefined();
 });
 
 it("keeps collections separate from tables and reads only metadata for banks, graphs and Register bases", () => {
@@ -147,4 +156,3 @@ it("explains a count-only vault projection without filling in missing categories
   expect(panel.groups[0]?.items).toEqual([]);
   expect(JSON.stringify(panel)).not.toContain(hidden);
 });
-

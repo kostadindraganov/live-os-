@@ -762,15 +762,18 @@ export async function callEach(t: Target, calls: ToolCall[], signal?: AbortSigna
   // catalogue tools sit on a later page. The scan stops as soon as every needed tool is
   // advertised; never call a tool that wasn't advertised or retain the catalogue itself.
   const cursors = new Set<string>();
-  let cursor: string | undefined, complete = false;
+  let cursor: string | undefined, complete = false, validPages = true;
   let listError: unknown;
   for (let page = 0; need.size && page < 4; page++) {
     try {
       const list = await send(-1 - page, "tools/list", cursor ? { cursor } : {});
-      if (!Array.isArray(list?.tools)) break;
-      for (const tool of list.tools) if (isObject(tool) && typeof tool.name === "string") need.delete(tool.name);
+      if (list?.isError === true || !Array.isArray(list?.tools)) break;
+      for (const tool of list.tools) {
+        if (isObject(tool) && typeof tool.name === "string" && tool.name.trim()) need.delete(tool.name);
+        else validPages = false;
+      }
       const next = list.nextCursor;
-      if (next == null || next === "") { complete = true; break; }
+      if (next == null || next === "") { complete = validPages; break; }
       if (typeof next !== "string" || next.length > 2048 || cursors.has(next)) break;
       cursors.add(next);
       cursor = next;
@@ -970,19 +973,24 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     { name: "duckdb_corpus_read__list_collections", onlyIfListed: true },
   ];
   const [docs, tags, workspaces, tables, graphs, vaults, nodHealth, bots, credentials, banks, collections] = await callEach(gateway, calls);
+  const ok = (v: unknown): v is Json => isObject(v) && !(v instanceof Error);
+  const absent = (v: unknown) => v instanceof UnlistedTool && v.complete;
+  const docsOk = ok(docs) && !docs.error && docs.success !== false && (Array.isArray(docs.items) || count(docs.total) !== undefined);
+  const tableReply = ok(tables) && tables.success === true ? tables : undefined;
+  const corpusTables = catalogue(tableReply, "tables");
+  const corpusCollections = corpusTables && Array.isArray(tableReply?.collections) ? tableReply.collections : collections;
   const storage: Reading["storage"] = {
-    brain: brainInventory(banks), omnigraph: graphInventory(graphs), vault: vaultInventory(credentials),
-    corpus: corpusInventory(tables, isObject(tables) && Array.isArray(tables.collections) ? tables.collections : collections),
+    brain: brainInventory(banks, absent(banks) && docsOk), omnigraph: graphInventory(graphs), vault: vaultInventory(credentials),
+    corpus: corpusInventory(tables, corpusCollections, absent(corpusCollections)),
     register: { groups: [], gap: "unreadable" },
   };
-  const ok = (v: unknown): v is Json => isObject(v) && !(v instanceof Error);
   const failed = (what: string): PillarReading => ({
     state: "blocked",
     blockedBy: "archestra",
     blockedReason: `${what} не се чете през Archestra в момента.`,
   });
 
-  const brain: PillarReading = ok(docs)
+  const brain: PillarReading = docsOk
     ? { state: "ok", stats: [...stat("Документи", docs.total), ...(ok(tags) ? stat("Тагове", tags.total) : [])] }
     : failed("Brain");
 
@@ -1017,7 +1025,6 @@ export async function pillars(t: Target, gatewaySlug: string): Promise<Reading> 
     }
   }
 
-  const corpusTables = ok(tables) && tables.success === true ? catalogue(tables, "tables") : undefined;
   const corpus: PillarReading = corpusTables
     ? {
         state: "ok",

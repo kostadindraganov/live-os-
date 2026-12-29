@@ -6,6 +6,7 @@ import type { FeedItem, NodeView } from "@/lib/contract";
 import { stopTimeline } from "@/lib/incident-note";
 import { headline, summarize, verdict } from "@/lib/state";
 import { withStatusNotes } from "@/server/status-notes";
+import { readStorage } from "@/server/storage";
 import { describe as brief } from "@/server/chat/briefing";
 
 const now = Date.parse("2026-12-27T20:00:00Z");
@@ -31,6 +32,21 @@ it("counts only fresh, clean nodes; a partial catalogue and a healthy MCP are in
   expect(summarize(nodes, now + 181_000).healthy).toHaveLength(0);
   const full = withStatusNotes([node("brain")], { brain: { checkedAt: ago(0), groups: [{ name: "Банки", count: 0, items: [] }] } }, null, "mock", source, now);
   expect(summarize(full, now).healthy).toHaveLength(1);
+});
+
+it("passes measured catalogue coverage to the map without inventing a permissions scope or changing the number of problems", () => {
+  const nodes = [node("brain"), node("corpus"), node("coolify", { state: "blocked" })];
+  const storage = readStorage({
+    brain: { checkedAt: ago(0), groups: [{ name: "Банки", count: null, items: [] }] },
+    corpus: { checkedAt: ago(0), groups: [{ name: "Колекции", count: 0, items: [] }] },
+  }, now);
+  const notes = withStatusNotes(nodes, storage, null, "live", source, now);
+  expect(notes.map(n => n.catalogueCoverage)).toEqual(["not-exposed", "readable", undefined]);
+  expect(notes.slice(0, 2).every(n => n.scope === undefined && n.advisory === undefined)).toBe(true);
+  expect(headline(notes, now, null)).toMatchObject({ tone: "problem", count: 1 });
+  const stale = { ...storage, brain: { ...storage.brain!, checkedAt: ago(1) } };
+  expect(withStatusNotes(nodes, stale, null, "live", source, now)[0]).toMatchObject({ advisory: expect.stringContaining("няма свежи данни") });
+  expect(withStatusNotes(nodes, stale, null, "live", source, now)[0]?.catalogueCoverage).toBeUndefined();
 });
 
 it("does not warn for stale or empty graphs but still warns for partial measurements", () => {

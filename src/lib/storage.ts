@@ -6,6 +6,12 @@ export type StorageRoot = typeof STORAGE_ROOTS[number];
 export type StorageStatus = "ok" | "partial" | "unreadable" | "stale";
 export const STORAGE_GAPS = ["denied", "unreachable", "unreadable", "limited", "hidden", "unavailable", "collections", "banks", "volumes", "not-exposed"] as const;
 export type StorageGap = typeof STORAGE_GAPS[number];
+export const CATALOGUE_SCOPE = {
+  readable: ["Каталогът се чете", "Каталогът се чете през тази връзка"],
+  "not-exposed": ["Основни данни", "Основните данни се четат; каталогът не се предлага през тази връзка"],
+} as const;
+/** What this read covered, not the organization/team/personal permissions of a node. */
+export type CatalogueCoverage = keyof typeof CATALOGUE_SCOPE;
 
 export interface StorageItem {
   name: string;
@@ -54,6 +60,7 @@ export interface StorageView {
   serverNow: string;
   summary: {
     status: StorageStatus; reason: string | null; about: string; source: string; checkedAt: string | null;
+    catalogueCoverage?: CatalogueCoverage;
     count: number | null; unit: string; sizeBytes: number | null; capacityBytes: number | null; updatedAt: string | null;
     missing: Partial<Record<"count" | "sizeBytes" | "capacityBytes" | "updatedAt", string>>;
   };

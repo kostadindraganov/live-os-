@@ -43,8 +43,12 @@ export function withStatusNotes(nodes: NodeView[], storage: StorageSnapshot, bac
     let advisory: string | undefined;
     if (node.id === "archestra") advisory = hubNote(descendants(tree, node.id), backups, now);
     else if (node.id === "ninerouter") advisory = routerNote(node, descendants(tree, node.id), now);
-    else if (["brain", "omnigraph", "register", "corpus", "coolify"].includes(node.id))
-      advisory = catalogueNote(node.id, storageView(storage, node.id, mode, source, now), now);
+    else if (["brain", "omnigraph", "register", "corpus", "coolify"].includes(node.id)) {
+      const view = storageView(storage, node.id, mode, source, now);
+      const { catalogueCoverage } = view.summary;
+      if (catalogueCoverage) return { ...node, catalogueCoverage };
+      advisory = catalogueNote(node.id, view, now);
+    }
     return advisory ? { ...node, advisory } : node;
   });
 }

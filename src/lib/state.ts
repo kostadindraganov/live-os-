@@ -134,9 +134,15 @@ export function mapAncestor(tree: Tree, id: string): NodeView | undefined {
   return node;
 }
 
+/** Placement is independent of health. A parked MCP can also be hidden in settings. */
+export function mcpPlacement(tree: Tree, node: NodeView) {
+  if (node.mapHidden || (node.garageId && tree.byId.get(node.garageId)?.mapHidden)) return "hidden";
+  return node.garageId ? "garage" : "map";
+}
+
 /** Stable positions: a change of health or activity never reorders the dock. */
 export function dockOrder(tree: Tree): NodeView[] {
-  return (tree.children.get("archestra") ?? []).filter((n) => isUnit(n) && !n.garageId && !n.mapHidden)
+  return (tree.children.get("archestra") ?? []).filter((n) => isUnit(n) && mcpPlacement(tree, n) === "map")
     .toSorted((a, b) => a.id.localeCompare(b.id));
 }
 

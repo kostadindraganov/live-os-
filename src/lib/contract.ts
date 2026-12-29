@@ -3,6 +3,7 @@ import type { AgentWeeks } from "./agent-week";
 import type { Audit } from "./scores";
 import type { ProblemStatus } from "./repair";
 import type { Supplies } from "./supplies";
+import type { CatalogueCoverage } from "./storage";
 import { PILLARS, isPillar } from "./pillars";
 
 /**
@@ -202,6 +203,8 @@ export interface NodeView extends Omit<SourceNode, "observedAt"> {
   mapHidden?: true;
   /** Derived by this site, not by the sender. A reachable service may have incomplete data. */
   advisory?: string;
+  /** Validated Brain/Corpus read; never substitutes for permission scope or service health. */
+  catalogueCoverage?: CatalogueCoverage;
   cause?: { root: string; via: string; until: number };
   /** He knows about this problem and asked for quiet until then. */
   snoozedUntil?: number;

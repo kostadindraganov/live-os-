@@ -27,6 +27,12 @@ const list = z.object({ name: label, nodeId: z.string().optional(), count: numbe
   items: z.array(item).max(240) });
 const inventory = z.object({ checkedAt: timestamp, groups: z.array(list).max(32), gap: z.enum(STORAGE_GAPS).optional() });
 
+/** The deployed collector (#100) omits the gap for a confirmed-absent catalogue after a successful primary read. */
+function catalogueAbsent(root: StorageRoot, group: StorageList | undefined) {
+  const name = root === "brain" ? "Банки" : root === "corpus" ? "Колекции" : undefined;
+  return group && group.name === name && !group.nodeId && group.count === null && !group.items.length && (!group.gap || group.gap === "not-exposed");
+}
+
 /** Never trust a legacy note-level inventory. Reconstruct Baalda from the current, validated folder rows only. */
 function baaldaFolders(nodes: ReadonlyMap<string, SourceNode>): StorageSnapshot["baalda"] {
   const pillar = nodes.get("baalda");
@@ -78,9 +84,14 @@ export function readStorage(raw: unknown, latest: number, nodes: ReadonlyMap<str
     if (!parsed.success || Date.parse(parsed.data.checkedAt) > latest + MAX_CLOCK_SKEW_MS) continue;
     const { groups, gap } = parsed.data;
     const checked = Math.min(latest, Date.parse(parsed.data.checkedAt));
-    if (groups.flatMap(g => g.items).length > 240 || groups.some(g => (g.nodeId && storageRoot(g.nodeId) !== root) ||
-        (g.count !== null && g.count < g.items.length) || (!g.gap && g.count !== g.items.length) ||
-        g.items.some(i => (i.nodeId && storageRoot(i.nodeId) !== root) || (i.updatedAt && Date.parse(i.updatedAt) > checked + MAX_CLOCK_SKEW_MS)))) continue;
+    const optionalCatalogue = root === "brain" ? "Банки" : root === "corpus" ? "Колекции" : undefined;
+    if (groups.flatMap(g => g.items).length > 240 || groups.some((g, index) => {
+      // After a successful primary read, an unadvertised catalogue can have no names or total without a gap.
+      const noCount = index === 0 && g.name === optionalCatalogue && !g.nodeId && g.count === null && !g.items.length;
+      return (g.nodeId && storageRoot(g.nodeId) !== root) || (g.count !== null && g.count < g.items.length) ||
+        (!g.gap && g.count !== g.items.length && !noCount) ||
+        g.items.some(i => (i.nodeId && storageRoot(i.nodeId) !== root) || (i.updatedAt && Date.parse(i.updatedAt) > checked + MAX_CLOCK_SKEW_MS));
+    })) continue;
     // An empty group list is not an explicit empty bank/collection/volume list.
     if (!gap && !groups.length && (root === "brain" || root === "corpus" || root === "coolify")) continue;
     if (root === "vault") {
@@ -92,6 +103,9 @@ export function readStorage(raw: unknown, latest: number, nodes: ReadonlyMap<str
         g.items = visible;
       }
     }
+    const absent = catalogueAbsent(root, groups[0]);
+    if ((absent && root === "corpus" && groups[1]?.name !== "Таблици") || gap === "not-exposed" ||
+        groups.some((g, index) => g.gap === "not-exposed" && !(index === 0 && absent))) continue;
     out[root] = { checkedAt: new Date(checked).toISOString(), groups, gap };
     if (root === "omnigraph") {
       const pillar = nodes.get(root);
@@ -133,7 +147,7 @@ const WHY: Record<StorageGap, string> = {
   hidden: "Някои имена липсват или не са безопасни за показване.", unavailable: "Не се чете: липсват данни за това хранилище.",
   collections: "Колекциите не се четат през този достъп до Corpus.", banks: "Списъкът с банки не е достъпен през този вход на Hindsight.",
   volumes: "Не се четат томове. Нужен е достъп само до метаданните в Coolify.",
-  "not-exposed": "Каталогът не се предлага през този достъп. Услугата се чете по другите проверки.",
+  "not-exposed": "Каталогът не се предлага през тази връзка. Основните данни се четат.",
 };
 const status = (gap: StorageGap | undefined, readable: boolean): StorageStatus => !gap || gap === "not-exposed" ? "ok" : readable ? "partial" : "unreadable";
 const usable = (g: StorageList) => g.count !== null || !!g.items.length;
@@ -208,11 +222,16 @@ export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode
   }));
   // A table list is useful but is not evidence of how many logical collections exist.
   const primary = root === "corpus" && nodeId === root ? groups.slice(0, 1) : groups;
-  const groupGap = groups.find(g => g.gap)?.gap;
+  // An unadvertised optional list must not mask a real gap in the required read (e.g. a partial table list).
+  const groupGap = groups.find(g => g.gap && g.gap !== "not-exposed")?.gap;
   const gap = nodeId !== root ? groupGap : groups.some(usable) ? read.gap ?? groupGap : groupGap ?? read.gap;
+  const absent = nodeId === root && catalogueAbsent(root, primary[0]);
   if (!selectedItem && !(nodeId === root && read.gap)) summary.count = primary.length ? sum(primary.map(g => g.count)) : 0;
   summary.status = status(gap, groups.some(usable));
-  summary.reason = gap ? WHY[gap] : summary.count === null ? "Източникът не подава брой." : null;
+  if (nodeId === root && (root === "brain" || root === "corpus") && summary.status === "ok") {
+    summary.catalogueCoverage = absent ? "not-exposed" : "readable";
+  }
+  summary.reason = gap ? WHY[gap] : primary[0]?.gap === "not-exposed" ? WHY["not-exposed"] : summary.count === null ? "Източникът не подава брой." : null;
   const items = primary.flatMap(g => g.items);
   if (!gap && items.length) {
     summary.sizeBytes = sum(items.map(i => i.sizeBytes));
@@ -229,4 +248,3 @@ export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode
   if (summary.updatedAt === null) summary.missing.updatedAt = "Няма потвърдена последна промяна.";
   return result;
 }
-

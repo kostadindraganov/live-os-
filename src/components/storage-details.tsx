@@ -152,8 +152,9 @@ export function StorageDetails({ id, view, rest, onSelect }: {
   const groups = view.groups.filter((g, i, list) => !(g.items.length === 1 && g.items[0]!.nodeId === id)
     && (!g.nodeId || list.findIndex((other) => other.nodeId === g.nodeId) === i));
   const unread = s.status === "unreadable" || s.status === "stale";
+  const notExposed = s.catalogueCoverage === "not-exposed";
   const main: [string, string | null | undefined, LucideIcon][] = [
-    [capital(s.unit), s.count === null ? "Не се чете" : count.format(s.count), Database],
+    [capital(s.unit), s.count === null ? notExposed ? "Не е предоставен брой" : "Не се чете" : count.format(s.count), Database],
     ["Заето място", s.sizeBytes === null ? null : s.capacityBytes ? `${sizeText(s.sizeBytes)} от ${sizeText(s.capacityBytes)}` : sizeText(s.sizeBytes), HardDrive],
     ["Последна промяна", s.updatedAt && ageText(s.updatedAt, now), History],
     ["Източник", s.source, FolderSearch],
@@ -163,12 +164,12 @@ export function StorageDetails({ id, view, rest, onSelect }: {
   return (
     <section aria-labelledby="storage-title" data-storage={s.status} className="mt-6">
       <h3 id="storage-title" className="text-xl font-bold">Какво пази</h3>
-      <p className={s.status === "unreadable" ? "mt-1 font-semibold text-blocked-deep" : "mt-1 text-soft"}>Каталог: {STORAGE_STATUS_LABEL[s.status]}</p>
+      <p className={s.status === "unreadable" ? "mt-1 font-semibold text-blocked-deep" : "mt-1 text-soft"}>Каталог: {notExposed ? "не се предлага през тази връзка" : STORAGE_STATUS_LABEL[s.status]}</p>
       <p className="mt-1 text-lg">{s.about}</p>
       {mode === "mock" && <p className="mt-2 font-semibold">Примерни данни, не живо измерване.</p>}
       {id !== "brain" && (unread || s.status === "partial") && <p className="mt-1 text-soft">{inventory
         ? "Връзката с услугата не потвърждава достъп до целия списък." : "Услугата и достъпът до данните се проверяват отделно."}</p>}
-      {s.reason && s.reason !== s.about && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
+      {!notExposed && s.reason && s.reason !== s.about && <p className="mt-3 flex gap-3 rounded-xl bg-hollow px-4 py-3"><TriangleAlert aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-soft" /><span>{s.reason}</span></p>}
       <dl className="mt-4 grid grid-cols-[minmax(0,1fr)_fit-content(60%)] gap-x-4 gap-y-3 text-lg">
         {main.map(([name, value, Icon]) => value && <div key={name} className="contents">
           <dt className="flex items-center gap-3 text-soft"><Icon aria-hidden="true" className="size-5 shrink-0 text-[color-mix(in_oklab,var(--glaze)_62%,#121a2c)]" />{name}</dt>

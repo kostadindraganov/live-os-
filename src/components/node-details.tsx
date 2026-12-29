@@ -11,7 +11,7 @@ import { codingStatus, factoryView } from "@/lib/coding";
 import { nextRunText } from "@/lib/scripts";
 import { issueLabel, measurementNote, metricText, unknownReason } from "@/lib/observation";
 import { catalogueNote } from "@/lib/service-notes";
-import { isStorageNode } from "@/lib/storage";
+import { CATALOGUE_SCOPE, isStorageNode } from "@/lib/storage";
 import { ACTIVE_LABEL, KIND_LABEL, ageText, descendants, isActive, nodeStatusText, scopeText, stateOf } from "@/lib/state";
 import { AgentScore } from "./score-panel";
 import { PILL } from "./channel-level";
@@ -93,6 +93,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   // A place that holds something tells itself what is inside, so its plain list is only for when that cannot be read.
   const stored = isStorageNode(node.id);
   const view = useStorageView(stored ? node.id : null);
+  const coverage = state === "ok" && (view === undefined ? node.catalogueCoverage : view?.summary.catalogueCoverage);
   const serviceOnly = ["brain", "register", "corpus", "coolify", "omnigraph"].includes(node.id);
   const advisory = state === "ok" && (serviceOnly && view !== undefined ? catalogueNote(node.id, view, now) ?? (node.id === "coolify" ? node.advisory : undefined) : node.advisory);
   const warning = advisory || (state === "ok" && (node.id === "ninerouter" || node.id === "coolify") && node.issues > 0 && `${issueLabel(node)}: ${node.issues}.`);
@@ -134,7 +135,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
     ["Инструменти", coding ? undefined : node.toolsCount !== undefined ? metricText(String(node.toolsCount)) : agent ? "Не се чете" : undefined, Wrench],
     ["Обхват", (node.id === "client/qm" || (node.kind === "client" && node.label.trim().toUpperCase() === "QM"))
       ? node.scope ? `${scopeText(node.scope)} · настройка на gateway, не проверка на права` : "Не е потвърден"
-      : scopeText(node.scope), Users],
+      : scopeText(node.scope) ?? (coverage ? CATALOGUE_SCOPE[coverage][1] : undefined), Users],
     [issueLabel(node), node.issues > 0 ? metricText(String(node.issues)) : undefined, TriangleAlert],
     ["Части вътре", !stored && inside.length > 0 ? String(inside.length) : undefined, Layers],
     ["С проблем вътре", blockedInside > 0 ? String(blockedInside) : undefined, OctagonX],
