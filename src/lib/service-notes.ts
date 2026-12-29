@@ -23,13 +23,3 @@ export function catalogueNote(id: string, view: StorageView | null, now: number)
   if (status === "partial") return "Отговаря частично: не се чете целият каталог.";
   return "Отговаря частично: каталогът не се чете.";
 }
-
-export const UNREADABLE = "Не се чете";
-
-type Stat = { label: string; value: string };
-
-/** One truthful state: a green "Отговаря" never stands next to counts that could not be read. */
-export function partialRead(id: string, view: StorageView | null | undefined, now: number, stats: readonly Stat[] | undefined): string | undefined {
-  const note = view !== undefined ? catalogueNote(id, view, now) : undefined;
-  if (note) return note;
-  if (stats?.some((s) => s.value.trim() === UNREADABLE
