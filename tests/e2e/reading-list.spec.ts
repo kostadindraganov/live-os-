@@ -101,9 +101,17 @@ test("an empty alert feed does not conceal a critical Coolify node or invent a N
 test("Coolify with a partial security check is a warning, not a current alarm", async ({ page }) => {
   await login(page, "", "/channels/alerts");
   const status = await (await page.request.get("/api/status")).json() as StatusView;
-  const coolify = { ...status.nodes.find(n => n.id === "coolify")!, state: "ok", issues: 1, advisory: "Непълна справка." };
-  await page.route("**/api/status", route => route.fulfill({ json: { ...status, nodes: [coolify] } }));
+  const coolify = status.nodes.find(n => n.id === "coolify")!;
+  // A mocked snapshot with the old serverNow loses to a real poll (applyStatus keeps only the newest),
+  // and a stale generatedAt hides the map problems. Answer every poll with a fresh snapshot instead.
+  await page.route("**/api/status", route => {
+    const at = new Date().toISOString();
+    return route.fulfill({ json: { ...status, serverNow: at, source: { ...status.source, generatedAt: at },
+      nodes: [{ ...coolify, state: "ok", issues: 1, advisory: "Непълна справка.", observedAt: at }] } });
+  });
+  const update = page.waitForResponse("**/api/status");
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+  await update;
   await expect(page.getByRole("link", { name: "Coolify · С предупреждение" })).toHaveAttribute("href", "/?node=coolify");
   await expect(page.getByRole("link", { name: /Проблеми сега:/ })).toHaveCount(0);
   await expect(page.locator("[data-problems]")).toHaveAttribute("data-problems", "warning");
