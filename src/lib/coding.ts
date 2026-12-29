@@ -30,7 +30,9 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
   const activeCount = members.filter((m) => m.working).length;
   const working = mark === "ok" && activeCount > 0;
-  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна" : state !== "ok" ? (state === "unknown" && node.id === "factory/codeden" && total && members.every(m => codingIdle(m.node, now)) ? "В покой" : STATE_LABEL[state])
+  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна" : state !== "ok"
+    ? (state === "unknown" && node.mapHidden ? "Скрито от картата"
+      : state === "unknown" && node.id === "factory/codeden" && total && members.every(m => codingIdle(m.node, now)) ? "В покой" : STATE_LABEL[state])
     : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" ? "В покой" : total === 1 ? "Свободен" : "Свободни";
   return { node, members, total, activeCount, problems, state, mark, working, label };
 }

@@ -14,8 +14,9 @@ import { StateTile } from "./tile";
 const day = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "long" });
 
 function unknownNote(tree: Tree, node: NodeView, now: number): string {
+  const hidden = node.mapHidden ? "Скрита от картата · " : "";
   const checked = node.observedAt && !isStale(node.observedAt, now) ? ` Проверка ${ageText(node.observedAt, now)}.` : "";
-  return `${where(tree, node)}${unknownReason(node, now)}${checked}`;
+  return `${hidden}${where(tree, node)}${unknownReason(node, now)}${checked}`;
 }
 
 /** A live fault keeps its node actions even if it has no message ID. */

@@ -86,7 +86,8 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
   const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 + workshopGap : 0;
   const fixed = plan.rows + workshop;
   let next = 0;
-  for (const id of ids) {
+  // Sort so overflow systems never reshuffle when the source changes array order between loads.
+  for (const id of [...ids].sort((a, b) => a.localeCompare(b))) {
     if (listOnly(id, showVault)) continue;
     const index = WORKSHOP.indexOf(id);
     if (index !== -1) {

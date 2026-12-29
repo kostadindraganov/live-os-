@@ -23,7 +23,7 @@ export function NodeRow({ node, note, children, opener, onSelect, prefix }: { no
         <span className="min-w-0 flex-1">
           <span className="block font-semibold break-words">{node.label}</span>
           {node.mapHidden && <span className="block text-soft">Скрита от картата</span>}
-          <span className="block text-soft">{prefix && `${prefix} · `}{note ?? nodeStatusText(node, now)}</span>
+          <span className="block text-soft">{prefix && `${prefix} · `}{note ?? (node.mapHidden && state === "unknown" ? "Скрита от картата" : nodeStatusText(node, now))}</span>
         </span>
         <ChevronRight aria-hidden="true" className="size-5 shrink-0 text-soft" />
       </button>

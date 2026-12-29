@@ -6,10 +6,12 @@ export const OPTIONS = {
   map: ["2d", "3d"],
   /** Seconds between two looks. The source itself is new once a minute, so more than that would only show older data. */
   poll: [30, 60],
+  /** Which tab opens in the profile settings menu. */
+  settingsTab: ["map", "board"],
 } as const;
 type Prefs = { [K in keyof typeof OPTIONS]: (typeof OPTIONS)[K][number] } & { bots: number };
 
-const DEFAULTS: Prefs = { map: "2d", poll: 30, bots: 1 };
+const DEFAULTS: Prefs = { map: "2d", poll: 30, settingsTab: "map", bots: 1 };
 const KEY = "liveos-prefs";
 const listeners = new Set<() => void>();
 let current: Prefs | null = null;
@@ -23,7 +25,7 @@ function read(): Prefs {
   const pick = <K extends keyof typeof OPTIONS>(name: K): Prefs[K] =>
     (OPTIONS[name] as readonly unknown[]).includes(saved[name]) ? saved[name] as Prefs[K] : DEFAULTS[name];
   const bots = typeof saved.bots === "number" && Number.isInteger(saved.bots) && saved.bots >= 0 && saved.bots <= 15 ? saved.bots : DEFAULTS.bots;
-  return (current = { map: pick("map"), poll: pick("poll"), bots });
+  return (current = { map: pick("map"), poll: pick("poll"), settingsTab: pick("settingsTab"), bots });
 }
 
 export function setPref<K extends keyof Prefs>(name: K, value: Prefs[K]): void {

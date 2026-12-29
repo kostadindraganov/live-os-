@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import { isTestApproval } from "@/lib/approvals";
+import { factoryView } from "@/lib/coding";
 import type { FeedItem, NodeView } from "@/lib/contract";
 import { dedupe } from "@/lib/dedupe";
 import { nextRunText } from "@/lib/scripts";
@@ -56,4 +57,14 @@ it("classifies only explicitly marked approvals as tests", () => {
   expect(check("[ТЕСТ] достъп")).toBe(true);
   expect(check("Test: request")).toBe(true);
   expect(check("Провери тестовете на production")).toBe(false);
+});
+
+it("labels a hidden unknown factory as hidden instead of unknown", () => {
+  const hiddenFactory = row({
+    id: "factory/marshal", parentId: null, kind: "system", factory: "marshal",
+    label: "Kokimoto Factory", state: "ok", observedAt: at(-10), mapHidden: true,
+  });
+  const view = factoryView(buildTree([hiddenFactory]), hiddenFactory, now);
+  expect(view?.state).toBe("unknown");
+  expect(view?.label).toBe("Скрито от картата");
 });
