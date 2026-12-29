@@ -8,25 +8,68 @@ async function plant(page: Page, amend: (snapshot: StatusView) => StatusView) {
   await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
 }
 
-test("2D scope is readable independently of node kind or health; missing scope is not inferred", async ({ page }) => {
+test("2D scope distinguishes unreported pillar scope from real scope and from service health", async ({ page }) => {
   await login(page);
-  await plant(page, s => ({ ...s, nodes: s.nodes.map(n => n.id === "archestra/mcp/github"
+  await plant(page, s => ({ ...s, nodes: s.nodes.filter(n => n.parentId !== "brain").map(n => n.id === "archestra/mcp/github"
     ? { ...n, state: "blocked", blockedReason: "Проба", scope: "org" }
-    : n.id === "brain" ? { ...n, scope: "team" } : n) }));
+    : n.id === "omnigraph" ? { ...n, scope: "team" }
+    : n.id === "brain" || n.id === "corpus" ? { ...n, scope: undefined, advisory: undefined, issues: 0 }
+    : n.id === "archestra/mcp/baalda" ? { ...n, scope: undefined } : n) }));
   for (const width of [375, 1024, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const git = page.locator('[data-node="archestra/mcp/github"]');
     await expect(git).toHaveAttribute("data-state", "blocked");
     await expect(git).toHaveAccessibleName(/GitHub.*Има проблем.*Обхват: Цялата фабрика/);
     await expect(git.locator('[data-scope="org"] > [aria-hidden]')).toBeVisible();
-    await expect(page.locator('[data-node="brain"] [data-scope="team"] > [aria-hidden]')).toHaveText("Екип");
-    await expect(page.locator('[data-node="ninerouter"] [data-scope=""]')).toHaveText("Обхват: няма данни");
-    await expect(page.locator('[data-node="ninerouter"] [data-scope=""] > [aria-hidden]')).toHaveCount(0);
-    for (const node of await page.locator(".map-node:visible").all()) {
-      await expect(node.locator("[data-scope]")).toBeAttached();
+    await expect(page.locator('[data-node="omnigraph"] [data-scope="team"] > [aria-hidden]')).toHaveText("Екип");
+    await expect(page.locator('[data-node="brain"]')).toHaveAttribute("data-state", "ok");
+    await expect(page.locator('[data-node="brain"] [data-map-warning]')).toHaveCount(0);
+    await expect(page.locator('[data-node="corpus"]')).toHaveAttribute("data-state", "unknown");
+    for (const id of ["brain", "corpus", "ninerouter"]) {
+      const node = page.locator(`[data-node="${id}"]`);
+      await expect(node).toHaveAccessibleName(/Обхват: не се отчита за тази система/);
+      await expect(node.locator('[data-scope=""] > [aria-hidden]')).toHaveCount(0);
     }
+    await expect(page.locator('[data-node="archestra/mcp/baalda"] [data-scope=""]')).toHaveText("Обхват: няма данни");
   }
 });
+
+for (const hidden of [true, false]) {
+  test(`37 of 38 MCP: ${hidden ? "a hidden fault is still counted" : "a parked MCP is not a fault"}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await login(page);
+    const outside = "archestra/mcp/qa-outside";
+    const problem = hidden ? outside : "coolify";
+    const reason = "Проверката не отговори.";
+    await plant(page, s => {
+      const template = s.nodes.find(n => n.id === "archestra/mcp/github")!;
+      const nodes = s.nodes.filter(n => n.kind !== "mcp").map(n => n.id === problem
+        ? { ...n, state: "blocked" as const, observedAt: s.serverNow, blockedReason: reason }
+        : n.state === "blocked" ? { ...n, state: "ok" as const, blockedReason: undefined } : n);
+      return { ...s, nodes: [
+        ...nodes, ...Array.from({ length: 37 }, (_, i) => ({ ...template, id: `archestra/mcp/qa-${i}`, active: false })),
+        { ...template, id: outside, label: "Тестов MCP", active: false, observedAt: s.serverNow,
+          ...(hidden ? { mapHidden: true as const, state: "blocked" as const, blockedReason: reason }
+            : { garageId: outside, state: "stopped" as const, power: "stopped" as const }) },
+      ] };
+    });
+    await expect(page.locator("[data-mcp-counts]")).toContainText("На картата: 37 от 38 MCP");
+    const sign = page.locator(".map-sign");
+    if (hidden) await expect(sign).toContainText("общо: 38 · с проблем: 1", { useInnerText: true });
+    else await expect(sign).not.toContainText("с проблем");
+    const excluded = page.locator("[data-mcp-excluded] summary");
+    await expect(excluded).toContainText(hidden ? "Тестов MCP (скрит) · с проблем: 1" : "Тестов MCP (в гаража)");
+    await excluded.click();
+    await expect(page.locator(`[data-excluded="${outside}"]`)).toContainText(hidden ? "скрито от настройките · с проблем" : "в гаража");
+    const chip = page.locator('header [data-problems="problem"]');
+    await expect(chip).toHaveText(/1\s*проблем/);
+    await chip.click();
+    const blocked = page.locator('[data-trouble="blocked"]');
+    await expect(blocked.getByRole("link")).toHaveCount(1);
+    await expect(blocked.getByRole("link")).toHaveAttribute("href", `/?node=${encodeURIComponent(problem)}`);
+    await expect(blocked).toContainText(reason);
+  });
+}
 
 test("one parked node keeps its count attached to the Garage caption, not 9Router", async ({ page }) => {
   await login(page);
