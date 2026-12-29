@@ -17,6 +17,7 @@ export interface Row {
   label?: string;
   kind?: "agent" | "mcp" | "model" | "service" | "store" | "client" | "script" | "system" | "bot" | "host" | "skill";
   state: "ok" | "blocked" | "stopped";
+  archived?: true;
   active?: boolean;
   failed?: boolean;
   issues?: number;
@@ -129,7 +130,8 @@ const archestraHeaders = (t: Target) => ({ Authorization: t.key }); // its manag
 export function agentProfile(a: Record<string, unknown>): Partial<Row> {
   const model = isObject(a.model) ? a.model : undefined;
   const status = text(a.status, 20)?.toLowerCase();
-  const stopped = a.enabled === false || status === "disabled" || status === "stopped" || archived(a);
+  const isArchived = archived(a);
+  const stopped = a.enabled === false || status === "disabled" || status === "stopped" || isArchived;
   const blocked = status === "blocked" || status === "error";
   return {
     role: text(a.agentRole ?? a.roleName ?? a.role, 60), about: text(a.description, 400) ?? (a.description === null || a.description === "" ? "Без описание в Archestra." : undefined),
@@ -137,6 +139,7 @@ export function agentProfile(a: Record<string, unknown>): Partial<Row> {
     // Only how many. The names were a long list that nobody reads.
     toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.length : undefined),
     state: stopped ? "stopped" : blocked ? "blocked" : "ok",
+    archived: isArchived ? true : undefined,
     catalogOnly: !stopped && !blocked && !["ok", "running", "active", "ready"].includes(status ?? ""),
   };
 }

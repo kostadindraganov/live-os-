@@ -15,7 +15,9 @@ it("projects only displayed profile fields, no prompts, unrelated account fields
   expect(JSON.stringify(profile)).not.toContain(notForDisplay);
   expect(agentProfile({ tools: [] }).toolsCount).toBeUndefined();
   expect(agentProfile({ toolsCount: 0 }).toolsCount).toBe(0);
-  expect(agentProfile({ enabled: false }).state).toBe("stopped");
+  const disabled = agentProfile({ enabled: false });
+  expect(disabled.state).toBe("stopped");
+  expect(disabled.archived).toBeUndefined();
 });
 it("drops a legacy tool list instead of displaying even redaction placeholders", () => {
   const keeper = new SnapshotKeeper();const at = new Date().toISOString();
@@ -40,18 +42,22 @@ it("uses distinct role symbols and falls back to a neutral bot", () => {
 
 it("archived profiles are stopped even when the catalogue lists them as active", () => {
   for (const entry of [{ name: "[ARCHIVED] Old" }, { archived: true }, { status: "archived" }, { isArchived: true }, { archived_at: "2026-12-27T12:00:00Z" }]) {
-    expect(agentProfile({ status: "active", ...entry }).state).toBe("stopped");
+    expect(agentProfile({ status: "active", ...entry })).toMatchObject({ state: "stopped", archived: true });
   }
 });
 
-it("never paints an archived legacy agent green or overwrites a live failure", () => {
+it("preserves the archive flag and recognizes legacy labels without overwriting a live failure", () => {
   const keeper = new SnapshotKeeper();
   const at = new Date().toISOString();
   const row = { parentId: "archestra", kind: "agent", observedAt: at, label: "[ARCHIVED] Old", active: true };
   keeper.ingest({ version: 1, generatedAt: at, nodes: [
     { ...row, id: "a", state: "ok" }, { ...row, id: "b", state: "blocked" },
+    { ...row, id: "c", state: "stopped" },
+    { ...row, id: "d", label: "No prefix", ...agentProfile({ name: "No prefix", archived: true }) },
   ] });
   const view = keeper.view();
-  expect(view.nodes.find((n) => n.id === "a")).toMatchObject({ state: "stopped", active: false });
-  expect(view.nodes.find((n) => n.id === "b")?.state).toBe("blocked");
+  for (const id of ["a", "c", "d"]) {
+    expect(view.nodes.find((n) => n.id === id)).toMatchObject({ state: "stopped", active: false, archived: true });
+  }
+  expect(view.nodes.find((n) => n.id === "b")).toMatchObject({ state: "blocked", archived: true });
 });

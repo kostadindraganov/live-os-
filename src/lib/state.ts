@@ -143,11 +143,15 @@ export function dockOrder(tree: Tree): NodeView[] {
 export const SCOPE_LABEL: Record<string, string> = { org: "Цялата фабрика", team: "Екип", personal: "Лично" };
 export const scopeText = (scope: string | undefined) => scope && (Object.hasOwn(SCOPE_LABEL, scope) ? SCOPE_LABEL[scope] : scope);
 
+export const isArchivedAgent = (node: NodeView) => node.kind === "agent" && node.archived === true;
+
 export interface Summary {
   healthy: NodeView[];
   snoozed: NodeView[];
   blocked: NodeView[];
   stopped: NodeView[];
+  /** Stops to call out, not deliberately archived agents. */
+  stoppedForReview: NodeView[];
   unknown: NodeView[];
   stale: NodeView[];
   unconfirmed: NodeView[];
@@ -159,11 +163,13 @@ export function summarize(nodes: NodeView[], now: number): Summary {
   const pick = (state: NodeState) => nodes.filter((n) => stateOf(n, now) === state);
   const unknown = pick("unknown");
   const ok = pick("ok");
+  const stopped = pick("stopped");
   return {
     healthy: ok.filter(n => !n.issues && !n.advisory),
     blocked: pick("blocked"),
     snoozed: pick("snoozed"),
-    stopped: pick("stopped"),
+    stopped,
+    stoppedForReview: stopped.filter((n) => !isArchivedAgent(n)),
     unknown, // Superset for the combined badge. The two diagnostic buckets below are disjoint.
     stale: unknown.filter((n) => n.observedAt && isStale(n.observedAt, now)),
     unconfirmed: unknown.filter((n) => n.observedAt && !isStale(n.observedAt, now)),
@@ -198,7 +204,7 @@ export function doubtAbout(source: SourceHealth, now: number, online: boolean): 
 
 /** One sentence that answers "is everything fine?". It never says yes without fresh, complete data. */
 export function verdict(nodes: NodeView[], now: number, doubt: string | null): string {
-  const { blocked, snoozed, stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, stoppedForReview: stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
   if (notConnected.length === nodes.length) return doubt ?? "Още няма свързани системи";
   if (blocked.length > 0) return plural(blocked.length, "проблем", "проблема");
   if (unknown.length > 0) {
@@ -213,7 +219,7 @@ export function verdict(nodes: NodeView[], now: number, doubt: string | null): s
 
 /** The same answer in one or two words, for the header. Green only when nothing is in doubt. */
 export function headline(nodes: NodeView[], now: number, doubt: string | null): { tone: "problem" | "warning" | "doubt" | "fine"; count: number | null; text: string } {
-  const { blocked, snoozed, stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, stoppedForReview: stopped, withIssues, unknown, unconfirmed, notConnected } = summarize(nodes, now);
   if (blocked.length > 0) return { tone: "problem", count: blocked.length, text: blocked.length === 1 ? "проблем" : "проблема" };
   if (doubt || notConnected.length === nodes.length) return { tone: "doubt", count: null, text: "Неясно" };
   if (unknown.length > 0) return { tone: "doubt", count: unknown.length, text: unconfirmed.length ? "неясни" : "без данни" };

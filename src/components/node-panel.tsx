@@ -25,7 +25,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, snoozed, stopped, unknown, unconfirmed, stale, withIssues, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, stoppedForReview: stopped, unknown, unconfirmed, stale, withIssues, notConnected } = summarize(nodes, now);
   // A note about coverage is not another incident. Count a node with both a note and errors only once.
   const faults = withIssues.filter(n => n.issues > 0);
   const notes = withIssues.filter(n => !n.issues);
