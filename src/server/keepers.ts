@@ -19,6 +19,7 @@ import { readRatings } from "./audit";
 import { readBackups } from "./backups";
 import { readHistory } from "./history";
 import { readSupplies } from "./supplies";
+import { readQm } from "./qm";
 import { readStorage } from "./storage";
 import { readWork, type Work } from "./work";
 
@@ -91,6 +92,7 @@ function idOf(raw: unknown): string | null {
 export class SnapshotKeeper extends Keeper {
   audit: ReturnType<typeof readRatings>;
   supplies: ReturnType<typeof readSupplies>;
+  qm: ReturnType<typeof readQm>;
   history: ReturnType<typeof readHistory> = null;
   backups: ReturnType<typeof readBackups> = null;
   storage: ReturnType<typeof readStorage> = {};
@@ -221,6 +223,7 @@ export class SnapshotKeeper extends Keeper {
     this.storage = readStorage(envelope.storage, latest, valid);
     this.history = readHistory(envelope.history, latest);
     this.supplies = readSupplies(envelope.supplies, latest);
+    this.qm = readQm(envelope.qm, latest);
     this.weekly = readWeek(envelope.weekly, latest);
     const audit = readRatings(envelope.audit, latest);
     this.audit = audit && Date.parse(audit.auditedAt) < this.lastAudit ? null : audit;

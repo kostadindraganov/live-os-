@@ -51,7 +51,7 @@ export async function getStatus(): Promise<StatusView> {
   const source = statusPoller.health;
   const map = withMapVisibility(db(), MAP_OWNER, mode, withSnoozes(db(), groupFailures(view.nodes, now), now));
   return { mode, serverNow: new Date(now).toISOString(), source, links: view.links, ...map,
-    audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly,
+    audit: snapshot.audit, supplies: snapshot.supplies, weekly: snapshot.weekly, qm: snapshot.qm,
     nodes: withStatusNotes(map.nodes, snapshot.storage, snapshot.backups, mode, source, now) };
 }
 
