@@ -139,7 +139,6 @@ export function StorageDetails({ id, view, rest, onSelect }: {
   const shelf = shelves(tree, id, now);
   const plain = counted(shelf) ? <div data-shelves className="mt-6"><h3 className="text-xl font-bold">Какво има вътре</h3><div className="mt-2 border-y border-edge"><Shelves list={shelf} onSelect={onSelect} /></div></div> : rest;
   const inventory = id === "brain" ? "Списък с банки" : id === "register" || id.startsWith("register/base/") ? "Списък с таблици" : null;
-  if (view === undefined && (id === "brain" || id === "coolify")) return plain;
   if (!view) return <><p role="status" className="mt-6 text-soft">{view === null
     ? <>{inventory && <strong>{inventory}: не се чете. </strong>}Подробностите за хранилището не се заредиха. Опитваме пак сами.</>
     : "Чета какво има вътре…"}</p>{plain}</>;

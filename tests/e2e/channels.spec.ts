@@ -5,6 +5,63 @@ import { login, refreshChannel } from "./helpers";
 const EMPTY = "http://localhost:3103";
 const overflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
+test("switching channel tabs replaces the old feed with a loading state", async ({ page }) => {
+  const reports = Promise.withResolvers<void>();
+  // Hold the route itself, including any prefetch, rather than the later client feed poll.
+  await page.route((url) => url.pathname === "/channels/reports", async (route) => {
+    await reports.promise;
+    await route.continue();
+  });
+  const nav = page.getByRole("navigation", { name: "Основна навигация" });
+  const main = page.getByRole("main");
+  const alarm = main.getByText("Няма свежи данни от базата DuckDB / Corpus", { exact: true });
+  const report = main.getByText("Архивите са проверени", { exact: true });
+  const loading = main.getByRole("status").filter({ hasText: "Зареждам раздела…" });
+  try {
+    await login(page, "", "/channels/alerts");
+    await refreshChannel(page, "alerts");
+    await expect(alarm).toBeVisible();
+    await nav.getByRole("link", { name: "Доклади", exact: true }).click();
+    await expect(alarm).toBeHidden();
+    await expect(report).toBeHidden();
+    await expect(loading).toBeVisible();
+
+    reports.resolve();
+    await expect(report).toBeVisible();
+    await expect(alarm).toBeHidden();
+    await expect(loading).toBeHidden();
+    await nav.getByRole("link", { name: "Аларми", exact: true }).click();
+    await expect(alarm).toBeVisible();
+    await expect(report).toBeHidden();
+    await expect(loading).toBeHidden();
+  } finally { reports.resolve(); }
+});
+
+test("phone: a newer tab can replace a section that is still loading", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const scripts = Promise.withResolvers<void>();
+  await page.route((url) => url.pathname === "/channels/scripts", async (route) => {
+    await scripts.promise;
+    await route.continue();
+  });
+  const nav = page.getByRole("navigation", { name: "Основна навигация" });
+  const oldHeading = page.getByRole("heading", { level: 1, name: "Аларми" });
+  const loading = page.getByRole("status").filter({ hasText: "Зареждам раздела…" });
+  try {
+    await login(page, "", "/channels/alerts");
+    await refreshChannel(page, "alerts");
+    await expect(oldHeading).toBeVisible();
+    await nav.getByRole("button", { name: "Още" }).click();
+    await nav.getByRole("link", { name: "Скриптове" }).click();
+    await expect(oldHeading).toBeHidden();
+    await expect(loading).toBeVisible();
+
+    await nav.getByRole("link", { name: "Доклади" }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Доклади" })).toBeVisible();
+    await expect(loading).toBeHidden();
+  } finally { scripts.resolve(); }
+});
+
 test("phone: the rest of the navigation is behind one button and nothing is cut off", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 640 });
   await login(page);

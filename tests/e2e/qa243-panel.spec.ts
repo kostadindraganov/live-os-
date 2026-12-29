@@ -45,9 +45,12 @@ test("switching panels drops a loaded catalogue while the next catalogue is pend
     await expect(panel.getByRole("heading", { name: "Brain", exact: true })).toBeVisible();
     await expect(panel).not.toContainText(oldText);
     await expect(panel).not.toContainText(newText);
+    const loading = panel.getByRole("status").filter({ hasText: "Чета какво има вътре…" });
+    await expect(loading).toBeVisible();
     brainPending.open();
     await expect(panel).toContainText(newText);
     await expect(panel).not.toContainText(oldText);
+    await expect(loading).toBeHidden();
   } finally { brainPending.open(); }
 });
 
