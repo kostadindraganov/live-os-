@@ -1,5 +1,5 @@
 import type { NodeView } from "./contract";
-import { ACTIVE_LABEL, STATE_LABEL, codingIdle, recentWork, stateOf, type NodeState, type Tree } from "./state";
+import { ACTIVE_LABEL, STATE_LABEL, codingIdle, isStale, recentWork, stateOf, type NodeState, type Tree } from "./state";
 
 /** A reported busy worker is not a pulse. Only a measured change of lastUsedAt drives the roads. */
 export function codingStatus(node: NodeView, now: number) {
@@ -22,6 +22,8 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const total = members.length;
   const count = (state: NodeState) => members.filter((m) => m.state === state).length;
   const problems = count("blocked");
+  // Fresh but unconfirmed is not stale data, and a group with such members is never "at rest".
+  const unconfirmed = members.filter((m) => m.state === "unknown" && m.node.observedAt && !isStale(m.node.observedAt, now)).length;
   const own = stateOf(node, now);
   const worst = (["blocked", "affected", "snoozed", "unknown"] as const).find((s) => count(s));
   const state: NodeState = own === "unknown" && problems ? "blocked" : own !== "ok" ? own : worst ?? (total ? "ok" : "unknown");
@@ -30,9 +32,10 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
   const activeCount = members.filter((m) => m.working).length;
   const working = mark === "ok" && activeCount > 0;
-  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна" : state !== "ok" ? (state === "unknown" && node.id === "factory/codeden" && total && members.every(m => codingIdle(m.node, now)) ? "В покой" : STATE_LABEL[state])
+  const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна"
+    : state !== "ok" ? (state === "unknown" && unconfirmed ? `Непотвърдени: ${unconfirmed}` : STATE_LABEL[state])
     : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" ? "В покой" : total === 1 ? "Свободен" : "Свободни";
-  return { node, members, total, activeCount, problems, state, mark, working, label };
+  return { node, members, total, activeCount, problems, state, mark, working, label, unconfirmed };
 }
 
 export type FactoryView = NonNullable<ReturnType<typeof factoryView>>;
