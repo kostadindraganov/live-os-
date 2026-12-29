@@ -15,7 +15,7 @@ const good = { subject: "system", score: 8.2, basis: "Проверки", factors
 afterEach(() => vi.unstubAllGlobals());
 
 it("colours a score by its value only", () => {
-  expect([0, 4.99, 5, 6.99, 7, 7.99, 8, 10].map(tone)).toEqual(["low", "low", "mid", "mid", "near", "near", "high", "high"]);
+  expect([0, 4.99, 5, 6.99, 7, 7.99, 8, 10].map(tone)).toEqual(["low", "low", "mid", "mid", "mid", "mid", "high", "high"]);
 });
 it("shows compact audit age independently of the stale threshold", () => {
   const hour = 3_600_000;
