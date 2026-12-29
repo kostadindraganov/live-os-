@@ -133,8 +133,9 @@ const WHY: Record<StorageGap, string> = {
   hidden: "Някои имена липсват или не са безопасни за показване.", unavailable: "Не се чете: липсват данни за това хранилище.",
   collections: "Колекциите не се четат през този достъп до Corpus.", banks: "Списъкът с банки не е достъпен през този вход на Hindsight.",
   volumes: "Не се четат томове. Нужен е достъп само до метаданните в Coolify.",
+  "not-exposed": "Каталогът не се предлага през този достъп. Услугата се чете по другите проверки.",
 };
-const status = (gap: StorageGap | undefined, readable: boolean): StorageStatus => !gap ? "ok" : readable ? "partial" : "unreadable";
+const status = (gap: StorageGap | undefined, readable: boolean): StorageStatus => !gap || gap === "not-exposed" ? "ok" : readable ? "partial" : "unreadable";
 const usable = (g: StorageList) => g.count !== null || !!g.items.length;
 const sum = (values: (number | null | undefined)[]) => {
   if (!values.length || values.some(n => n == null)) return null;
@@ -228,3 +229,4 @@ export function storageView(all: StorageSnapshot, nodeId: string, mode: DataMode
   if (summary.updatedAt === null) summary.missing.updatedAt = "Няма потвърдена последна промяна.";
   return result;
 }
+

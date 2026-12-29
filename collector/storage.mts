@@ -12,6 +12,8 @@ const id = (v: unknown) => typeof v === "string" && /^[a-z0-9][a-z0-9._:-]{0,79}
 const errorOf = (x: unknown): StorageGap => x instanceof ReadError ? x.trouble : "unreadable";
 const metadata = (v: Json) => ({ sizeBytes: natural(v.sizeBytes ?? v.size_bytes), updatedAt: time(v.updatedAt ?? v.updated_at) });
 const empty = (name: string, gap: StorageGap): StorageList => ({ name, gap, count: null, items: [] });
+/** Optional catalogue confirmed absent after a complete tools/list scan: neutral, not a read failure. */
+const absentCatalogue = (x: unknown) => x instanceof Error && (x as { complete?: unknown }).complete === true;
 const entry = (name: unknown, extra: Omit<StorageItem, "name"> = {}) => {
   const label = storageName(name);
   return label ? { name: label, ...extra } : undefined;
@@ -73,11 +75,13 @@ export function corpusInventory(tables: unknown, collections: unknown): StorageR
     });
     if (tableList.more) { tableGroup.gap = "limited"; tableGroup.count = distinct.length === tableList.rows.length ? tableList.count : null; }
     groups.push(tableGroup);
+    if (absentCatalogue(collections)) groups[0]!.gap = "not-exposed";
   }
   return { groups };
 }
 
 export function brainInventory(banks: unknown): StorageReading {
+  if (absentCatalogue(banks)) return { groups: [empty("Банки", "not-exposed")] };
   if (!catalogue(banks, "banks")) return { groups: [], gap: "banks" };
   return { groups: [project("Банки", banks, "banks", b => entry(b.name || b.bank_id, {
     ...metadata(b), updatedAt: time(b.last_write_at ?? b.updated_at), count: natural(b.fact_count), countUnit: "facts",
@@ -142,3 +146,4 @@ export async function coolifyInventory(resources: Json[], readOnly?: Target): Pr
   const visible = groups.filter(g => g !== undefined);
   return { groups: visible, gap: apps.length > 8 ? "limited" : !apps.length ? "volumes" : visible.length < apps.length ? "hidden" : undefined };
 }
+

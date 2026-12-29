@@ -50,6 +50,17 @@ it("an unavailable bank list is not a genuine zero", () => {
   expect(view("brain", brainInventory({ error: hidden, banks: [] })).summary).toMatchObject({ status: "unreadable", count: null });
 });
 
+it("a confirmed-absent optional catalogue is neutral, an incomplete scan still warns", () => {
+  const absent = Object.assign(new Error("Metadata catalogue not exposed"), { complete: true });
+  const incomplete = Object.assign(new Error("Metadata catalogue not exposed"), { complete: false });
+  expect(view("brain", brainInventory(absent)).summary).toMatchObject({ status: "ok", count: null });
+  expect(view("brain", brainInventory(incomplete)).summary).toMatchObject({ status: "unreadable", count: null });
+  const tables = { success: true, tables: [{ name: "docs", schema: "main", row_count: 23 }] };
+  expect(view("corpus", corpusInventory(tables, absent)).summary).toMatchObject({ status: "ok", count: null });
+  expect(view("corpus", corpusInventory(tables, incomplete)).summary).toMatchObject({ status: "partial", count: null });
+  expect(view("corpus", corpusInventory(undefined, absent)).summary).toMatchObject({ status: "unreadable", count: null });
+});
+
 it("keeps collections separate from tables and reads only metadata for banks, graphs and Register bases", () => {
   const tables = { success: true, tables: [{ name: "docs", schema: "main", row_count: 23, rows: [hidden] }] };
   const partial = view("corpus", corpusInventory(tables, undefined));
@@ -136,3 +147,4 @@ it("explains a count-only vault projection without filling in missing categories
   expect(panel.groups[0]?.items).toEqual([]);
   expect(JSON.stringify(panel)).not.toContain(hidden);
 });
+
