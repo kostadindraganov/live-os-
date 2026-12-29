@@ -78,9 +78,14 @@ export function readStorage(raw: unknown, latest: number, nodes: ReadonlyMap<str
     if (!parsed.success || Date.parse(parsed.data.checkedAt) > latest + MAX_CLOCK_SKEW_MS) continue;
     const { groups, gap } = parsed.data;
     const checked = Math.min(latest, Date.parse(parsed.data.checkedAt));
-    if (groups.flatMap(g => g.items).length > 240 || groups.some(g => (g.nodeId && storageRoot(g.nodeId) !== root) ||
-        (g.count !== null && g.count < g.items.length) || (!g.gap && g.count !== g.items.length) ||
-        g.items.some(i => (i.nodeId && storageRoot(i.nodeId) !== root) || (i.updatedAt && Date.parse(i.updatedAt) > checked + MAX_CLOCK_SKEW_MS)))) continue;
+    const optionalCatalogue = root === "brain" ? "Банки" : root === "corpus" ? "Колекции" : undefined;
+    if (groups.flatMap(g => g.items).length > 240 || groups.some((g, index) => {
+      // After a successful primary read, an unadvertised catalogue can have no names or total without a gap.
+      const noCount = index === 0 && g.name === optionalCatalogue && !g.nodeId && g.count === null && !g.items.length;
+      return (g.nodeId && storageRoot(g.nodeId) !== root) || (g.count !== null && g.count < g.items.length) ||
+        (!g.gap && g.count !== g.items.length && !noCount) ||
+        g.items.some(i => (i.nodeId && storageRoot(i.nodeId) !== root) || (i.updatedAt && Date.parse(i.updatedAt) > checked + MAX_CLOCK_SKEW_MS));
+    })) continue;
     // An empty group list is not an explicit empty bank/collection/volume list.
     if (!gap && !groups.length && (root === "brain" || root === "corpus" || root === "coolify")) continue;
     if (root === "vault") {
