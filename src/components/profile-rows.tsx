@@ -97,14 +97,15 @@ function Refresh() {
 
 export function ProfileRows() {
   const bots = usePref("bots");
-  const [map, setMap] = useState(true);
+  const tab = usePref("settingsTab");
+  const map = tab === "map";
   return (
     <>
       <div className="flex shrink-0 items-center justify-between gap-1 px-3 py-2">
         <h2 className="flex items-center gap-1.5 text-lg font-bold"><Settings className="size-5 max-[22rem]:hidden" aria-hidden="true" />Настройки</h2>
         <div className="flex rounded-xl bg-hollow p-1 font-semibold">
-          {[true, false].map((isMap) => <button key={String(isMap)} type="button" aria-pressed={map === isMap}
-            onClick={() => setMap(isMap)} className="min-h-11 rounded-lg px-2.5 text-soft aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm">
+          {([true, false] as const).map((isMap) => <button key={String(isMap)} type="button" aria-pressed={map === isMap}
+            onClick={() => setPref("settingsTab", isMap ? "map" : "board")} className="min-h-11 rounded-lg px-2.5 text-soft aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm">
             {isMap ? "Карта" : "Табло"}
           </button>)}
         </div>

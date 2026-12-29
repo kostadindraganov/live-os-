@@ -17,6 +17,7 @@ function Line({ node, blockedInside = 0, factory, suffix }: { suffix?: string; n
   const coding = factory ?? (node.factory && node.kind === "agent" ? codingStatus(node, now) : undefined);
   const state = coding?.state ?? stateOf(node, now);
   const active = coding?.working ?? isActive(node, now);
+  const hiddenUnknown = !!node.mapHidden && state === "unknown";
   return (
     <>
       <StateMark state={factory?.mark ?? state} active={active} warning={!!(node.issues || node.advisory)} />
@@ -28,7 +29,7 @@ function Line({ node, blockedInside = 0, factory, suffix }: { suffix?: string; n
       </span>
       <span className="text-right text-soft">
         {blockedInside > 0 && !factory && <span className="block font-semibold text-blocked">{blockedInsideText(blockedInside)}</span>}
-        <span className="block">{coding?.label ?? (state === "ok" && (node.issues || node.advisory) ? "С предупреждения" : nodeStatusText(node, now))}</span>
+        <span className="block">{hiddenUnknown ? "Скрито от картата" : coding?.label ?? (state === "ok" && (node.issues || node.advisory) ? "С предупреждения" : nodeStatusText(node, now))}</span>
         {node.observedAt && <span className="block"><Num>{`${state === "unknown" ? "Последно" : "Проверено"} ${ageText(node.observedAt, now)}`}</Num></span>}
       </span>
     </>
