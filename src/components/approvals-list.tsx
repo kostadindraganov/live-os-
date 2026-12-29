@@ -5,7 +5,7 @@ import { Check, CircleX } from "lucide-react";
 import type { LinkState } from "@/lib/approval-buttons";
 import { ApprovalLinks } from "./approval-links";
 import { type ApprovalView, STATUS_TEXT, isTestApproval, isWaiting } from "@/lib/approvals";
-import { Request, useDesk, useDoubt } from "./approvals";
+import { Request, useDesk, useDoubt, useUnreadable } from "./approvals";
 import { useLive } from "./live-store";
 import { Num } from "./num";
 
@@ -21,6 +21,7 @@ function pastRow(item: ApprovalView) {
 export function ApprovalsList({ links }: { links: LinkState[] }) {
   const { view } = useDesk();
   const doubt = useDoubt();
+  const unreadable = useUnreadable();
   const now = useLive((s) => s.now);
   const [hideTests, setHideTests] = useState(false);
   const { source } = view;
@@ -39,10 +40,11 @@ export function ApprovalsList({ links }: { links: LinkState[] }) {
       {tests > 0 && <label className="mt-4 flex min-h-12 items-center gap-3">
         <input type="checkbox" className="size-5" checked={hideTests} onChange={e => setHideTests(e.target.checked)} /> Скрий маркираните тестове ({tests})
       </label>}
+      {/* The doubt already says what is unreadable and how many, so say it once. */}
       {doubt && (
-        <p role="status" className="mt-6 text-lg"><strong>{source.state === "ok" && source.rejected > 0
-          ? "Има заявки, които не се четат."
-          : `Неизвестно дали има ${waiting.length > 0 ? "и други" : "нови"} заявки.`}</strong> <Num>{doubt}</Num></p>
+        <p role="status" className="mt-6 text-lg">{unreadable > 0
+          ? <Num>{doubt}</Num>
+          : <><strong>{`Неизвестно дали има ${waiting.length > 0 ? "и други" : "нови"} заявки.`}</strong> <Num>{doubt}</Num></>}</p>
       )}
       {source.state === "not_configured" ? <p className="mt-8 text-xl">Одобренията още не са свързани.</p>
         : waiting.length === 0 ? !doubt && <p className="mt-8 text-xl">{hideTests && tests > 0 ? "Няма видими заявки, които чакат." : "Няма заявки, които чакат."}</p>
