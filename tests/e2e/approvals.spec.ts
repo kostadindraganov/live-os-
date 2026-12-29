@@ -73,7 +73,7 @@ test("401 without a session, 403 without CSRF or from another site, 20 at once g
   expect((await request.get(`${SITE}/api/decisions/${one.id}`)).status()).toBe(401);
   expect((await page.request.get(`${SITE}/api/decisions/${one.id}`)).status()).toBe(401); // his session is not that key
   expect((await request.post(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE, data: {} })).status()).toBe(405);
-  expect((await request.get(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE })).status()).toBe(401);
+  expect((await request.get(`${SITE}/api/decisions/${one.id}`, { headers: { authorization: "Bearer wrong-key" } })).status()).toBe(401); // a wrong key is not that key
   expect((await request.get(`${SITE}/api/approvals`, { headers: MACHINE })).status()).toBe(401);
   const answer = (await (await request.get(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE })).json()) as { status: string; token: string };
   expect(answer.status).toBe("approved");
