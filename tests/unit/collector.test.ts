@@ -9,6 +9,8 @@ import { type Config, isPrivateHost, readConfig } from "../../collector/config.m
 import { outline, readEvents } from "../../collector/readers.mts";
 import { serve } from "../../collector/server.mts";
 import { FeedKeeper, SnapshotKeeper } from "@/server/keepers";
+import { storageView } from "@/server/storage";
+import { catalogueNote } from "@/lib/service-notes";
 import { buildTree, STALE_AFTER_MS, stateOf, summarize } from "@/lib/state";
 import { Poller } from "@/server/poller";
 import { codingStatus, factoryView } from "@/lib/coding";
@@ -269,6 +271,63 @@ describe("collector: what it sends", () => {
     routes[path] = () => ({ status: 403 }); later(1); await c.cycle();
     keeper.ingest(status(c), Date.now());
     expect(keeper.storage.baalda).toMatchObject({ gap: "denied", groups: [] });
+  });
+
+  describe("Brain and Corpus optional catalogues", () => {
+    const path = "/arch/v1/mcp/live-os-collector-2";
+    const primary = ["hindsight__list_documents", "hindsight__list_tags", "duckdb_corpus_read__list_tables"];
+    const optional = ["hindsight__list_banks", "duckdb_corpus_read__list_collections"];
+    const failures = ["advertised calls denied", "tools/list denied", "cursor beyond four pages", "malformed list", "primary reads failed"] as const;
+    const collect = async (scenario: "absent" | typeof failures[number]) => {
+      routes[path] = (req, body) => {
+        const { id, method, params } = JSON.parse(body);
+        const result = (r: object) => ({ body: { jsonrpc: "2.0", id, result: r } });
+        if (method === "tools/list") {
+          const tools = (scenario === "advertised calls denied" ? [...primary, ...optional] : primary).map(name => ({ name }));
+          if (scenario === "tools/list denied") return { status: 403 };
+          if (scenario === "cursor beyond four pages") return result({ tools, nextCursor: String(Number(params.cursor ?? 0) + 1) });
+          if (scenario === "malformed list") return result({ tools: [...tools, {}] });
+          return result({ tools });
+        }
+        if (scenario === "advertised calls denied" && optional.includes(params.name)) return { status: 403 };
+        if (scenario === "primary reads failed") {
+          if (params.name === primary[0]) return result({ structuredContent: { error: CANARY } });
+          if (params.name === primary[2]) return result({ structuredContent: { success: false, tables: [] } });
+        }
+        return gateway(req, body);
+      };
+      const { c } = start();
+      await c.cycle();
+      const keeper = new SnapshotKeeper();
+      expect(keeper.ingest(status(c), T0)).toBe(true);
+      const health = { state: "ok" as const, generatedAt: keeper.generatedAt, rejected: keeper.rejected };
+      const called = seen.filter(r => r.path === path).map(r => JSON.parse(r.body).params.name as string | undefined);
+      return { storage: keeper.storage, called, view: (root: string) => storageView(keeper.storage, root, "live", health, T0) };
+    };
+
+    it("does not warn for unadvertised catalogues when the primary reads work, and reports no count or names", async () => {
+      const { storage, called, view } = await collect("absent");
+      expect(called).toEqual(expect.arrayContaining(primary));
+      expect(called.filter(name => name && optional.includes(name))).toEqual([]);
+      for (const root of ["brain", "corpus"] as const) {
+        expect(storage[root]?.gap).toBeUndefined();
+        expect(storage[root]?.groups[0]).toMatchObject({ count: null, items: [] });
+        expect(storage[root]?.groups[0]?.gap).toBeUndefined();
+        const panel = view(root);
+        expect(panel.summary).toMatchObject({ status: "ok", count: null, reason: "Източникът не подава брой." });
+        expect(catalogueNote(root, panel, T0)).toBeUndefined();
+      }
+      expect(view("corpus").groups[1]).toMatchObject({ name: "Таблици", count: 2 });
+    });
+
+    it.each(failures)("keeps catalogue warnings: %s", async scenario => {
+      const { storage, called, view } = await collect(scenario);
+      if (scenario === "advertised calls denied") expect(called).toEqual(expect.arrayContaining(optional));
+      expect(storage.brain?.gap).toBe("banks");
+      expect(storage.corpus?.groups[0]?.gap).toBe("collections");
+      expect(view("brain").summary).toMatchObject({ status: "unreadable", count: null });
+      expect(view("corpus").summary).toMatchObject({ status: scenario === "primary reads failed" ? "unreadable" : "partial", count: null });
+    });
   });
 
   it("only reads: GET everywhere, named read tools at Notify and the pillar gateway", async () => {

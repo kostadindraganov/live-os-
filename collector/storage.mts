@@ -53,13 +53,15 @@ export function total(read: StorageReading) {
   return read.gap || read.groups.some(g => g.count === null) ? undefined : read.groups.reduce((n, g) => n + g.count!, 0);
 }
 
-export function corpusInventory(tables: unknown, collections: unknown): StorageReading {
-  const groups = [project("Колекции", collections, "collections", x => entry(x.name, {
+export function corpusInventory(tables: unknown, collections: unknown, collectionsAbsent = false): StorageReading {
+  const tableList = record(tables) && tables.success === true ? catalogue(tables, "tables") : undefined;
+  const collectionGroup = project("Колекции", collections, "collections", x => entry(x.name, {
     ...metadata(x), count: natural(x.document_count ?? x.documentCount), countUnit: "documents",
-  }))];
-  if (groups[0]!.count === null && !groups[0]!.items.length) groups[0]!.gap = "collections";
-  const tableList = catalogue(tables, "tables");
-  if (tableList && record(tables) && tables.success === true) {
+  }));
+  if (collectionGroup.count === null && !collectionGroup.items.length)
+    collectionGroup.gap = collectionsAbsent && tableList ? undefined : "collections";
+  const groups = [collectionGroup];
+  if (tableList) {
     // The same schema + table is one relation. Equal labels in other schemas are not duplicates.
     const unique = Map.groupBy(tableList.rows, (t) => JSON.stringify([t.schema ?? "main", t.name]));
     const distinct = [...unique.values()].map(([t, ...copies]) => {
@@ -77,7 +79,8 @@ export function corpusInventory(tables: unknown, collections: unknown): StorageR
   return { groups };
 }
 
-export function brainInventory(banks: unknown): StorageReading {
+export function brainInventory(banks: unknown, banksAbsentWithDocuments = false): StorageReading {
+  if (banksAbsentWithDocuments) return { groups: [{ name: "Банки", count: null, items: [] }] };
   if (!catalogue(banks, "banks")) return { groups: [], gap: "banks" };
   return { groups: [project("Банки", banks, "banks", b => entry(b.name || b.bank_id, {
     ...metadata(b), updatedAt: time(b.last_write_at ?? b.updated_at), count: natural(b.fact_count), countUnit: "facts",
