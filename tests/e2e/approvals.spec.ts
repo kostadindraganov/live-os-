@@ -61,7 +61,7 @@ test("401 without a session, 403 without CSRF or from another site, 20 at once g
   }));
   expect(mixed.filter((c) => c === 200)).toHaveLength(1);
   expect(mixed.filter((c) => c === 409)).toHaveLength(19);
-  for (const id of [unlisted.id]) expect(await send(id, good, { decision: "deny", digest })).toBe(200);
+  for (const id of [unlisted.id]) expect(await send(id, good, { decision: "deny", digest: (await find(page, id)).digest })).toBe(200);
 
   const late = await find(page, brief.id);
   await page.waitForTimeout(Math.max(0, Date.parse(late.expiresAt) - Date.now() + 200));
