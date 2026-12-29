@@ -1,12 +1,12 @@
 "use client";
 
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, CircleCheck, History, Info, KeyRound, type LucideIcon, OctagonX, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import type { ChannelId, ChannelView, MessageView } from "@/lib/contract";
-import { isOld, lessonLink, lessonText, lookOf, opening, testNotice, unreportedAlerts } from "@/lib/message";
+import { isOld, lessonLink, lessonText, lookOf, type MessageLook, opening, testNotice, unreportedAlerts } from "@/lib/message";
 import { ageText, nodeStatusText, doubtAbout, isStale, mapAncestor, sourceProblem, stateOf } from "@/lib/state";
-import { CHANNEL, LOOK, PILL, SIGN, wordFor } from "./channel-level";
+import { CHANNEL, PILL, SIGN, wordFor } from "./channel-level";
 import { ReadingList } from "./reading-list";
 import { Inbox, useApprovalNotices } from "./inbox";
 import { Diagnosis } from "./diagnosis";
@@ -18,6 +18,17 @@ import { SampleNotice } from "./sample-notice";
 import { ScriptInventory } from "./script-inventory";
 import { Tile } from "./tile";
 import { TroubleRows } from "./trouble";
+
+const LOOK: Record<MessageLook, { Icon: LucideIcon; color: string; pill: string }> = {
+  alarm: { Icon: OctagonX, color: SIGN.red, pill: PILL.red },
+  warning: { Icon: TriangleAlert, color: SIGN.yellow, pill: PILL.yellow },
+  fixed: { Icon: CircleCheck, color: SIGN.green, pill: PILL.green },
+  past: { Icon: History, color: SIGN.grey, pill: PILL.grey },
+  request: { Icon: KeyRound, color: SIGN.grey, pill: PILL.grey },
+  report: { ...CHANNEL.reports, pill: "bg-[#e0f0fa] text-[#0f4a70]" },
+  lesson: { ...CHANNEL.learning, pill: "bg-[#eee8fa] text-[#4a2d8c]" },
+  note: { Icon: Info, color: SIGN.grey, pill: PILL.grey },
+};
 
 const COPY: Record<ChannelId, { title: string; about: string; empty: string }> = {
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
