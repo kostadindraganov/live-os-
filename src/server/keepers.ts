@@ -134,11 +134,14 @@ export class SnapshotKeeper extends Keeper {
         valid.set(id, SourceNode.parse({ id, parentId: "omnigraph", kind: "store", label: "brain", state: row.state, observedAt }));
         continue;
       }
-      // Older collectors reported archived catalogue entries as active. A real blocked state still wins.
-      if (row.kind === "agent" && row.state === "ok" && /^\[archived\]/i.test(row.label ?? "")) {
-        row.state = "stopped";
-        row.active = false;
-        row.catalogOnly = false;
+      // Older collectors only sent the name prefix. A real blocked state still wins.
+      if (row.kind === "agent" && (row.archived || /^\[archived\]/i.test(row.label))) {
+        row.archived = true;
+        if (row.state !== "blocked") {
+          row.state = "stopped";
+          row.active = false;
+          row.catalogOnly = false;
+        }
       }
       if (row.codingAccess) {
         const a = row.codingAccess;

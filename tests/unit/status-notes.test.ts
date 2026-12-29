@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
 import { GarageRouting } from "../../collector/garage.mts";
 import type { Row } from "../../collector/readers.mts";
+import { wayBack, type Backups } from "@/lib/backups";
 import type { FeedItem, NodeView } from "@/lib/contract";
 import { stopTimeline } from "@/lib/incident-note";
-import { summarize } from "@/lib/state";
+import { headline, summarize, verdict } from "@/lib/state";
 import { withStatusNotes } from "@/server/status-notes";
 import { describe as brief } from "@/server/chat/briefing";
 
@@ -58,10 +59,42 @@ it("qualifies the actual backup, stopped children and router warnings without in
       { label: "Изключени доставчици", value: "1" }] })];
   const b = { nodeId: "archestra", kind: "file" as const, at: ago(35), checkedAt: ago(0), where: "not-for-the-map", source: "test" };
   const notes = withStatusNotes(rows, {}, { machine: "ok", file: "ok", covered: [], restores: [], rows: [b] }, "mock", source, now);
-  expect(notes[0]?.advisory).toMatch(/Спрени части: 1.*35 часа.*не е изпробвано/);
+  expect(notes[0]?.advisory).toBe("Спрени части: 1. Последен архив: преди 35 часа.");
   expect(notes[0]?.advisory).not.toContain(b.where);
   expect(notes[2]?.advisory).toMatch(/час: 2.*Недостъпни доставчици: 1.*Изключени доставчици: 1/);
   expect(withStatusNotes([node("ninerouter")], {}, null, "mock", source, now)[0]?.advisory).toBeUndefined();
+});
+
+it("keeps archived agents stopped without counting them as warnings or hiding other faults", () => {
+  const hub = node("archestra");
+  const archived = node("archestra/agent/old", { kind: "agent", parentId: hub.id, state: "stopped", archived: true });
+  const notes = (rows: NodeView[]) => withStatusNotes(rows, {}, null, "mock", source, now);
+  const clean = notes([hub, archived]);
+  expect(clean[0]?.advisory).toBeUndefined();
+  expect(summarize(clean, now).stopped).toEqual([archived]);
+  expect(headline(clean, now, null).tone).toBe("fine");
+  expect(verdict(clean, now, null)).toBe("Всичко работи");
+
+  const stopped = node("archestra/mcp/off", { kind: "mcp", parentId: hub.id, state: "stopped" });
+  expect(notes([hub, archived, stopped])[0]?.advisory).toBe("Спрени части: 1.");
+  const withoutAdvisory = [hub, archived, stopped];
+  expect(headline(withoutAdvisory, now, null)).toMatchObject({ tone: "doubt", count: 1 });
+  expect(verdict(withoutAdvisory, now, null)).toBe("С предупреждения: 0. Спрени: 1.");
+  expect(headline(notes([hub, { ...archived, state: "blocked" }]), now, null).tone).toBe("problem");
+});
+
+it("leaves a fresh untested backup informational but still warns when it ages or a restore fails", () => {
+  const fresh = { nodeId: "archestra", kind: "file" as const, at: ago(23), checkedAt: ago(0), where: "NAS", source: "test" };
+  const backups: Backups = { machine: "ok", file: "ok", covered: [], restores: [], rows: [fresh] };
+  const status = (b: Backups) => withStatusNotes([node("archestra")], {}, b, "mock", source, now);
+  expect(headline(status(backups), now, null).tone).toBe("fine");
+  expect(wayBack("archestra", backups)).toMatchObject({ answer: "untested", text: "Има архив. Връщането не е изпробвано" });
+  const previousTest = { nodeId: "archestra", testedAt: ago(25), ok: true, source: "test" };
+  expect(status({ ...backups, restores: [previousTest] })[0]?.advisory).toBeUndefined();
+  expect(status({ ...backups, rows: [{ ...fresh, at: ago(24), checkedAt: ago(24) }] })[0]?.advisory)
+    .toBe("Последен архив: преди 24 часа. Няма проверка на архива през последните 24 часа.");
+  expect(status({ ...backups, restores: [{ ...previousTest, testedAt: ago(1), ok: false }] })[0]?.advisory)
+    .toBe("Последният опит за връщане не успя.");
 });
 
 it("keeps the same OpenMausBot stop across fresh polls, never promotes a cached stop, and resets after a restart", () => {

@@ -52,6 +52,7 @@ const SourceNodeShape = z.object({
   kind: NodeKind.catch("other"),
   label: Text(60),
   state: z.enum(["ok", "blocked", "stopped"]),
+  archived: z.literal(true).optional().catch(undefined),
   observedAt: Time,
   problemSince: Time.optional().catch(undefined),
   stoppedSince: Time.optional().catch(undefined),

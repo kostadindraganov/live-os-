@@ -1,7 +1,7 @@
 import { wayBack, type Backups } from "@/lib/backups";
 import type { DataMode, NodeView, SourceHealth } from "@/lib/contract";
 import { catalogueNote } from "@/lib/service-notes";
-import { ageText, buildTree, descendants, isStale, stateOf } from "@/lib/state";
+import { ageText, buildTree, descendants, isArchivedAgent, isStale, stateOf } from "@/lib/state";
 import type { StorageSnapshot } from "@/lib/storage";
 import { storageView } from "./storage";
 
@@ -20,7 +20,7 @@ function routerNote(router: NodeView, parts: NodeView[], now: number) {
 }
 
 function hubNote(parts: NodeView[], backups: Backups | null, now: number) {
-  const stopped = parts.filter(n => stateOf(n, now) === "stopped").length;
+  const stopped = parts.filter(n => !isArchivedAgent(n) && stateOf(n, now) === "stopped").length;
   const notes = stopped ? [`Спрени части: ${stopped}.`] : [];
   // The backup report is optional. Its absence is not an observed fault of Archestra.
   if (!backups) return notes.join(" ");
@@ -28,7 +28,8 @@ function hubNote(parts: NodeView[], backups: Backups | null, now: number) {
   const latest = way.backups[0];
   if (latest && now - Date.parse(latest.at) >= 86_400_000) notes.push(`Последен архив: ${ageText(latest.at, now)}.`);
   if (latest && now - Date.parse(latest.checkedAt) >= 86_400_000) notes.push("Няма проверка на архива през последните 24 часа.");
-  if (way.answer !== "tested") notes.push(`${way.text}.`);
+  // Whether a restore was tried is shown in the backup panel, not as a warning on a fresh backup.
+  if (way.answer !== "tested" && way.answer !== "untested") notes.push(`${way.text}.`);
   return notes.join(" ");
 }
 

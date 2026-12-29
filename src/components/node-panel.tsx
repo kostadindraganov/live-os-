@@ -25,7 +25,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const nodes = useLive((s) => s.status.nodes);
   const now = useLive((s) => s.now);
   const tree = useTree();
-  const { blocked, snoozed, stopped, unknown, unconfirmed, stale, withIssues, notConnected } = summarize(nodes, now);
+  const { blocked, snoozed, stoppedForReview: stopped, unknown, unconfirmed, stale, withIssues, notConnected } = summarize(nodes, now);
   // A note about coverage is not another incident. Count a node with both a note and errors only once.
   const faults = withIssues.filter(n => n.issues > 0);
   const notes = withIssues.filter(n => !n.issues);
@@ -45,11 +45,10 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
       {blocked.length === 0 ? (
         <p className="mt-4 text-lg text-soft">
           {doubt ? `${doubt}. Не знаем дали нещо чака.`
-            : notConnected.length === nodes.length ? "Няма откъде да знаем. Никоя система още не изпраща данни."
-            : snoozed.length > 0 ? `Няма нови проблеми. Заглушени: ${snoozed.length}.`
-            : unknown.length > 0 ? "Няма потвърдени проблеми. Някои състояния са неизвестни."
+            : notConnected.length === nodes.length ? "Няма данни от системите."
+            : snoozed.length > 0 ? "Няма нови проблеми."
             : rest || notes.length ? "Няма потвърдени проблеми."
-            : "Нищо не чака. Докосни сграда, за да видиш какво има вътре."}
+            : "Нищо не чака. Избери сграда."}
         </p>
       ) : (
         <ul className="mt-2 divide-y divide-edge">
