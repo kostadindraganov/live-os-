@@ -22,13 +22,11 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const total = members.length;
   const count = (state: NodeState) => members.filter((m) => m.state === state).length;
   const problems = count("blocked");
-  // Fresh but unconfirmed is not stale data, and a group with such members is never "at rest".
   const unconfirmed = members.filter((m) => m.state === "unknown" && m.node.observedAt && !isStale(m.node.observedAt, now)).length;
   const own = stateOf(node, now);
   const worst = (["blocked", "affected", "snoozed", "unknown"] as const).find((s) => count(s));
   const state: NodeState = own === "unknown" && problems ? "blocked" : own !== "ok" ? own : worst ?? (total ? "ok" : "unknown");
   const stopped = count("stopped");
-  // A stopped worker deserves a pause mark but must not park its entire building.
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
   const activeCount = members.filter((m) => m.working).length;
   const working = mark === "ok" && activeCount > 0;
