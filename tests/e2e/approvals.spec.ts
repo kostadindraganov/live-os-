@@ -37,7 +37,7 @@ test("401 without a session, 403 without CSRF or from another site, 20 at once g
   expect(await send(one.id, good, undefined, request)).toBe(401);
   expect(await send(one.id, { ...good, cookie: "__Host-liveos_session=forged" }, undefined, request)).toBe(401);
   expect(await send(one.id, { origin: SITE })).toBe(403);
-  expect(await send(one.id, { ...good, "x-liveos-csrf": "0".repeat(64) })).toBe(403);
+  expect(await send(one.id, { "x-liveos-csrf": "0".repeat(64) })).toBe(403);
   expect(await send(one.id, { ...good, origin: "https://evil.test" })).toBe(403);
   expect(await send(one.id, { ...good, "sec-fetch-site": "cross-site" })).toBe(403);
   expect(await send(one.id, good, { decision: "approve" })).toBe(400);
@@ -61,7 +61,7 @@ test("401 without a session, 403 without CSRF or from another site, 20 at once g
   }));
   expect(mixed.filter((c) => c === 200)).toHaveLength(1);
   expect(mixed.filter((c) => c === 409)).toHaveLength(19);
-  for (const id of [unlisted.id]) expect(await send(id, good, { decision: "deny", digest: (await find(page, id)).digest })).toBe(200);
+  for (const id of [unlisted.id]) expect(await send(id, good, { decision: "deny", digest })).toBe(200);
 
   const late = await find(page, brief.id);
   await page.waitForTimeout(Math.max(0, Date.parse(late.expiresAt) - Date.now() + 200));
@@ -73,6 +73,7 @@ test("401 without a session, 403 without CSRF or from another site, 20 at once g
   expect((await request.get(`${SITE}/api/decisions/${one.id}`)).status()).toBe(401);
   expect((await page.request.get(`${SITE}/api/decisions/${one.id}`)).status()).toBe(401); // his session is not that key
   expect((await request.post(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE, data: {} })).status()).toBe(405);
+  expect((await request.get(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE })).status()).toBe(401);
   expect((await request.get(`${SITE}/api/approvals`, { headers: MACHINE })).status()).toBe(401);
   const answer = (await (await request.get(`${SITE}/api/decisions/${one.id}`, { headers: MACHINE })).json()) as { status: string; token: string };
   expect(answer.status).toBe("approved");
@@ -265,15 +266,24 @@ test("stale, unreadable or missing data is unknown, with its age, and never an e
   await show({});
   await expect(empty).toBeVisible();
   await expect(page.locator("[data-unknown]")).toHaveCount(0);
+  await expect(page.locator("[data-unreadable]")).toHaveCount(0);
   const old = new Date(Date.parse(real.serverNow) - 12 * 60_000).toISOString();
   for (const source of [{ generatedAt: old }, { state: "failing", generatedAt: old }, { state: "invalid", generatedAt: old }, { rejected: 2 }]) {
     await show(source);
-    // Fresh data with unreadable requests is an answer with a count, not unknown.
-    const headline = "rejected" in source ? "Има заявки, които не се четат." : "Неизвестно дали има нови заявки.";
+    // Fresh data with unreadable requests is an answer with a count, not unknown. Say it once, here and in the header.
+    const unreadable = "rejected" in source;
+    const headline = unreadable ? "Заявки, които не се четат" : "Неизвестно дали има нови заявки.";
     await expect(page.getByText(headline), JSON.stringify(source)).toBeVisible();
     await expect(empty).toHaveCount(0);
-    await expect(page.locator("[data-unknown]")).toBeVisible();
-    if (!("rejected" in source)) await expect(page.getByRole("main")).toContainText(/Последни данни преди 1\d мин/);
+    await expect(page.locator("[data-unknown]")).toHaveCount(unreadable ? 0 : 1);
+    await expect(page.locator("[data-unreadable]")).toHaveCount(unreadable ? 1 : 0);
+    if (unreadable) {
+      await expect(page.getByRole("main")).toContainText("Заявки, които не се четат: 2. Виж ги в Аларми.");
+      await expect(page.getByRole("main")).not.toContainText("Има заявки, които не се четат.");
+      await expect(page.locator("[data-unreadable]")).toHaveAttribute("data-unreadable", "2");
+    } else {
+      await expect(page.getByRole("main")).toContainText(/Последни данни преди 1\d мин/);
+    }
   }
   up = false;
   await page.clock.runFor(31_000);
