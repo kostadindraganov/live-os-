@@ -11,7 +11,7 @@ import { FactoryCaption } from "./factory-caption";
 import { receivers } from "@/lib/flow";
 import { NARROW, type Placed, type Plan, WIDE, place } from "@/lib/layout";
 import {
-  ACTIVE_LABEL, STATE_LABEL, WARNING_LABEL, ageText, blockedInsideText, descendants, dockOrder, doubtAbout, isActive, isStale, isUnit, nodeStatusText, scopeText, stateOf,
+  ACTIVE_LABEL, STATE_LABEL, WARNING_LABEL, ageText, blockedInsideText, countStoppedParts, descendants, dockOrder, doubtAbout, isActive, isStale, isUnit, nodeStatusText, scopeText, stateOf, stoppedInsideText,
 } from "@/lib/state";
 import { Building, type Peg, glazeOf } from "./miniature";
 import { TrafficDots } from "./traffic-dots";
@@ -185,8 +185,10 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const [shown, setShown] = useState({ state, changes: 0 });
   if (shown.state !== state) setShown({ state, changes: shown.changes + 1 });
   const [arriving, setArriving] = useState(isNew);
-  // MCP servers stand on the map themselves, so Archestra does not count them a second time.
-  const below = factory || state === "stopped" ? [] : descendants(tree, node.id).filter((n) => !n.mapHidden && !isUnit(n) && stateOf(n, now) !== "stopped");
+  const inside = factory || state === "stopped" ? [] : descendants(tree, node.id);
+  // MCP servers stand on the map themselves, so Archestra does not count their faults a second time.
+  const below = inside.filter((n) => !n.mapHidden && !isUnit(n) && stateOf(n, now) !== "stopped");
+  const hubStopped = node.id === "archestra" ? countStoppedParts(inside, now) : 0;
   const pegs: Peg[] = factory ? (pressed || coding ? factory.members : [])
     .map((m) => ({ id: m.node.id, state: m.state, active: m.working })) : below
     .map((n) => ({ id: n.id, state: stateOf(n, now), active: isActive(n, now) }))
@@ -200,6 +202,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
     : unit ? state === "ok" ? <UnitFacts toolsCount={node.toolsCount} warning={!!(node.issues || node.advisory)} /> : `MCP: ${STATE_LABEL[state]}`
     : node.id === "coolify" ? `Система: ${nodeStatusText(node, now)}`
     : state === "ok" && node.advisory ? node.id === "brain" || node.id === "omnigraph" ? "Частични данни" : "За преглед"
+    : state === "ok" && hubStopped > 0 ? <>{stoppedInsideText(hubStopped)}<span className="sr-only">. Услуга: {nodeStatusText(node, now)}.</span></>
     : state === "ok" && (node.id === "brain" || node.id === "register") ? "Отговаря"
     : active ? ACTIVE_LABEL
     : state === actual ? nodeStatusText(node, now) : STATE_LABEL[state];

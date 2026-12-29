@@ -24,7 +24,8 @@ const FROM: Record<ActionEvent["result"], ProblemStatus> = { allowed: "success",
 const statusOf = (e: ActionEvent) => e.status ?? FROM[e.result];
 const isProblem = (e: ActionEvent) => ["error", "suspicious", "blocked"].includes(statusOf(e));
 
-type LogRow = ActionEvent & { occurrences?: number };
+type LogRow = ActionEvent & { occurrences?: number; firstAt?: string };
+const eventClock = new Intl.DateTimeFormat("bg-BG", { timeZone: "Europe/Sofia", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 /** Only the problem view is grouped. Keep the original events and their action IDs in the full log. */
 function groupFailures(events: ActionEvent[]): LogRow[] {
@@ -40,16 +41,20 @@ function groupFailures(events: ActionEvent[]): LogRow[] {
     if (outer && !pair.every(wrapper)) hidden.add(outer);
   }
   const groups = Map.groupBy(events.filter((e) => !hidden.has(e)), (e) => {
-    // Group identical attributed rows, not inferred causes. Distinct policies, callers and
+    // Group identical visible rows, not inferred causes. Distinct policies, known callers and
     // outcomes stay separate. The full log keeps every event and action target.
-    const refusal = (e.result === "blocked" || e.result === "suspicious") && (e.nodeId || e.who) && e.why;
-    // A generic failure is not sufficient to infer a wrapper pair. It can still repeat verbatim
-    // for the same attributed operation. Keep one representative and the originals in “all”.
-    const repeated = e.from === "actions" && e.result === "failed" && (e.nodeId || e.who) && e.what;
+    const attributed = !!(e.nodeId || e.who);
+    const refusal = (e.result === "blocked" || e.result === "suspicious") && e.why &&
+      (attributed || (e.from === "guardrails" && e.what.startsWith("Проверка от ")));
+    // An unnamed Guardrails check can repeat verbatim (e.g. non_success). Group the visible
+    // check and outcome, not an inferred caller. Unattributed MCP failures still stay separate.
+    const repeated = e.from === "actions" && e.result === "failed" && attributed;
     return repeated || refusal ? JSON.stringify([e.from, e.result, statusOf(e), e.nodeId, e.who, e.what, e.why]) : e.id;
   });
-  // The feed is newest first. Explain/Fix must point to the latest actual call, not a synthetic group ID.
-  return Array.from(groups.values(), (group) => group.length === 1 ? group[0]! : { ...group[0]!, occurrences: group.length });
+  // Explain/Fix points to the latest actual call, not a synthetic group ID.
+  return Array.from(groups.values(), (group) => group.length === 1 ? group[0]! : {
+    ...group[0]!, occurrences: group.length, firstAt: group.at(-1)!.at,
+  });
 }
 
 /** The badge counts exactly the first group. Unreliable times remain available in the full log. */
@@ -64,7 +69,8 @@ export function logProblems(events: ActionEvent[], now: number) {
     if (age >= 86_400_000) old.push(row);
     else recent.push(row);
   }
-  return { recent: groupFailures(recent), old: groupFailures(old) };
+  const newestFirst = (a: ActionEvent, b: ActionEvent) => Date.parse(b.at) - Date.parse(a.at);
+  return { recent: groupFailures(recent.sort(newestFirst)), old: groupFailures(old.sort(newestFirst)) };
 }
 
 /** What each part is, and the exact permission in Archestra that opens it. */
@@ -146,8 +152,13 @@ function Event({ event, onSelect }: { event: LogRow; onSelect?: (id: string) => 
       <div className="min-w-0 flex-1">
         <p className="flex flex-wrap items-center justify-between gap-x-3">
           <span className={`rounded-full px-3 font-bold ${pill}`}>{label}</span>
-          <span className="text-base text-soft">{event.occurrences && <><span className="num">{event.occurrences}</span> пъти · последно </>}<Num>{ageText(event.at, now)}</Num></span>
+          <span className="text-base text-soft">{event.occurrences ? <><span className="num">{event.occurrences}</span> пъти</>
+            : <time dateTime={event.at} title={eventClock.format(Date.parse(event.at))}><Num>{ageText(event.at, now)}</Num></time>}</span>
         </p>
+        {event.firstAt && <p className="flex flex-wrap gap-x-3 text-base text-soft" data-event-range>
+          <span>Първи: <time dateTime={event.firstAt}><Num>{eventClock.format(Date.parse(event.firstAt))}</Num></time></span>
+          <span>Последен: <time dateTime={event.at}><Num>{eventClock.format(Date.parse(event.at))}</Num></time></span>
+        </p>}
         {!onSelect ? null : name && event.nodeId
           ? <button type="button" onClick={() => onSelect(event.nodeId!)} className="-my-2 min-h-12 text-left font-semibold break-words underline underline-offset-4">{name}</button>
           : <p className="font-semibold break-words">{event.who ?? "Не се знае кой"}</p>}
@@ -243,7 +254,7 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
         <Fold key={g.id} part="skills-gap" title="Скилове" badge={hasSkills ? "стари данни" : "не се чете"}><Gap {...g} /></Fold>
       ))}
       <Fold part="log" title="Observability" badge={
-        recent.length > 0 ? <span title="Проблеми през последните 24 часа" className="inline-flex items-center gap-1 text-ink"><span className="num">{recent.length}</span><CircleX aria-hidden="true" className="size-5 text-blocked" /></span>
+        recent.length > 0 ? <span title="Групи проблеми през последните 24 часа" className="inline-flex items-center gap-1 text-ink"><span className="num">{recent.length}</span><CircleX aria-hidden="true" className="size-5 text-blocked" /></span>
           : <Num>{old.length ? `${noRecent} · ${old.length} ${old.length === 1 ? "стар" : "стари"}` : noRecent}</Num>
       }>
         {doubt && <p role="status" className="py-2 text-lg font-semibold"><Num>{doubt}</Num></p>}
@@ -255,7 +266,7 @@ export function ArchestraLog({ onSelect }: { onSelect: (id: string) => void }) {
           <button type="button" aria-pressed={all} onClick={() => setMode("all")}
             className="min-h-12 flex-1 rounded-lg px-3 font-semibold aria-pressed:bg-ink aria-pressed:text-white">Покажи всичко ({events.length})</button>
         </div>}
-        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите записи за един и същ извършител са групирани. Часът и действията са за последния запис."}</p>}
+        {events.length > 0 && <p className="py-2 text-soft">{all ? "Всички отделни записи, без групиране." : "Еднаквите записи са групирани по действие, причина и видим извършител. Часовете са по София. Бутоните са за последния запис."}</p>}
         {!all && recent.length > 0 && <h4 className="py-2 text-lg font-semibold">Последните 24 часа</h4>}
         <EventList key={all ? "all" : "recent"} events={list} onSelect={onSelect} />
         {list.length === 0 && !incomplete && !doubt && (

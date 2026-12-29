@@ -83,6 +83,8 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
 
 export const blockedInsideText = (n: number) => `${n} ${n === 1 ? "проблем" : "проблема"} вътре`;
 export const stoppedInsideText = (n: number) => `${n} ${n === 1 ? "спряно" : "спрени"} вътре`;
+/** An inventory count, not a warning count: hidden, parked and archived parts are still inside. */
+export const countStoppedParts = (parts: NodeView[], now: number) => parts.filter((n) => stateOf(n, now) === "stopped").length;
 
 export function ageText(iso: string, now: number): string {
   const seconds = Math.round((now - Date.parse(iso)) / 1000);

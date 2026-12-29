@@ -31,6 +31,7 @@ export function WayBack({ id }: { id: string }) {
   const newest = found[0];
   const oldCopy = newest && now - Date.parse(newest.at) >= 86_400_000;
   const oldCheck = newest && now - Date.parse(newest.checkedAt) >= 86_400_000;
+  const hub = id === "archestra";
   const [Icon, color] = SIGN[answer === "tested" && (oldCopy || oldCheck) ? "untested" : answer];
   return (
     <details name="inside" data-way={loading ? "loading" : answer} className="group mt-6 border-y border-edge">
@@ -38,8 +39,9 @@ export function WayBack({ id }: { id: string }) {
         <Tile Icon={Icon} color={color} />
         <span className="min-w-0 flex-1">
           <span className="block text-lg font-bold">Мога ли да се върна</span>
-          <span className="block text-soft"><Num>{loading ? "Проверявам архивите…" : `${text}${newest ? `. Архив ${ageText(newest.at, now)}` : ""}`}</Num></span>
-          {(oldCopy || oldCheck) && <span className="mt-1 block font-semibold">{oldCopy ? "Последното копие е на поне 24 часа." : ""} {oldCheck && "Няма проверка на копието през последните 24 часа."}</span>}
+          <span className="block text-soft"><Num>{loading ? "Проверявам архивите…" : `${text}${newest && !hub ? `. Архив ${ageText(newest.at, now)}` : ""}`}</Num></span>
+          {hub && newest && <span className="block text-soft" data-backup-age>Последен архив: <Num>{ageText(newest.at, now)}</Num>.</span>}
+          {(oldCopy || oldCheck) && <span className={`mt-1 block ${hub ? "text-soft" : "font-semibold"}`}>{oldCopy ? "Последното копие е на поне 24 часа." : ""} {oldCheck && "Няма проверка на копието през последните 24 часа."}</span>}
         </span>
         <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
       </summary>

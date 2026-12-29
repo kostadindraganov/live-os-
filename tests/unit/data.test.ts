@@ -160,17 +160,17 @@ describe("state", () => {
     const wrapper = { ...error, id: "call/outer", what: "Ползва run_tool от archestra" };
     const other = { ...error, id: "call/other", nodeId: "agent/b" };
     const events = [error, wrapper, other, { ...error, id: "call/earlier", at: iso(T0 - 1500), what: " Ползва  read от Tools " }];
-    expect(logProblems(events, T0).recent).toEqual([{ ...error, occurrences: 2 }, wrapper, other]);
+    expect(logProblems(events, T0).recent).toEqual([{ ...error, occurrences: 2, firstAt: iso(T0 - 1500) }, wrapper, other]);
     expect(events).toHaveLength(4);
   });
 
-  it("splits Observability problems at exactly 24 hours, keeping the order in each group", () => {
+  it("splits Observability problems at exactly 24 hours and sorts each window newest first", () => {
     const day = 86_400_000;
     const event = (result: ActionEvent["result"], age = 0): ActionEvent => ({ id: result, result, from: "guardrails", what: "Проверка", at: iso(T0 - age) });
     const fresh = event("blocked"), older = event("failed", day), last = event("suspicious", day - 1);
     const events = [fresh, older, event("allowed"), last, event("unclear", day)];
     expect(logProblems(events, T0)).toEqual({ recent: [fresh, last], old: [older] });
-    expect(logProblems(events, T0 + day)).toEqual({ recent: [], old: [fresh, older, last] });
+    expect(logProblems(events, T0 + day)).toEqual({ recent: [], old: [fresh, last, older] });
   });
 
   it("does not count a future or unreadable time as either a current or an old problem", () => {
@@ -187,7 +187,7 @@ describe("state", () => {
     const earlier = call("call/3", 60_100, "get_task_by_ticket_id от Kaneo");
     const old = call("call/4", 86_400_000, "get_task_by_ticket_id от Kaneo");
     const events = [wrapper, inner, earlier, old];
-    expect(logProblems(events, T0)).toEqual({ recent: [{ ...inner, occurrences: 2 }], old: [old] });
+    expect(logProblems(events, T0)).toEqual({ recent: [{ ...inner, occurrences: 2, firstAt: earlier.at }], old: [old] });
     expect(logProblems([inner, wrapper], T0).recent).toEqual([inner]);
     expect(events).toHaveLength(4);
     expect(inner).not.toHaveProperty("occurrences");
@@ -197,8 +197,20 @@ describe("state", () => {
     const call: ActionEvent = { id: "a", from: "actions", result: "failed", at: iso(T0), who: "Ops", nodeId: "ops-scripts",
       what: "Ползва инструмент от Register", why: "Инструментът върна грешка. Подробностите са в Archestra." };
     const events = [call, { ...call, at: iso(T0 - 60_000), id: "b" }, { ...call, id: "c", who: "Other" }];
-    expect(logProblems(events, T0).recent).toEqual([{ ...call, occurrences: 2 }, events[2]]);
+    expect(logProblems(events, T0).recent).toEqual([{ ...call, occurrences: 2, firstAt: events[1]!.at }, events[2]]);
     expect(events.map(e => e.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("groups identical unnamed Guardrails checks, not different reasons, actors or time windows", () => {
+    const last: ActionEvent = { id: "consult/last", from: "guardrails", result: "suspicious", at: iso(T0),
+      what: "Проверка от Guardrails", why: "Проверката не завърши (non_success)." };
+    const first = { ...last, id: "consult/first", at: iso(T0 - 20_000) };
+    const actor = { ...last, id: "consult/actor", nodeId: "agent/a", at: iso(T0 - 3000) };
+    const reason = { ...last, id: "consult/reason", why: "Времето за проверката изтече.", at: iso(T0 - 4000) };
+    const old = { ...last, id: "consult/old", at: iso(T0 - 86_400_000) };
+    expect(logProblems([first, actor, old, reason, last], T0)).toEqual({
+      recent: [{ ...last, occurrences: 2, firstAt: first.at }, actor, reason], old: [old],
+    });
   });
 
   it("keeps unrelated or ambiguous failures and guardrails reports separate", () => {
