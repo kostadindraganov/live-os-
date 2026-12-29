@@ -37,6 +37,13 @@ export const SUPPLY_LABEL: Record<SupplyKind, string> = {
   bonus: "Бонуси", credits: "Кредити", quota: "Безплатни квоти", subscription: "Абонаменти", certificate: "Сертификати",
 };
 const DAY = 86_400_000;
+const sofiaDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Sofia", year: "numeric", month: "2-digit", day: "2-digit" });
+/** Calendar days in Sofia from today to the deadline, not whole blocks of 24 hours. A moment that
+ * has already passed, even earlier today, is below zero. */
+function daysLeft(end: number, now: number): number {
+  const days = (Date.parse(sofiaDay.format(end)) - Date.parse(sofiaDay.format(now))) / DAY;
+  return end < now ? Math.min(days, -1) : days;
+}
 /** A daily balance is only last known after 24h. A fixed date retains its own deadline. */
 const OLD_AFTER = DAY;
 const SOON: Record<SupplyKind, number> = { bonus: 14, credits: 14, quota: 14, subscription: 7, certificate: 14 };
@@ -52,7 +59,7 @@ export interface Judged { supply: Supply; tone: Tone; text: string; old: boolean
 export function judge(supply: Supply, now: number): Judged {
   const age = now - Date.parse(supply.checkedAt ?? "");
   const old = !Number.isFinite(age) || age < 0 || age >= OLD_AFTER;
-  const days = supply.expiresAt ? Math.floor((Date.parse(supply.expiresAt) - now) / DAY) : null;
+  const days = supply.expiresAt ? daysLeft(Date.parse(supply.expiresAt), now) : null;
   const say = (tone: Tone, text: string): Judged => ({ supply, tone, text, old, days });
   if (!supply.checkedAt || (days === null && supply.left === undefined && !supply.tier)) return say("unread", supply.unread ?? "Не се чете");
 

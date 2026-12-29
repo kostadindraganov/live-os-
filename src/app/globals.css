@@ -387,9 +387,12 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
 /* The number stays dark on every tone: yellow alone is too light to read. */
 .score-dial[data-tone] { color: var(--tone); background: color-mix(in oklab, var(--tone) 20%, #fff); box-shadow: 0 2px 3px #253f6326; }
 .score-dial[data-tone] circle:first-child { stroke: color-mix(in oklab, var(--tone) 32%, #fff); }
-.score-dial[data-tone="low"] { --tone: #dc2036; }
-.score-dial[data-tone="mid"] { --tone: #f5c400; }
-.score-dial[data-tone="high"] { --tone: #18a05a; }
+:is(.score-dial, .score-value)[data-tone="low"] { --tone: #dc2036; }
+:is(.score-dial, .score-value)[data-tone="mid"] { --tone: #f5c400; }
+:is(.score-dial, .score-value)[data-tone="high"] { --tone: #18a05a; }
+/* A score written out in the breakdown. Yellow and green take dark text to stay readable. */
+.score-value { display: inline-block; white-space: nowrap; border-radius: .5rem; padding-inline: .5rem; font-weight: 600; font-variant-numeric: tabular-nums; background: var(--tone); color: var(--color-ink); }
+.score-value[data-tone="low"] { color: #fff; }
 .score-big .score-dial { width: 5.5rem; font-size: 1.75rem; }
 @media (prefers-reduced-motion: no-preference) {
   .score-dial { transition: transform .18s ease-out; }

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { test, expect } from "@playwright/test";
 import { login, openProfile } from "./helpers";
 
@@ -17,7 +18,8 @@ test.beforeAll(async ({ browser, request }) => {
     "/status": { version: 1, generatedAt: t, audit: {
       version: 1, source: "audit-agent", table: "evolution_scores", auditedAt: auditAt, entries: [
         { subject: "system", score: 8.25, basis: "Проверени системи", factors: [{ label: "Инфраструктура", score: 8 }] },
-        { subject: "brain", score: 0, basis: "Възстановяване" },
+        { subject: "brain", score: 0, basis: "Възстановяване", scriptScore: 7, ceiling: 8.43,
+          factors: [{ label: "Копия", score: 4.2 }, { label: "Проверки", score: 6.1 }, { label: "Покритие", score: 7 }, { label: "Давност", score: 8.43 }] },
         { subject: "agents", score: 7.9, basis: "Качество на задачите" },
         { subject: "jarvis", score: 8.7, basis: "Завършени задачи" },
         ...Array.from({ length: 51 }, (_, i) => ({ subject: "agent", nodeId: `agent-${i}`, score: i === 50 ? 10 : i % 10 })),
@@ -334,6 +336,20 @@ test("a three-day audit keeps the score colors on the strip and on each agent", 
     await expect(dial).toHaveAttribute("data-tone", tone);
     await expect(dial).toHaveCSS("color", color);
   }
+  await list.getByRole("textbox").fill("Проверител");
+  // The breakdown inside a score is coloured by the same rule: script score, ceiling, then each factor.
+  await page.keyboard.press("Escape");
+  await strip.locator('[data-score="brain"]').click();
+  const values = page.getByTestId("score-panel").locator(".score-value");
+  await expect(values).toHaveText(["7 / 10", "8,43 / 10", "4,2 / 10", "6,1 / 10", "7 / 10", "8,43 / 10"]);
+  expect(await values.evaluateAll((all) => all.map((e) => getComputedStyle(e).backgroundColor))).toEqual(
+    ["rgb(245, 196, 0)", "rgb(24, 160, 90)", "rgb(220, 32, 54)", "rgb(245, 196, 0)", "rgb(245, 196, 0)", "rgb(24, 160, 90)"]);
+  // The panel fades in: contrast is only meaningful once it has arrived.
+  await page.getByTestId("score-panel").evaluate((e) => Promise.all(e.getAnimations().map((a) => a.finished)));
+  expect((await new AxeBuilder({ page }).include('[data-testid="score-panel"]').analyze()).violations.map((v) => v.id)).toEqual([]);
+  await page.screenshot({ animations: "disabled", path: "test-results/shots/score-breakdown.png" });
+  await page.keyboard.press("Escape");
+  await strip.locator('[data-score="agents"]').click();
   await list.getByRole("textbox").fill("Проверител");
   const missing = list.locator(".score-dial");
   await expect(missing).toContainText("Няма скор");
