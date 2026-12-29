@@ -26,11 +26,9 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const now = useLive((s) => s.now);
   const tree = useTree();
   const { blocked, snoozed, stoppedForReview: stopped, unknown, unconfirmed, stale, withIssues, notConnected } = summarize(nodes, now);
-  // A note about coverage is not another incident. Count a node with both a note and errors only once.
   const faults = withIssues.filter(n => n.issues > 0);
   const notes = withIssues.filter(n => !n.issues);
   const rest = snoozed.length + unknown.length + faults.length + stopped.length;
-  // Keep the actual incident count, but do not spill individual workers onto the main screen.
   const rows = [...new Set(blocked.map((n) => n.factory && n.parentId ? tree.byId.get(n.parentId) ?? n : n))];
 
   return (
@@ -89,10 +87,8 @@ export function NodePanel({ doubt, selectedId, coding, onSelect, onOpen }: {
     : <Loading failed={roster.failed} retry={roster.retry} close={() => onSelect(null)} />;
   if (node) return Details ? <Details key={node.id} node={node} onSelect={onSelect} />
     : <Loading quiet failed={failed} retry={retry} close={() => onSelect(null)} />;
-  return (
-    <>
-      {selectedId && <p role="status" className="mb-6 rounded-lg bg-white px-4 py-4 text-lg">Тази част вече не е на картата.</p>}
-      <Critical doubt={doubt} onOpen={onOpen} />
-    </>
-  );
+  return <>
+    {selectedId && <p role="status" className="mb-6 rounded-lg bg-white px-4 py-4 text-lg">Тази част вече не е на картата.</p>}
+    <Critical doubt={doubt} onOpen={onOpen} />
+  </>;
 }

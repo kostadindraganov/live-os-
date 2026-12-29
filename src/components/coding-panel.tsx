@@ -69,7 +69,6 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
   const [search, setSearch] = useState("");
   const query = search.trim().toLocaleLowerCase("bg");
   const machine = node?.kind === "host" && node.parentId === "factory/unassigned";
-  // A search started from the shared icon also finds workers in hidden factories, without counting them on the icon.
   const all = !node || (node.factory === "unassigned" && !!query);
   const sources = all ? tree.top : machine ? tree.top.filter((n) => n.factory === "unassigned") : [node];
   const groups = sources.flatMap((n) => {
@@ -80,7 +79,6 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     return members.length || !query ? [{ ...view, members }] : [];
   }).sort((a, b) => (a.members[0]?.rank ?? 4) - (b.members[0]?.rank ?? 4) || (b.members[0]?.at ?? 0) - (a.members[0]?.at ?? 0));
   const matches = groups.reduce((n, group) => n + group.members.length, 0);
-  // The shared building is scoped to unassigned workers. The roster (unlike icons) also covers hidden and parked workers.
   const shared = !query && node?.factory === "unassigned";
   const inFactories = shared ? tree.top.reduce((sum, parent) => sum + (parent.factory && parent.factory !== "unassigned"
     ? (tree.children.get(parent.id) ?? []).filter((n) => n.kind === "agent").length : 0), 0) : 0;
@@ -89,7 +87,6 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
 
   useEffect(() => {
     title.current?.focus({ preventScroll: true });
-    // The sticky heading can be visible even when the first workers are above the viewport.
     const panel = title.current?.closest("section");
     if (matchMedia("(max-width: 63.99rem)").matches) window.scrollTo(0, 0);
     else if (panel && panel.getBoundingClientRect().top < 0) panel.scrollIntoView({ block: "start" });
@@ -120,7 +117,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
     {(matches > 0 || !!search) && <div className="mt-3 flex min-h-12 items-center gap-2 rounded-xl border border-edge pl-3 focus-within:border-ink">
       <Search className="size-5 shrink-0 text-soft" aria-hidden="true" />
       <input ref={field} type="search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Име, машина или тип"
-        aria-label="Търси кодиращ агент" className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-soft [&::-webkit-search-cancel-button]:hidden" />
+        aria-label="Търси кодиращ агент" className="min-h-12 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-soft [&&::-webkit-search-cancel-button]:hidden" />
       {search && <button type="button" className="grid size-11 place-items-center" onClick={() => { setSearch(""); field.current?.focus(); }} aria-label="Изчисти търсенето"><X aria-hidden="true" className="size-5" /></button>}
     </div>}
     <p className="mt-2 text-soft empty:hidden" role="status">{query ? matches ? `Намерени: ${matches}` : "Няма съвпадения." : shared && !matches ? "Няма разпознати кодери извън фабриките." : !matches ? "Няма отчетени агенти." : null}</p>
@@ -139,7 +136,7 @@ export function CodingPanel({ node, select }: { node?: NodeView; select: Select 
         {view.node.power && view.node.observedAt && !isStale(view.node.observedAt, now) && <p className="text-soft">
           {view.node.power === "running" ? "Машината работи." : view.node.power === "stopped" ? "Машината е спряна." : "Машината не е потвърдена от Proxmox."}
         </p>}
-        {!query && view.total > 0 && <p className="text-soft">Работят сега: {view.activeCount}. Агенти с непотвърдено състояние: {view.members.filter((m) => m.state === "unknown").length}.</p>}
+        {!query && view.total > 0 && <p className="text-soft">Работят сега: {view.activeCount}. Агенти с непотвърдено състояние: {view.unconfirmed}.</p>}
       </>}
       <Roster view={view} select={select} />
     </div>)}
