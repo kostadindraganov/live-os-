@@ -4,7 +4,7 @@ import Link from "next/link";
 import { TriangleAlert, Wrench } from "lucide-react";
 import { type CSSProperties, useEffect, useState, useSyncExternalStore } from "react";
 import type { NodeView } from "@/lib/contract";
-import { isCore } from "@/lib/pillars";
+import { isCore, PILLAR_IDS } from "@/lib/pillars";
 import { bgNumber } from "@/lib/numbers";
 import { factoryView } from "@/lib/coding";
 import { FactoryCaption } from "./factory-caption";
@@ -244,7 +244,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
         {line}
       </span>}
       <span data-scope={node.scope ?? ""} className={scope ? "map-label halo text-base leading-tight text-soft" : "sr-only"}>
-        <span className="sr-only">Обхват: {scope ?? "няма данни"}</span>
+        <span className="sr-only">Обхват: {scope ?? ((PILLAR_IDS as readonly string[]).includes(node.id) ? "не се отчита за тази система" : "няма данни")}</span>
         {scope && <span aria-hidden="true">{node.scope === "org" ? "Фабрика" : scope}</span>}
       </span>
     </button>
@@ -262,10 +262,12 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
   const ids = tree.top.filter((n) => !n.garageId && !n.mapHidden).map((n) => n.id);
   const units = dockOrder(tree);
   const inventory = (tree.children.get("archestra") ?? []).filter(isUnit);
-  const excluded = inventory.filter(n => n.garageId || n.mapHidden);
+  const excluded = inventory.filter(n => n.garageId || n.mapHidden).map(node => ({
+    node, parked: !!node.garageId && !node.mapHidden && !tree.byId.get(node.garageId)?.mapHidden,
+  }));
   const unitIds = units.map((n) => n.id);
   // Count MCPs here, not machines: a garage entry may own more than one MCP.
-  const parked = excluded.filter((n) => n.garageId && !n.mapHidden && !tree.byId.get(n.garageId)?.mapHidden);
+  const parked = excluded.filter(n => n.parked).map(n => n.node);
   const hidden = excluded.length - parked.length;
   const garageNote = parked.length === 1 && parked[0]!.label.length <= 14 ? parked[0]!.label : parked.length;
   const [showAll, setShowAll] = useState(false);
@@ -280,7 +282,9 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
     ...links.map((l) => { const from = tree.byId.get(l.from); return { to: l.to, live: l.active && !!from && stateOf(from, now) === "ok" }; }), ...units.map((u) => ({ to: u.id, live: isActive(u, now) })),
   ]);
   const stopped = units.filter((n) => stateOf(n, now) === "stopped").length;
-  const blocked = units.filter((n) => stateOf(n, now) === "blocked").length;
+  // The total is the full MCP inventory, so its problems must include hidden MCPs, just as diagnostics does.
+  const blocked = new Set(inventory.filter(n => stateOf(n, now) === "blocked").map(n => n.id));
+  const blockedOutside = excluded.filter(({ node }) => blocked.has(node.id)).length;
   const foldable = [
     units.length > NARROW.dock.shown || "only-wide",
     units.length > WIDE.dock.shown || "only-narrow",
@@ -321,18 +325,18 @@ export function LiveMap({ selectedId, onSelect, coding, garage }: {
         {units.length > 0 && (
           <h2 className="map-sign rounded-lg border border-edge bg-white px-3 py-1 text-base font-bold sm:text-lg" style={{ "--ny": `${narrow.sign}%`, "--wy": `${wide.sign}%` } as CSSProperties}>
             MCP сървъри към Archestra <span className="font-medium text-soft tabular-nums">· показани: <span className="sm:hidden">{showAll ? units.length : Math.min(units.length, NARROW.dock.shown)}</span><span className="max-sm:hidden">{showAll ? units.length : Math.min(units.length, WIDE.dock.shown)}</span> · общо: {inventory.length}
-              {blocked > 0 && ` · с проблем: ${blocked}`}{stopped > 0 && ` · спрени: ${stopped}`}</span>
+              {blocked.size > 0 && ` · с проблем: ${blocked.size}`}{stopped > 0 && ` · спрени: ${stopped}`}</span>
             {!!excluded.length && <span className="font-medium text-soft tabular-nums">
               {parked.length > 0 && ` · в гаража: ${garageNote}`}{hidden > 0 && ` · скрити: ${hidden}`}
             </span>}
           </h2>
         )}
       </div>
-      {inventory.length > 0 && <p data-mcp-counts className="over-map mt-2 text-soft">На картата: {units.length} от {inventory.length} MCP. „Показани“ брои само разгънатите. Ключът показва брой инструменти.</p>}
+      {inventory.length > 0 && <p data-mcp-counts className="over-map mt-2 text-soft">На картата: {units.length} от {inventory.length} MCP. „Показани“ брои само разгънатите. Ключът показва брой инструменти. Проблемите в заглавката са за цялата фабрика.</p>}
       {!!excluded.length && <details className="over-map mt-2 text-soft" data-mcp-excluded>
-        <summary className="cursor-pointer py-3 font-semibold wrap-anywhere underline">Извън картата: {excluded.length} MCP{excluded.length === 1 && ` · ${excluded[0]!.label} (${excluded[0]!.garageId ? "в гаража" : "скрит"})`}</summary>
-        {excluded.map(n => <button key={n.id} type="button" data-excluded={n.id} onClick={() => onSelect(n.id)} className="block min-h-12 text-left wrap-anywhere hover:underline">
-          {n.label} · {n.garageId ? "в гаража" : "скрито от настройките"}</button>)}
+        <summary className="cursor-pointer py-3 font-semibold wrap-anywhere underline">Извън картата: {excluded.length} MCP{excluded.length === 1 && ` · ${excluded[0]!.node.label} (${excluded[0]!.parked ? "в гаража" : "скрит"})`}{blockedOutside > 0 && ` · с проблем: ${blockedOutside}`}</summary>
+        {excluded.map(({ node, parked }) => <button key={node.id} type="button" data-excluded={node.id} onClick={() => onSelect(node.id)} className="block min-h-12 text-left wrap-anywhere hover:underline">
+          {node.label} · {parked ? "в гаража" : "скрито от настройките"}{blocked.has(node.id) && " · с проблем"}</button>)}
       </details>}
       {inventory.length > 0 && <Link prefetch={false} href="/systems?filter=mcp" className="over-map mt-2 mr-4 inline-flex min-h-12 items-center font-semibold underline underline-offset-4">Пълни имена и обхват на MCP</Link>}
       {foldable.length < 2 && (
