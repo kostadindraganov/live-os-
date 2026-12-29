@@ -253,8 +253,14 @@ test("Archestra counts four stopped parts in the map and panel without a warning
   const now = new Date().toISOString();
   const node = (id: string, more = {}) => ({ id, label: id, kind: "system", state: "ok", observedAt: now, ...more });
   extra = {
-    nodes: [node("archestra"), node("archestra/mcp/lab", { parentId: "archestra", kind: "mcp", state: "stopped" }),
-      ...Array.from({ length: 3 }, (_, i) => node(`archestra/agent/retired-${i}`, { parentId: "archestra", kind: "agent", state: "stopped", archived: true }))],
+    nodes: [
+      node("archestra"),
+      // The shared fixture's earlier snapshot had a blocked Researcher. A missing row is
+      // retained briefly, so explicitly report the healthy row for this no-fault scenario.
+      node("archestra/agent/researcher", { parentId: "archestra", kind: "agent", label: "Researcher" }),
+      node("archestra/mcp/lab", { parentId: "archestra", kind: "mcp", state: "stopped" }),
+      ...Array.from({ length: 3 }, (_, i) => node(`archestra/agent/retired-${i}`, { parentId: "archestra", kind: "agent", state: "stopped", archived: true })),
+    ],
     backups: { machine: "ok", file: "ok", covered: ["archestra"], rows: [{
       nodeId: "archestra", kind: "file", at: new Date(Date.parse(now) - 35 * 3_600_000).toISOString(),
       checkedAt: now, where: "Тестово копие", source: "QA",
