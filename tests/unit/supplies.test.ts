@@ -16,14 +16,31 @@ const say = (extra: Partial<Supply>) => { const { tone, text } = judge(row(extra
 describe("what one row may claim", () => {
   it("dates", () => {
     expect(say({ kind: "bonus", expiresAt: "2027-01-02T23:59:59+02:00" })).toEqual(["soon", "Остават 8 дни"]);
-    expect(say({ kind: "bonus", expiresAt: iso(T0 + 1.5 * DAY) })).toEqual(["soon", "Остават 1 ден"]);
+    expect(say({ kind: "bonus", expiresAt: iso(T0 + 1 * DAY) })).toEqual(["soon", "Остават 1 ден"]);
     expect(say({ expiresAt: iso(T0 + 3_600_000) })).toEqual(["soon", "Изтича днес"]);
     expect(say({ expiresAt: iso(T0 - 1) })).toEqual(["problem", "Изтече"]);
-    expect(say({ kind: "subscription", renews: true, expiresAt: iso(T0 + 30.5 * DAY) })).toEqual(["fine", "Подновява се след 30 дни"]);
-    expect(say({ kind: "subscription", renews: true, expiresAt: iso(T0 + 5.5 * DAY) })).toEqual(["soon", "Подновява се след 5 дни"]);
-    expect(say({ kind: "certificate", renews: true, expiresAt: iso(T0 + 70.5 * DAY) })).toEqual(["fine", "Валиден още 70 дни"]);
-    expect(say({ kind: "certificate", renews: true, expiresAt: iso(T0 + 9.5 * DAY) })).toEqual(["soon", "Не се е подновил. Валиден още 9 дни"]);
-    expect(say({ kind: "certificate", renews: true, expiresAt: iso(T0 + 1.5 * DAY) })[0]).toBe("problem");
+    expect(say({ kind: "subscription", renews: true, expiresAt: iso(T0 + 30 * DAY) })).toEqual(["fine", "Подновява се след 30 дни"]);
+    expect(say({ kind: "subscription", renews: true, expiresAt: iso(T0 + 5 * DAY) })).toEqual(["soon", "Подновява се след 5 дни"]);
+    expect(say({ kind: "certificate", renews: true, expiresAt: iso(T0 + 70 * DAY) })).toEqual(["fine", "Валиден още 70 дни"]);
+    expect(say({ kind: "certificate", renews: true, expiresAt: iso(T0 + 9 * DAY) })).toEqual(["soon", "Не се е подновил. Валиден още 9 дни"]);
+    expect(say({ kind: "certificate", renews: true, expiresAt: iso(T0 + 1 * DAY) })[0]).toBe("problem");
+  });
+
+  it("counts calendar days in Sofia, not blocks of 24 hours and not UTC dates", () => {
+    const left = (now: string, expiresAt: string) => judge(row({ expiresAt, checkedAt: now }), Date.parse(now)).days;
+    // Under 48 hours away, yet the day after tomorrow on the calendar: the old count said 1.
+    expect(left("2026-12-29T14:00:00+02:00", "2026-12-31T00:00:00+02:00")).toBe(2);
+    // 00:30 in Sofia is still the 29th in UTC.
+    expect(left("2026-12-29T22:30:00Z", "2026-12-31T12:00:00+02:00")).toBe(1);
+    // The deadline's own UTC date is the 31st, in Sofia it is already 1 January.
+    expect(left("2026-12-29T12:00:00+02:00", "2026-12-31T23:30:00Z")).toBe(3);
+    // Summer time is UTC+3, and the night the clock moves is still one day.
+    expect(left("2027-06-30T21:30:00Z", "2027-07-02T12:00:00+03:00")).toBe(1);
+    expect(left("2027-03-27T12:00:00+02:00", "2027-03-28T12:00:00+03:00")).toBe(1);
+    expect(left("2026-12-29T00:10:00+02:00", "2026-12-29T23:50:00+02:00")).toBe(0);
+    // Passed earlier today is over, not "today".
+    expect(left("2026-12-29T15:00:00+02:00", "2026-12-29T09:00:00+02:00")).toBe(-1);
+    expect(left("2026-12-29T15:00:00+02:00", "2026-12-27T09:00:00+02:00")).toBe(-2);
   });
 
   it("amounts: low, empty, plenty", () => {
@@ -37,7 +54,7 @@ describe("what one row may claim", () => {
     const checkedAt = iso(T0 - 5 * DAY);
     expect(say({ left: 0, total: 100, checkedAt })).toEqual(["unread", "Последно известно 0 от 100"]);
     expect(say({ left: 90, total: 100, checkedAt })[0]).toBe("unread");
-    expect(say({ kind: "bonus", expiresAt: iso(T0 + 3.5 * DAY), checkedAt })).toEqual(["soon", "Остават 3 дни"]);
+    expect(say({ kind: "bonus", expiresAt: iso(T0 + 3 * DAY), checkedAt })).toEqual(["soon", "Остават 3 дни"]);
   });
 
   it("warns at the daily boundary and distinguishes a 45h-old balance from a future expiry", () => {
@@ -62,9 +79,9 @@ describe("what one row may claim", () => {
 
   it("the most urgent is first, and a kind that nobody reports is named", () => {
     const { rows, missing } = judgeAll({ file: "ok", rejected: 0, rows: [
-      row({ id: "a", left: 50, total: 100 }), row({ id: "b", kind: "bonus", expiresAt: iso(T0 + 8.5 * DAY) }), row({ id: "c", kind: "bonus", expiresAt: iso(T0 + 2.5 * DAY) }), row({ id: "d", kind: "quota", tier: "paid" }),
+      row({ id: "a", left: 50, total: 100 }), row({ id: "b", kind: "bonus", expiresAt: iso(T0 + 8 * DAY) }), row({ id: "c", kind: "bonus", expiresAt: iso(T0 + 2 * DAY) }), row({ id: "d", kind: "quota", tier: "paid" }),
       // Kostadin does not want certificate validity shown here, however urgent it is.
-      row({ id: "e", kind: "certificate", renews: true, expiresAt: iso(T0 + 1.5 * DAY) }),
+      row({ id: "e", kind: "certificate", renews: true, expiresAt: iso(T0 + 1 * DAY) }),
     ] }, T0);
     expect(rows.map((r) => r.supply.id)).toEqual(["d", "c", "b", "a"]);
     expect(missing).toEqual(["subscription"]);

@@ -17,6 +17,9 @@ afterEach(() => vi.unstubAllGlobals());
 it("colours a score by its value only", () => {
   expect([0, 4.99, 5, 6.99, 7, 7.99, 8, 10].map(tone)).toEqual(["low", "low", "mid", "mid", "mid", "mid", "high", "high"]);
 });
+it("colours the values of a breakdown by the same bands: 7 up to 8 stays yellow", () => {
+  expect([4.2, 6.1, 7, 8, 8.43].map(tone)).toEqual(["low", "mid", "mid", "high", "high"]);
+});
 it("shows compact audit age independently of the stale threshold", () => {
   const hour = 3_600_000;
   const elapsed = (hours: number) => new Date(t - hours * hour).toISOString();
