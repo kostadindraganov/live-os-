@@ -1,435 +1,297 @@
 @import "tailwindcss";
-@import "@fontsource-variable/sofia-sans/index.css";
-@import "@fontsource-variable/jetbrains-mono/index.css";
 
-@theme {
-  --font-sans: "Sofia Sans Variable", system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
-
-  --color-ground: #eef1f6;
-  /* Under the finger, on white. */
-  --color-hollow: #eef2f8;
-  --color-porcelain: #ffffff;
-  --color-edge: #cfd7e3;
+@theme inline {
+  --font-sans: var(--font-manrope), system-ui, sans-serif;
+  --color-ground: #eef1f5;
+  --color-hollow: #e3e8ef;
+  --color-edge: #d2d9e2;
   --color-ink: #121a2c;
-  --color-soft: #333c50;
-  /* Cobalt means working now. Red means a problem. Neither is ever the colour of a button. */
-  --color-cobalt: #1746c8;
-  /* Red means stopped. Nothing else may use it. */
-  --color-blocked: #c4162a;
-  --color-blocked-wash: #fdebed;
-  --color-blocked-deep: #8f0f1e;
-  /* In order, and "allow". */
-  --color-fine: #0a6640;
-  /* Asking the agent. The glaze of Archestra, where that agent lives. */
-  --color-ask: #7d2a8c;
-
-  --shadow-sheet: inset 0 1px 0 #fff, 0 0 0 1px rgb(27 39 64 / 0.05), 0 2px 4px rgb(27 39 64 / 0.07), 0 14px 32px -12px rgb(27 39 64 / 0.24);
-  --shadow-float: 0 0 0 1px rgb(27 39 64 / 0.06), 0 4px 10px rgb(27 39 64 / 0.12), 0 28px 56px -16px rgb(27 39 64 / 0.42);
+  --color-soft: #4b566a;
+  --color-ok: #16a34a;
+  --color-blocked: #c0261a;
+  --color-warn: #b45309;
+  --color-caution: #d97706;
+  --color-snoozed: #7c3aed;
+  --color-affect: #2563eb;
+  --color-unknown: #4b5563;
+  --color-paused: #6b7280;
+  --color-road: #a8b4c4;
+  --color-road-alive: #16a34a;
 }
 
-@layer base {
-  html {
-    background: var(--color-ground);
-    color: var(--color-ink);
-    -webkit-text-size-adjust: 100%;
-  }
-  body {
-    font-feature-settings: "locl";
-    min-height: 100dvh;
-  }
-  button:not(:disabled), summary { cursor: pointer; }
-  :focus-visible {
-    outline: 3px solid var(--color-ask);
-    outline-offset: 3px;
-    border-radius: 6px;
-  }
-  h1, h2, h3 { text-wrap: balance; }
+:root {
+  color-scheme: light;
 }
 
-@utility num {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  font-size: max(0.92em, 1rem);
+html {
+  height: 100%;
 }
 
-/* A raised porcelain sheet, for the side panel only. One level: nothing inside it is a sheet again. */
-@utility sheet {
-  background: #fff;
-  border-radius: 1.25rem;
-  box-shadow: var(--shadow-sheet);
-}
-
-@utility tile {
-  display: grid; place-items: center; flex-shrink: 0; border-radius: 0.8rem;
-  color: color-mix(in oklab, var(--tile) 80%, #121a2c);
-  background: linear-gradient(color-mix(in oklab, var(--tile) 13%, #fff), color-mix(in oklab, var(--tile) 32%, #fff));
-  box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px color-mix(in oklab, var(--tile) 36%, #fff), 0 2px 4px rgb(27 39 64 / 0.14);
-}
-
-/* Buttons stand out of the sheet and go down when pressed. The colour says what the press does. */
-@utility btn {
-  --face: #fff;
-  display: inline-flex; align-items: center; justify-content: center; gap: 0.6rem; min-height: 3rem; padding: 0.5rem 1.25rem;
-  border-radius: 0.9rem; font-size: 1.125rem; line-height: 1.3; font-weight: 700; color: #fff; background-color: var(--face);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.32), inset 0 -2px 0 rgb(0 0 0 / 0.2), 0 6px 14px -5px var(--face);
-  transition: transform 120ms ease-out, filter 120ms ease-out;
-  &:hover:not(:disabled) { filter: brightness(1.12); }
-  &:active:not(:disabled) { transform: translateY(1px); }
-  &:disabled { opacity: 0.6; }
-}
-@utility btn-ask { --face: var(--color-ask); }
-@utility btn-allow { --face: var(--color-fine); }
-@utility btn-deny { --face: var(--color-ink); }
-@utility btn-plain {
+body {
+  min-height: 100%;
+  background: var(--color-ground);
   color: var(--color-ink);
-  box-shadow: inset 0 0 0 1px var(--color-edge), inset 0 -2px 0 rgb(27 39 64 / 0.09), 0 2px 4px rgb(27 39 64 / 0.08);
-  &:hover:not(:disabled) { filter: none; background-color: var(--color-hollow); }
+  font-family: var(--font-sans);
+  font-feature-settings: "ss01";
 }
 
-/*
- * The relief is drawn wider than the frame of the map and would paint over what stands around it. It lets presses through,
- * so such a button still works and only looks cut. Everything next to the map needs this. tests/e2e/layers.spec.ts checks it.
- */
-@utility over-map { position: relative; z-index: 10; }
-/* Keyboard focus must clear a sticky detail title. The document is still the only scroller. */
-aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6rem; }
-
-/*
- * The one place for round buttons over the page. They stand in a column, so a new one takes its own place and never
- * covers another. Over the map (10), under the header with its menus (20). On a phone and a tablet the column begins above the navigation.
- */
-@utility float-stack {
-  position: fixed; right: 1rem; bottom: calc(4.75rem + env(safe-area-inset-bottom)); z-index: 15;
-  display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 0.75rem; pointer-events: none;
-  & > * { pointer-events: auto; }
-  @media (min-width: 40rem) { right: 1.5rem; }
-  @media (min-width: 64rem) { bottom: 1.5rem; }
+/* Every number that counts or ages. Fixed width so a change of digits does not move the line. */
+.num {
+  font-variant-numeric: tabular-nums;
 }
 
-/* A phone uses the page itself for a full-screen coding panel. Keep the sample banner and live dialogs,
-   not a second scroll area or a launcher over the last characters of a metric. */
-@media (max-width: 39.99rem) {
-  /* Let the open graph use the document scroll. No floating control across a graph or its disclosure. */
-  body:has(#main [data-omni]) header nav,
-  body:has(#main [data-omni]) [data-chat-launcher],
-  body:has(#main .coding-screen) header > div:has(nav),
-  body:has(#main .coding-screen) [data-chat-launcher],
-  #main:has(.coding-screen) > .over-map { display: none; }
-  #main:has(.coding-screen) { padding: 0 0 env(safe-area-inset-bottom); }
-  #main .coding-screen { min-height: 100dvh; border-radius: 0; }
-  .coding-back { position: sticky; top: 0; z-index: 1; width: 100%; padding-block: .75rem; background: white; }
-}
+/* Warm page tone that reads well in a dark room: the ground is kept above the card, the card stays white. */
+@media (prefers-color-scheme: dark) {
+  html:not(.theme-forced) {
+    color-scheme: dark;
+  }
 
-/* Keep the control below open details in the single-column phone and tablet layout. */
-@media (max-width: 63.99rem) {
-  #main:has([data-testid="supplies"]) + [data-float-stack],
-  #main:has([data-testid="node-panel"]) + [data-float-stack] {
-    position: static;
-    margin: -9rem 1rem calc(5rem + env(safe-area-inset-bottom));
+  html:not(.theme-forced) body {
+    background: #0e1420;
+    color: #e9edf5;
   }
 }
-/* Reserve the start of a lazy detail. The close/retry controls are real, not placeholders. */
-[data-panel-loading="true"] {
-  min-height: min(22rem, 55dvh);
-  background: linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 5.5rem / 64% 1.3rem no-repeat,
-    linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 8.5rem / 82% 1rem no-repeat,
-    linear-gradient(var(--color-hollow),var(--color-hollow)) 1.25rem 10.5rem / 72% 1rem no-repeat, white;
-}
-/* The launcher has its own lane alongside a wide map. On desktop it sits between the
-   open detail and the last column of buildings. The overview reserves this gap
-   even when the detail is closed, so opening it never moves the map. */
-@media (40rem <= width < 64rem) {
-  #main:has(+ [data-float-stack]) [data-map-folded="false"] { padding-right: 4.25rem; }
-}
-@media (min-width: 64rem) {
-  #main:has([data-map-folded="true"]) + [data-float-stack] { right: calc(max(0px, (100vw - 86rem) / 2) + 25.25rem); }
-}
-@media (width < 64rem) {
-  #main:has([data-map-folded="false"]) + [data-float-stack] [data-chat-launcher] > span { @apply sr-only; }
-}
-@media (min-width: 64rem) {
-  /* Important utilities outrank unlayered important rules; keep this in their layer. */
-  @layer utilities {
-    #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] { padding-inline: 1rem !important; }
-  }
-  #main:has([data-map-folded="true"]) + [data-float-stack] [data-chat-launcher] > span { @apply sr-only; }
+
+/* Sheets */
+.sheet {
+  background: #ffffff;
+  border: 1px solid var(--color-edge);
+  border-radius: 1rem;
+  box-shadow: 0 1px 2px rgb(18 26 44 / 0.06), 0 8px 24px rgb(18 26 44 / 0.06);
 }
 
-/* In the compact launcher the accessible text still announces unread replies. */
-#main:has(.map-stage) + [data-float-stack]:has(+ [role="status"]:not(:empty)) [data-chat-launcher]::after {
-  content: ""; position: absolute; top: 0; right: 0; width: .9rem; height: .9rem;
-  background: #ffc642; border: 2px solid white; border-radius: 50%;
-}
-/* Only the chat log scrolls. Short screens and an on-screen keyboard must not crop the composer. */
-[data-chat-panel] {
-  container: chat / size;
-  height: var(--visible-height, 100dvh);
-  top: var(--visible-top, 0);
-}
-@media (min-width: 40rem) and (min-height: 32rem) {
-  [data-chat-panel] { height: var(--visible-height, min(44rem, 100dvh - 7rem)); top: var(--visible-top, auto); }
-}
-@container chat (height < 26rem) {
-  [data-chat-panel] > div:first-child { padding-block: 0; }
-  #chat-title + p { display: none; }
-  [data-chat-panel] form { padding-block: .25rem max(.25rem, env(safe-area-inset-bottom)); }
+/* Road stroke: the base line and, when alive, a travelling dash. */
+@keyframes road-flow {
+  to { stroke-dashoffset: -14; }
 }
 
-/* Reserve the bottom navigation even when the two-line sample notice pushes the profile down. */
-header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dvh - 13.5rem - env(safe-area-inset-bottom)); }
-
-/* ---------- Porcelain buildings, each with its own glaze ---------- */
-.bld {
-  --top: color-mix(in oklab, var(--glaze) 34%, #ffffff);
-  --left: color-mix(in oklab, var(--glaze) 66%, #ffffff);
-  --right: color-mix(in oklab, var(--glaze) 88%, #1b2740);
-  --line: color-mix(in oklab, var(--glaze) 62%, #1b2740);
-  --accent: color-mix(in oklab, var(--glaze) 45%, #1b2740);
-  --plate-side: #cbd4e2; --plate-line: #b4c0d2;
-}
-.bld .t { fill: var(--top); }
-.bld .l { fill: var(--left); }
-.bld .r { fill: var(--right); }
-.bld .a { fill: var(--accent); }
-.bld .c, .bld .d { fill: var(--left); }
-.bld :is(.t, .l, .r, .c, .d) { stroke: var(--line); stroke-width: 0.6; stroke-linejoin: round; }
-.bld .shade { fill: url(#bld-face); }
-.bld .shade-round { fill: url(#bld-round); }
-.bld .shade-dome { fill: url(#bld-dome); }
-.bld .ground-shadow { fill: #1b2740; opacity: 0.1; }
-/* The plate stays white porcelain. */
-.bld .plate { fill: #ffffff; stroke: var(--plate-line); }
-.bld .base .l { fill: #e6ebf3; stroke: var(--plate-line); }
-.bld .base .r { fill: var(--plate-side); stroke: var(--plate-line); }
-.bld[data-active="true"] { --accent: var(--color-cobalt); --plate-line: var(--color-cobalt); }
-.bld[data-active="true"] .base .l { fill: #6f8fe6; }
-.bld[data-active="true"] .base .r { fill: var(--color-cobalt); }
-.bld[data-state="blocked"] { --accent: var(--color-blocked); --plate-line: var(--color-blocked); }
-.bld[data-state="blocked"] .base .l { fill: #e2707c; }
-.bld[data-state="blocked"] .base .r { fill: var(--color-blocked); }
-.bld[data-state="stopped"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; --plate-line: #8b98ae; }
-.bld[data-state="stopped"] .base :is(.plate, .l, .r) { fill: #cfd7e3; }
-.bld[data-state="unknown"] { --top: #dde3ec; --left: #ccd4e0; --right: #b6c0d0; --line: #8b98ae; --accent: #6d7a92; --plate-line: #8b98ae; }
-.bld[data-state="unknown"] .base :is(.plate, .l, .r) { fill: #cfd7e3; }
-.bld[data-state="not_connected"] :is(.t, .l, .r, .c, .d), .bld[data-state="not_connected"] .base :is(.t, .l, .r) {
-  fill: #f6f8fb; stroke: #8593aa; stroke-width: 1.1; stroke-dasharray: 3.5 3;
-}
-.bld[data-state="not_connected"] :is(.a, .shade, .shade-round, .shade-dome, .ground-shadow) { fill: none; }
-
-.peg { --top: #ffffff; --side: #c3cddd; }
-.peg[data-state="unknown"] { --top: #97a4b9; --side: #78869d; }
-.peg[data-state="stopped"] { --top: #97a4b9; --side: #78869d; }
-.peg[data-active="true"] { --top: #4a72e4; --side: var(--color-cobalt); }
-.peg[data-state="blocked"] { --top: #e64557; --side: var(--color-blocked); }
-.peg .pt { fill: var(--top); stroke: var(--side); stroke-width: 0.6; }
-.peg .ps { fill: var(--side); }
-
-/* ---------- Map ---------- */
-/* The width is given: otherwise a least height would also make the map wider, through its ratio. */
-.map-stage { isolation: isolate; }
-.map { container-type: inline-size; position: relative; z-index: 0; isolation: isolate; width: 100%; }
-.map > svg { pointer-events: none; z-index: -1; }
-.map-node { --w: 26cqw; --cell: 32cqw; max-width: max(var(--cell), var(--w)); position: absolute; width: max-content; transform: translateX(-50%); }
-.map-node[data-core="true"] { --w: 32.5cqw; }
-.map-node[data-node="ops-scripts"] { --w: 18.2cqw; }
-.map-node[data-factory] { --w: 22cqw; width: var(--cell); line-height: 1.15; }
-.map-node[data-factory] .map-label { text-wrap: balance; }
-[data-factory] { overflow-wrap: anywhere; }
-@media (max-width: 39.99rem) {
-  .map-node[data-factory] .map-label { min-height: 2.5em; }
-  /* One row on a phone; retain the full switch name for assistive technology. */
-  #coding-open ~ [data-map-switch] { padding-inline: .75rem; }
-  #coding-open ~ [data-map-switch] svg { display: none; }
-  #coding-open ~ [data-map-switch] .mode-long { @apply sr-only; }
-}
-@media (max-width: 26rem) {
-  #coding-open svg { display: none; }
-  #coding-open { padding-inline: .5rem; }
-}
-/* Keep the labels readable. The WebGL layer fades the same models in its instance colours. */
-.map-stage[data-coding="true"] [data-node]:not([data-factory]) { filter: grayscale(1); opacity: .82; }
-.map-stage[data-coding="true"] [data-node]:not([data-factory]) .map-label.text-blocked { color: var(--color-blocked-deep); }
-.map-stage[data-coding="true"] :is(.map-node:not([data-factory]) .bld, .map > svg, [data-testid="map3d"] > svg) { opacity: .28; }
-.map-unit { --w: 17cqw; --cell: 31cqw; }
-.map-node .bld { width: var(--w); height: auto; margin-top: calc(var(--w) * -110 / 180); }
-/* Names come from outside. Two lines at most, inside the building's own cell. The panel shows the rest. */
-.map-label {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
-}
-.map-unit .mcp-name { width: 100%; -webkit-line-clamp: 5; }
-.map-warning { position: absolute; right: 4%; top: calc(var(--w) * -.25); }
-.map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
-/* The moving line and the road both pass behind a solid label, not between its letters. */
-.map-node:not(.map-unit) .map-label, .map-unit .mcp-name {
-  position: relative; z-index: 1; background: #f6f8fb; border-radius: .35rem;
-  box-shadow: 0 0 0 2px #f6f8fb;
-}
-/* A paths-stop-at-the-letters outline, as on printed maps. */
-.halo {
-  --h: #f6f8fb;
-  text-shadow: 2px 0 var(--h), -2px 0 var(--h), 0 2px var(--h), 0 -2px var(--h),
-    2px 2px var(--h), -2px 2px var(--h), 2px -2px var(--h), -2px -2px var(--h), 0 0 6px var(--h), 0 0 6px var(--h);
-}
-.map-layer-wide { display: none; }
-.map-node, .garage-pin { left: var(--nx); top: var(--ny); }
-.garage-pin { position: absolute; transform: translate(-50%, -50%); width: clamp(4.5rem, 17cqw, 6.5rem); min-height: 3rem; }
-.garage-pin .bld { width: 100%; height: auto; transition: transform 180ms ease-out; }
-.garage-pin button:is(:hover, [aria-expanded="true"]) .bld { transform: translateY(-4px); }
-.map-sign { position: absolute; left: 0; top: var(--ny); }
-@media (max-width: 39.99rem) { .only-wide { display: none !important; } }
-@media (min-width: 40rem) { .only-narrow { display: none !important; } }
-.map { aspect-ratio: 1 / var(--ratio-narrow); min-height: var(--least-narrow); }
-
-@media (min-width: 40rem) {
-  .map { aspect-ratio: 1 / var(--ratio-wide); min-height: var(--least-wide); }
-  .map-layer-wide { display: block; }
-  .map-layer-narrow { display: none; }
-  .garage-pin { left: var(--wx); top: var(--wy); width: clamp(4.5rem, 11cqw, 6.5rem); }
-  .map-node { --w: 13.4cqw; --cell: 19cqw; left: var(--wx); top: var(--wy); }
-  .map-node[data-core="true"] { --w: 25cqw; }
-  .map-node[data-node="ops-scripts"] { --w: 9.4cqw; --cell: 14cqw; }
-  .map-node[data-factory] { --cell: 19cqw; --w: 12cqw; }
-  .map-unit { --w: 7.6cqw; --cell: 11.8cqw; }
-  .map-sign { top: var(--wy); }
+.road-alive {
+  animation: road-flow 1.1s linear infinite;
 }
 
-.map-node .bld { transition: transform 180ms ease-out; }
-.bld :is(.t, .l, .r, .c, .d, .a) { transition: fill 400ms ease-out, stroke 400ms ease-out; }
-
-/* One-off movements. Each belongs to one real event and never repeats by itself. */
-.wave {
-  position: absolute; left: 50%; bottom: 14%; width: 74%; aspect-ratio: 1.732; pointer-events: none; opacity: 0;
-  clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%, 50% 0, 50% 7%, 7% 50%, 50% 93%, 93% 50%, 50% 7%);
-  background: var(--wave); transform: translateX(-50%);
-}
-@media (hover: hover) {
-  .map-node:hover .bld { transform: translateY(-4px); }
-}
-/* The open part is lifted and lit in its own colour. No outline: a dark one looks like a fault. */
-.map-node[aria-pressed="true"] .bld { transform: translateY(-5px); filter: drop-shadow(0 7px 7px color-mix(in oklab, var(--glaze) 75%, transparent)); }
-
-.path-bed { stroke: #c9d2e0; fill: none; stroke-linecap: round; }
-.path-top { stroke: #ffffff; fill: none; stroke-linecap: round; }
-.path-live { stroke: var(--color-cobalt); fill: none; stroke-linecap: round; }
-.path-stale { stroke: #8593aa; fill: none; stroke-dasharray: 0.9 1.1; }
-
-/*
- * A stream runs once for each new snapshot that reports traffic, then its layer is removed. No traffic, no movement and no frames.
- * The numbers are those of src/lib/flow.ts. A layer of its own: the browser repaints only the packets, not the relief under them.
- */
-.flow-layer { pointer-events: none; }
-.flow path { fill: none; stroke-linecap: round; opacity: 0; }
-.flow-tail { stroke-dasharray: 14 16 14 16 14 400; stroke-dashoffset: 74; }
-.flow-body { stroke-dasharray: 7 23 7 23 7 400; stroke-dashoffset: 67; }
-.flow-head { stroke-dasharray: 2 28 2 28 2 400; stroke-dashoffset: 62; }
-/* From the back to the front: a long thin tail, a bright body, a white core. */
-.flow { --packet: #3f78ff; }
-/* A call that ended in an error is a problem, so it may be red. */
-.flow[data-failed="true"] { --packet: var(--color-blocked); }
-.flow-tail { stroke: color-mix(in srgb, var(--packet) 55%, #ffffff); }
-.flow-tail.flow-glow { stroke: color-mix(in srgb, var(--packet) 20%, transparent); }
-.flow-body { stroke: var(--packet); }
-.flow-head { stroke: #ffffff; }
-@media (prefers-reduced-motion: no-preference) {
-  .flow path { opacity: 1; }
-  .flow-tail { animation: flow 3.2s linear 1; }
-  .flow-body { animation: flow-body 3.2s linear 1; }
-  .flow-head { animation: flow-head 3.2s linear 1; }
-  .wave { animation: wave 1.3s ease-out 1; }
-  .hop { animation: hop 900ms cubic-bezier(0.3, 0, 0.3, 1) 1; }
-  /* At the far end of a stream they wait for the first packet: 57% of the way through. */
-  .on-arrival { animation-delay: 1.84s; }
-  .arrive { animation: arrive 700ms cubic-bezier(0.2, 0.9, 0.3, 1) 1; }
-  .reveal { animation: reveal 220ms ease-out 1; }
-}
-@keyframes flow { from { stroke-dashoffset: 74; } to { stroke-dashoffset: -100; } }
-@keyframes flow-body { from { stroke-dashoffset: 67; } to { stroke-dashoffset: -107; } }
-@keyframes flow-head { from { stroke-dashoffset: 62; } to { stroke-dashoffset: -112; } }
-@keyframes wave {
-  0% { opacity: 0.9; transform: translateX(-50%) scale(0.75); }
-  100% { opacity: 0; transform: translateX(-50%) scale(1.5); }
-}
-@keyframes hop { 35% { transform: translateY(-9%); } 70% { transform: translateY(1.5%); } }
-@keyframes arrive { from { opacity: 0; transform: translateY(-22%) scale(0.8); } }
-@keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
 @media (prefers-reduced-motion: reduce) {
-  .map-node .bld, .bld * { transition: none !important; }
+  .road-alive { animation: none; }
+  .motion-safe\:animate-spin { animation: none !important; }
 }
 
-/* Audit scores sit in the page flow, never over the map tools. No extra scroll surface. */
-.score-strip {
-  container-type: inline-size;
-  position: relative; z-index: 10; margin-block: 1rem;
-  display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center;
-  padding: .5rem .75rem; border: 1px solid var(--color-edge); border-radius: 1rem;
-  background: linear-gradient(115deg, #fff, #f7f9fd); box-shadow: var(--shadow-sheet);
+/* Slow shimmer for a busy agent tile. */
+@keyframes busy-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.72; }
 }
-.score-heading { display: grid; grid-template-columns: auto auto; align-items: center; column-gap: .625rem; line-height: 1.35; }
-.score-mark { width: 2.5rem; grid-row: 1 / 3; }
-.score-list { display: flex; flex: 1 1 23rem; flex-wrap: wrap; justify-content: space-evenly; gap: .25rem; }
-.score-list button {
-  display: flex; flex: 1 0 auto; align-items: center; justify-content: center; gap: .375rem;
-  border-radius: .875rem; font-size: 1rem; font-weight: 650; line-height: 1.2; padding: .375rem;
-  scroll-margin-block: 6rem 10rem;
+
+.busy-pulse {
+  animation: busy-pulse 1.6s ease-in-out infinite;
 }
-.score-list:has(button:nth-child(5)) button { flex-direction: column; }
-.score-list button:is(:hover, :focus-visible, [aria-expanded="true"]) { background: #e7edf6; }
-.score-list button[aria-expanded="true"] { box-shadow: inset 0 0 0 1px #a5b5cd; }
-.score-dial {
-  position: relative; display: grid; flex: none; place-items: center; width: 3.625rem; aspect-ratio: 1;
-  border-radius: 50%; background: linear-gradient(#fff, #f0f4fa);
-  box-shadow: 0 2px 3px #253f6326, inset 0 0 0 1px #dee6ef;
-  font-size: 1.125rem; font-weight: 750; font-variant-numeric: tabular-nums; color: #263e61;
+
+@media (prefers-reduced-motion: reduce) {
+  .busy-pulse { animation: none; }
 }
-.score-dial span { color: var(--color-ink); }
-/* The number stays dark on every tone: yellow alone is too light to read. */
-.score-dial[data-tone] { color: var(--tone); background: color-mix(in oklab, var(--tone) 20%, #fff); box-shadow: 0 2px 3px #253f6326; }
-.score-dial[data-tone] circle:first-child { stroke: color-mix(in oklab, var(--tone) 32%, #fff); }
-.score-dial[data-tone="low"] { --tone: #dc2036; }
-.score-dial[data-tone="mid"] { --tone: #f5c400; }
-.score-dial[data-tone="high"] { --tone: #18a05a; }
-.score-big .score-dial { width: 5.5rem; font-size: 1.75rem; }
-@media (prefers-reduced-motion: no-preference) {
-  .score-dial { transition: transform .18s ease-out; }
-  .score-list button:hover .score-dial { transform: translateY(-2px); }
+
+/* The map card itself: clipped corners are drawn as a mask on the wrapper. */
+.map-card {
+  --cut: 14px;
+  background: var(--color-ink);
+  clip-path: polygon(var(--cut) 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%, 0 var(--cut));
+  color: #e8edf6;
 }
-@container (width < 50rem) {
-  .score-list button { flex-direction: column; gap: .25rem; padding-inline: .25rem; }
+
+.map-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgb(56 88 150 / 0.38), transparent 60%),
+    linear-gradient(180deg, #182239 0%, #0e1525 100%);
 }
-@container (width < 35rem) {
-  .score-heading { width: 100%; display: flex; gap: .375rem; }
-  .score-mark { width: 1.75rem; }
-  .score-date { margin-left: auto; text-align: right; }
-  .score-list button { padding-inline: 0; flex: 1 0 22%; min-width: 0; }
-  .score-list button[data-score="openmausbot"] > span:last-child { overflow-wrap: anywhere; }
-  .score-dial { width: 3.5rem; font-size: 1rem; }
+
+.map-grid {
+  background-image:
+    linear-gradient(rgb(255 255 255 / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 0.045) 1px, transparent 1px);
+  background-size: 28px 28px;
 }
-.score-dial[data-empty="true"] span { color: #454d57; }
-/* Keep the map width stable when the side panel changes the page height. Overlay scrollbars still take no space. */
-html { overflow-y: scroll; }
-.score-dial[data-empty="true"] { font-size: 1rem; line-height: .97; font-weight: 500; letter-spacing: -.025em; }
-/* The shared stack floats above the bottom navigation. Only the map switch needs a
-   reserved lane: the four primary dials are one row immediately below the verdict. */
-@media (width < 64rem) {
-  [data-map-switch] { margin-right: 4.25rem; scroll-margin-bottom: 10rem; }
+
+/* Map nodes: absolute, centred on their spot. */
+.map-node {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  width: var(--w, 13rem);
+  min-height: var(--h, 3.5rem);
+  padding: 0.45rem 0.7rem 0.5rem;
+  border-radius: 0.9rem;
+  background: rgb(22 33 58 / 0.86);
+  border: 1px solid rgb(140 170 225 / 0.28);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.06);
+  color: #eef3ff;
+  text-align: center;
+  transition: border-color 120ms ease, box-shadow 120ms ease, background 120ms ease;
 }
-@media (width < 40rem) {
-  .score-strip { margin-block: .75rem; padding-inline: .5rem; }
-  .score-heading { flex-wrap: wrap; }
-  .score-heading > span { white-space: nowrap; }
-  .score-list { gap: .125rem; }
-  .score-list button:nth-child(n+5) { min-width: 2.75rem; }
-  .score-list button[data-score="openmausbot"]:nth-child(n+5) { flex-basis: 39%; }
+
+.map-node:hover {
+  border-color: rgb(160 195 255 / 0.55);
 }
-@container (width < 18rem) {
-  .score-heading { gap: .25rem; letter-spacing: -.025em; }
-  .score-mark { width: 1.375rem; }
-  .score-list button { letter-spacing: -.025em; }
+
+.map-node:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
 }
-@container (35rem <= width < 52rem) {
-  .score-heading:has(+ .score-list button:nth-child(5)) { width: 100%; display: flex; gap: .5rem; }
-  .score-heading:has(+ .score-list button:nth-child(5)) .score-date { margin-left: auto; }
-  .score-heading:has(+ .score-list button:nth-child(5)) .score-mark { width: 1.75rem; }
+
+/* World layer: nodes sit inside, so they move and zoom as one drawing. */
+.map-world {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.map-tag {
+  font-size: 0.62rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #93a4c6;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.map-name {
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.15;
+  color: #f2f6ff;
+  overflow-wrap: anywhere;
+}
+
+.map-meta {
+  font-size: 0.66rem;
+  line-height: 1.15;
+  color: #a9b8d6;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A system tile in a block. */
+.map-block {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  width: var(--w, 12rem);
+  border-radius: 0.9rem;
+  background: rgb(22 33 58 / 0.86);
+  border: 1px solid rgb(140 170 225 / 0.28);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.28);
+  color: #eef3ff;
+}
+
+.map-block:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+/* MCP unit in the dock. */
+.map-unit {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 2;
+  width: var(--w, 9rem);
+  border-radius: 0.75rem;
+  background: rgb(20 30 52 / 0.88);
+  border: 1px solid rgb(140 170 225 / 0.26);
+  padding: 0.35rem 0.5rem 0.4rem;
+  color: #eef3ff;
+}
+
+.map-unit:focus-visible {
+  outline: 2px solid #93c5fd;
+  outline-offset: 2px;
+}
+
+.map-unit .map-name {
+  font-size: 0.72rem;
+}
+
+/* Facts under an MCP unit: never clipped, and the count stays whole. */
+.map-unit .map-unit-facts {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  overflow-wrap: normal;
+}
+
+.map-unit .map-unit-facts .num {
+  white-space: nowrap;
+}
+
+/* A status dot on the tile. */
+.map-dot {
+  position: absolute;
+  top: -0.2rem;
+  right: -0.2rem;
+  width: 0.62rem;
+  height: 0.62rem;
+  border-radius: 999px;
+  border: 2px solid #0e1525;
+}
+
+/* System tile shell. */
+.tile-shell {
+  position: relative;
+  border-radius: 0.75rem;
+}
+
+.tile-shell svg {
+  display: block;
+}
+
+/* The legend of the map: a small horizontal strip. */
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.1rem;
+  font-size: 0.72rem;
+  color: #9fb0cf;
+}
+
+/* Toast for a copy confirmation. */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.toast {
+  animation: toast-in 160ms ease-out;
+}
+
+/* A dialog sheet that rises from the bottom on small screens. */
+@keyframes sheet-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.sheet-in {
+  animation: sheet-in 180ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sheet-in, .toast { animation: none; }
+}
+
+/* Scrollbars in the dark map: thin. */
+.map-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(120 145 190 / 0.45) transparent;
+}
+
+/* Hide the native details marker in every browser. */
+summary::-webkit-details-marker { display: none; }
+
+/* Long identifiers in the detail sheet must wrap, never push the layout. */
+.wrap-anywhere {
+  overflow-wrap: anywhere;
 }
