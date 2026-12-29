@@ -4,7 +4,7 @@ import type { GraphIssue, GraphStats } from "./omnigraph";
 export const STORAGE_ROOTS = ["baalda", "corpus", "register", "brain", "omnigraph", "vault", "proxmox", "coolify"] as const;
 export type StorageRoot = typeof STORAGE_ROOTS[number];
 export type StorageStatus = "ok" | "partial" | "unreadable" | "stale";
-export const STORAGE_GAPS = ["denied", "unreachable", "unreadable", "limited", "hidden", "unavailable", "collections", "banks", "volumes"] as const;
+export const STORAGE_GAPS = ["denied", "unreachable", "unreadable", "limited", "hidden", "unavailable", "collections", "banks", "volumes", "not-exposed"] as const;
 export type StorageGap = typeof STORAGE_GAPS[number];
 
 export interface StorageItem {
