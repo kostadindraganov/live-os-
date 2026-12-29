@@ -138,7 +138,7 @@ export function agentProfile(a: Record<string, unknown>): Partial<Row> {
     modelName: text(a.comboName ?? a.resolvedLlmModelName ?? a.modelName ?? model?.displayName ?? model?.name ?? a.model ?? a.llmModel, 96),
     // Only how many. The names were a long list that nobody reads.
     toolsCount: count(a.toolsCount) ?? (Array.isArray(a.tools) && a.tools.length ? a.tools.length : undefined),
-    state: stopped ? "stopped" : blocked ? "blocked" : "ok",
+    state: blocked ? "blocked" : stopped ? "stopped" : "ok",
     archived: isArchived ? true : undefined,
     catalogOnly: !stopped && !blocked && !["ok", "running", "active", "ready"].includes(status ?? ""),
   };

@@ -18,6 +18,7 @@ it("projects only displayed profile fields, no prompts, unrelated account fields
   const disabled = agentProfile({ enabled: false });
   expect(disabled.state).toBe("stopped");
   expect(disabled.archived).toBeUndefined();
+  expect(agentProfile({ status: "stopped" })).toMatchObject({ state: "stopped", archived: undefined });
 });
 it("drops a legacy tool list instead of displaying even redaction placeholders", () => {
   const keeper = new SnapshotKeeper();const at = new Date().toISOString();
@@ -44,6 +45,10 @@ it("archived profiles are stopped even when the catalogue lists them as active",
   for (const entry of [{ name: "[ARCHIVED] Old" }, { archived: true }, { status: "archived" }, { isArchived: true }, { archived_at: "2026-12-27T12:00:00Z" }]) {
     expect(agentProfile({ status: "active", ...entry })).toMatchObject({ state: "stopped", archived: true });
   }
+});
+
+it.each(["blocked", "error"])("preserves the failure when an archived agent reports %s", (status) => {
+  expect(agentProfile({ status, archived: true })).toMatchObject({ state: "blocked", archived: true, catalogOnly: false });
 });
 
 it("preserves the archive flag and recognizes legacy labels without overwriting a live failure", () => {
