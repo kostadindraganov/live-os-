@@ -235,7 +235,11 @@ describe("collector: what it sends", () => {
     routes[path] = (req, body) => {
       const { id, method, params } = JSON.parse(body);
       const result = (r: object) => ({ body: { jsonrpc: "2.0", id, result: r } });
-      if (method === "tools/list") return result({ tools: [{ name: "hindsight__list_banks" }, { name: "duckdb_corpus_read__list_collections" }] });
+      // Regression (#274): the Brain/Corpus catalogue tools are advertised only on page two.
+      // A first-page-only scan must not mark them unlisted / partial.
+      if (method === "tools/list") return params.cursor === "page-2"
+        ? result({ tools: [{ name: "hindsight__list_banks" }, { name: "duckdb_corpus_read__list_collections" }] })
+        : result({ tools: [{ name: "hindsight__list_documents" }], nextCursor: "page-2" });
       if (params.name === "baalda__list_folders") return result({ structuredContent: { results: [
         { folderId: "f1", name: "Ops", path: "Ops", parentId: null },
       ] } });
@@ -257,6 +261,7 @@ describe("collector: what it sends", () => {
     expect(c.documents!.status).not.toMatch(/First\.md|Second\.md|"name":"(First|Second)"|docId|relPath/);
     expect(keeper.storage.brain?.groups[0]?.items[0]?.name).toBe("Project bank");
     expect(keeper.storage.corpus?.groups[0]?.items[0]?.name).toBe("Books");
+    expect(seen.filter((r) => r.path === path && r.body.includes('"tools/list"')).map((r) => JSON.parse(r.body).params.cursor)).toEqual([undefined, "page-2"]);
     expect(keeper.storage.vault?.groups[0]?.items).toEqual([{ name: "Sample definition", category: "api_key" }]);
     expect(c.documents!.status).not.toContain(CANARY);
     expect(JSON.stringify(keeper.view()) + c.documents!.feed + readFileSync(join(dir, "state.json"), "utf8") + log.join(" "))

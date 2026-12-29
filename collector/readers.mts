@@ -754,12 +754,14 @@ export async function callEach(t: Target, calls: ToolCall[], signal?: AbortSigna
   await send(null, "notifications/initialized", {});
   const results: (unknown | Error)[] = [];
   const need = new Set(calls.filter((c) => c.onlyIfListed).map((c) => c.name));
-  // The optional, deadline-bound metering session may follow up to three cursors. Never expand
-  // unrelated minute polls, call a tool that wasn't advertised, or retain the catalogue itself.
+  // Optional readers may follow up to three cursors, with or without a deadline: pillars()
+  // has no signal, and a first-page-only scan falsely marks Brain/Corpus partial when their
+  // catalogue tools sit on a later page. The scan stops as soon as every needed tool is
+  // advertised; never call a tool that wasn't advertised or retain the catalogue itself.
   const cursors = new Set<string>();
   let cursor: string | undefined, complete = false;
   let listError: unknown;
-  for (let page = 0; need.size && page < (signal ? 4 : 1); page++) {
+  for (let page = 0; need.size && page < 4; page++) {
     try {
       const list = await send(-1 - page, "tools/list", cursor ? { cursor } : {});
       if (!Array.isArray(list?.tools)) break;
