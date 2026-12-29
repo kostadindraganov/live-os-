@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { GraphRow } from "@/lib/omnigraph";
-import { catalogueNote } from "@/lib/service-notes";
+import { catalogueNote, partialRead } from "@/lib/service-notes";
 import type { StorageView } from "@/lib/storage";
 
 const now = Date.parse("2026-12-29T10:00:00Z");
@@ -27,4 +27,10 @@ it("still names genuinely incomplete measurements", () => {
   const rows = graphs();
   rows[0]!.writes!.partialWeek = true;
   expect(catalogueNote("omnigraph", view(rows), now)).toBe("Част от измерванията липсват.");
+});
+
+it("partialRead flags unreadable counts next to a green state, and stays silent when all read", () => {
+  expect(partialRead("brain", { summary: { status: "ok" } } as StorageView, now, [{ label: "Памет", value: "Не се чете" }])).toBe("Отговаря частично: част от числата не се четат.");
+  expect(partialRead("brain", { summary: { status: "ok" } } as StorageView, now, [{ label: "Памет", value: "12 329" }])).toBeUndefined();
+  expect(partialRead("brain", undefined, now, undefined)).toBeUndefined();
 });
