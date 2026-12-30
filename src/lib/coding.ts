@@ -35,10 +35,11 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
   const activeCount = members.filter((m) => m.working).length;
   const working = mark === "ok" && activeCount > 0;
+  const unconf = unconfirmed && `Непотвърдени: ${unconfirmed}`;
   const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна"
     : state === "ok" && hidden ? `Скрити: ${hidden}`
-    : state !== "ok" ? (state === "unknown" && unconfirmed ? `Непотвърдени: ${unconfirmed}` : STATE_LABEL[state])
-    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" && unconfirmed ? `Непотвърдени: ${unconfirmed}` : node.id === "factory/codeden" ? "В покой" : total === 1 ? "Свободен" : "Свободни";
+    : state !== "ok" ? (state === "unknown" && unconf) || STATE_LABEL[state]
+    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" ? unconf || "В покой" : total === 1 ? "Свободен" : "Свободни";
   return { node, members, total, activeCount, problems, state, mark, working, label, unconfirmed };
 }
 

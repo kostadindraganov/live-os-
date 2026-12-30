@@ -81,8 +81,8 @@ export const KIND_LABEL: Record<NodeKind, [one: string, many: string]> = {
 
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
-export const blockedInsideText = (n: number) => `${n} ${n === 1 ? "проблем" : "проблема"} вътре`;
-export const stoppedInsideText = (n: number) => `${n} ${n === 1 ? "спряно" : "спрени"} вътре`;
+export const blockedInsideText = (n: number) => `${plural(n, "проблем", "проблема")} вътре`;
+export const stoppedInsideText = (n: number) => `${plural(n, "спряно", "спрени")} вътре`;
 /** An inventory count, not a warning count: hidden, parked and archived parts are still inside. */
 export const countStoppedParts = (parts: NodeView[], now: number) => parts.filter((n) => stateOf(n, now) === "stopped").length;
 
