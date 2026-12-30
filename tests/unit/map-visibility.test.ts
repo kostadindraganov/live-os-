@@ -2,6 +2,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
+import { factoryView } from "@/lib/coding";
 import { CORE_IDS } from "@/lib/pillars";
 import { buildTree, dockOrder, summarize } from "@/lib/state";
 import { openDb } from "@/server/db";
@@ -60,4 +61,21 @@ it("saves display choices per account and mode; neither collector fields nor the
     expect(op?.mapHidden || op?.garageId).toBeFalsy();
   }
   db.close();
+});
+
+it("calls a factory whose agents are all hidden from the map hidden, not unknown", () => {
+  const now = new Date().toISOString();
+  const k = new SnapshotKeeper();
+  const row = (id: string, more = {}) => ({ id, kind: "system", label: id, state: "ok", observedAt: now, ...more });
+  const agent = (id: string) => row(id, { kind: "agent", factory: "codeden", parentId: "factory/codeden" });
+  k.ingest({ version: 1, generatedAt: now, nodes: [row("factory/codeden", { factory: "codeden" }), agent("a"), agent("b")] });
+  const view = (nodes: ReturnType<typeof k.view>["nodes"], mapOnly = true) => {
+    const tree = buildTree(nodes);
+    return factoryView(tree, tree.byId.get("factory/codeden")!, Date.now(), mapOnly)!;
+  };
+  const hidden = k.view().nodes.map((n) => (n.kind === "agent" ? { ...n, mapHidden: true as const } : n));
+  expect(view(hidden)).toMatchObject({ state: "ok", label: "Скрити: 2", total: 0 });
+  expect(view(hidden, false)).toMatchObject({ total: 2 });
+  // No agents at all is still missing data.
+  expect(view(k.view().nodes.filter((n) => n.kind !== "agent"))).toMatchObject({ state: "unknown", label: "Неизвестно" });
 });

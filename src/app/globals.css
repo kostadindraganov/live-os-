@@ -92,6 +92,32 @@
  * so such a button still works and only looks cut. Everything next to the map needs this. tests/e2e/layers.spec.ts checks it.
  */
 @utility over-map { position: relative; z-index: 10; }
+@utility more-menu {
+  position: absolute; right: 0.5rem; bottom: 100%; margin-bottom: 0.5rem; width: 15rem;
+  border: 1px solid var(--color-edge); border-radius: 0.75rem; background: #fff; padding-inline: 1rem;
+  box-shadow: 0 10px 15px -3px rgb(27 39 64 / 0.12);
+  & > li + li { border-top: 1px solid var(--color-edge); }
+}
+@utility more-link {
+  display: flex; min-height: 3.5rem; align-items: center; gap: 1rem; font-size: 1.125rem; font-weight: 600;
+  &[aria-current="page"] { font-weight: 800; }
+}
+@utility shell-nav {
+  position: fixed; inset-inline: 0; bottom: 0; z-index: 20; border-top: 1px solid var(--color-edge);
+  background: #fff; padding-bottom: env(safe-area-inset-bottom);
+  @media (min-width: 64rem) { position: static; border: 0; background: transparent; padding-bottom: 0; }
+}
+/* Navigation tab: in CSS, not in the first-screen JS. */
+@utility nav-tab {
+  display: flex; min-height: 3.5rem; width: 100%; flex-direction: column; align-items: center; justify-content: center;
+  gap: 0.125rem; font-size: 1rem; font-weight: 600; color: var(--color-soft);
+  &:hover { color: var(--color-ink); }
+  &[aria-current="page"], &[data-current="true"] {
+    font-weight: 800; color: var(--color-ink); box-shadow: inset 0 -3px 0 var(--color-ink);
+  }
+  @media (min-width: 64rem) { min-height: 3rem; flex-direction: row; gap: 0.5rem; padding-inline: 0.5rem; }
+}
+
 /* Keyboard focus must clear a sticky detail title. The document is still the only scroller. */
 aside.over-map > .reveal :is(button, summary, input, a) { scroll-margin-top: 6rem; }
 
@@ -259,8 +285,11 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
   max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
 }
 .map-unit .mcp-name { width: 100%; -webkit-line-clamp: 5; }
-.map-warning { position: absolute; right: 4%; top: calc(var(--w) * -.25); }
-.map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
+/* A tool count is a number, not a long name: it is never cut, even when large browser text outgrows the cell. */
+.map-label:has([data-tools]) { overflow: visible; -webkit-line-clamp: none; }
+[data-tools] { white-space: nowrap; }
+.map-warning { position: absolute; right: 4%; top: calc(var(--w) * -.25); display: grid; width: 1.75rem; height: 1.75rem; place-items: center; border-radius: 9999px; background: #fff1b8; color: #5e4300; box-shadow: 0 1px 2px rgb(27 39 64 / 0.12); }
+.map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); display: grid; width: 1.75rem; height: 1.75rem; place-items: center; border-radius: 9999px; background: var(--color-blocked); font-size: 1rem; font-weight: 700; color: #fff; box-shadow: 0 0 0 3px #fff; }
 /* The moving line and the road both pass behind a solid label, not between its letters. */
 .map-node:not(.map-unit) .map-label, .map-unit .mcp-name {
   position: relative; z-index: 1; background: #f6f8fb; border-radius: .35rem;

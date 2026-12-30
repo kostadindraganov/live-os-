@@ -95,16 +95,29 @@ function Refresh() {
   );
 }
 
+// Kept here, not in prefs: only this lazily fetched menu reads it, so the first screen carries none of it.
+const MENU_KEY = "liveos-menu";
+function savedMap() {
+  try {
+    return localStorage.getItem(MENU_KEY) !== "board";
+  } catch { return true; }
+}
+function saveMap(map: boolean) {
+  try {
+    localStorage.setItem(MENU_KEY, map ? "map" : "board");
+  } catch { /* storage is blocked: the menu opens on the map next time */ }
+}
+
 export function ProfileRows() {
   const bots = usePref("bots");
-  const [map, setMap] = useState(true);
+  const [map, setMap] = useState(savedMap);
   return (
     <>
       <div className="flex shrink-0 items-center justify-between gap-1 px-3 py-2">
         <h2 className="flex items-center gap-1.5 text-lg font-bold"><Settings className="size-5 max-[22rem]:hidden" aria-hidden="true" />Настройки</h2>
         <div className="flex rounded-xl bg-hollow p-1 font-semibold">
           {[true, false].map((isMap) => <button key={String(isMap)} type="button" aria-pressed={map === isMap}
-            onClick={() => setMap(isMap)} className="min-h-11 rounded-lg px-2.5 text-soft aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm">
+            onClick={() => { setMap(isMap); saveMap(isMap); }} className="min-h-11 rounded-lg px-2.5 text-soft aria-pressed:bg-white aria-pressed:text-ink aria-pressed:shadow-sm">
             {isMap ? "Карта" : "Табло"}
           </button>)}
         </div>

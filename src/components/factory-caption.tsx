@@ -4,7 +4,7 @@ import { StateMark } from "./state-mark";
 export function FactoryCaption({ view }: { view: FactoryView }) {
   const { working, problems, total, label } = view;
   if (view.node.factory === "unassigned") return <span className="halo mt-1 max-w-full rounded bg-white/90 text-base leading-tight font-semibold text-soft tabular-nums">
-    {total ? <><span className="block text-base">Без фабрика</span>
+    {!total && view.state === "ok" ? label : total ? <><span className="block text-base">Без фабрика</span>
       <span className="whitespace-nowrap">{total} общо</span><span className="sr-only"> · </span><span className="block whitespace-nowrap">{view.activeCount} работят</span>
     </> : <>Извън <span className="block">фабрики: 0</span></>}
   </span>;

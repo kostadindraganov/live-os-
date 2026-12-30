@@ -18,23 +18,28 @@ export function codingStatus(node: NodeView, now: number) {
 /** The only roll-up, shared by both maps, the garage and the searchable roster. Never create a second incident. */
 export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = false) {
   if (!node.factory || node.kind !== "system") return;
-  const members = (tree.children.get(node.id) ?? []).filter((n) => n.kind === "agent" && (!mapOnly || !n.mapHidden))
+  const agents = (tree.children.get(node.id) ?? []).filter((n) => n.kind === "agent");
+  const members = agents.filter((n) => !mapOnly || !n.mapHidden)
     .map((n) => codingStatus(n, now))
     .sort((a, b) => a.rank - b.rank || b.at - a.at || a.node.label.localeCompare(b.node.label, "bg", { numeric: true }) || a.node.id.localeCompare(b.node.id));
   const total = members.length;
+  // Nobody left to show is a choice of his, not missing data.
+  const hidden = !total && agents.length;
   const count = (state: NodeState) => members.filter((m) => m.state === state).length;
   const problems = count("blocked");
   const unconfirmed = members.filter((m) => m.unconfirmed).length;
   const own = stateOf(node, now);
   const worst = (["blocked", "affected", "snoozed", "unknown"] as const).find((s) => count(s));
-  const state: NodeState = own === "unknown" && problems ? "blocked" : own !== "ok" ? own : worst ?? (total ? "ok" : "unknown");
+  const state: NodeState = own === "unknown" && problems ? "blocked" : own !== "ok" ? own : worst ?? (total || hidden ? "ok" : "unknown");
   const stopped = count("stopped");
   const mark: NodeState = state === "ok" && stopped ? "stopped" : state;
   const activeCount = members.filter((m) => m.working).length;
   const working = mark === "ok" && activeCount > 0;
+  const unconf = unconfirmed && `Непотвърдени: ${unconfirmed}`;
   const label = problems ? `${problems} от ${total} с грешка` : state === "stopped" ? "Спряна"
-    : state !== "ok" ? (state === "unknown" && unconfirmed ? `Непотвърдени: ${unconfirmed}` : STATE_LABEL[state])
-    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" && unconfirmed ? `Непотвърдени: ${unconfirmed}` : node.id === "factory/codeden" ? "В покой" : total === 1 ? "Свободен" : "Свободни";
+    : state === "ok" && hidden ? `Скрити: ${hidden}`
+    : state !== "ok" ? (state === "unknown" && unconf) || STATE_LABEL[state]
+    : stopped ? `Спрени: ${stopped}` : working ? ACTIVE_LABEL : node.id === "factory/codeden" ? unconf || "В покой" : total === 1 ? "Свободен" : "Свободни";
   return { node, members, total, activeCount, problems, state, mark, working, label, unconfirmed };
 }
 

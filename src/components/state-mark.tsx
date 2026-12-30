@@ -11,15 +11,14 @@ export function StateMark({ state, active = false, warning = false, className = 
   return <Icon aria-hidden="true" className={`${className} ${tone} shrink-0`} strokeWidth={2.2} />;
 }
 
-const PILL: Record<NodeState, string> = {
-  ok: "bg-[#def3e7] text-[#0a4f32]", blocked: "bg-blocked-wash text-blocked-deep", stopped: "bg-hollow text-ink",
-  affected: "bg-hollow text-ink", snoozed: "bg-hollow text-ink", unknown: "bg-hollow text-ink", not_connected: "bg-hollow text-ink",
+const PILL: Partial<Record<NodeState, string>> = {
+  ok: "bg-[#def3e7] text-[#0a4f32]", blocked: "bg-blocked-wash text-blocked-deep",
 };
 
 /** The state of the open part: the first thing to read in its panel. */
 export function StatePill({ state, active, children }: { state: NodeState; active: boolean; children: string }) {
   return (
-    <p className={`inline-flex min-h-10 items-center gap-2 rounded-full py-1 pr-4 pl-2 text-lg font-bold ${active ? "bg-[#e3eafd] text-[#12308a]" : PILL[state]}`}>
+    <p className={`inline-flex min-h-10 items-center gap-2 rounded-full py-1 pr-4 pl-2 text-lg font-bold ${active ? "bg-[#e3eafd] text-[#12308a]" : PILL[state] ?? "bg-hollow text-ink"}`}>
       <StateMark state={state} active={active} className="size-6" /> {children}
     </p>
   );
