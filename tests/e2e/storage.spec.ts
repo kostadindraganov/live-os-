@@ -199,3 +199,12 @@ test("a Register base repeated in two lists has one focusable destination, count
   await expect(store).toContainText("Каталог: Чете се частично");
   await expect(store.locator('[data-store="Сейф"] summary')).toHaveCount(0);
 });
+
+test("a catalogue that reads without a bank total does not answer in full", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 800 });
+  await answer(page, [view("brain", { unit: "банки", reason: "Източникът не подава брой." }, [list("Банки", [], { count: null })])]);
+  await login(page, "", "/?node=brain");
+  await expect(panel(page).locator("[data-advisory]")).toContainText("Отговаря частично");
+  await expect(panel(page).getByText("Отговаря", { exact: true })).toHaveCount(0);
+  await healthy(page, "brain-partial-375");
+});

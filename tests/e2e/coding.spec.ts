@@ -61,6 +61,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(scene.locator('[data-factory="unassigned"]')).toContainText("1 общо · 0 работят");
   await expect(scene.locator('[data-node^="client/sf-"]')).toHaveCount(0);
   await expect(house).toContainText("1 от 47 с грешка");
+  if (width === 1440) await expect(page.locator("[data-other-states]")).toContainText(/Възли: непотвърдени \d+/);
   await expect(house).toHaveAttribute("data-state", "blocked");
   await expect(page.getByText("Екип 50", { exact: true })).toHaveCount(0);
   if (width === 375) {
@@ -97,7 +98,7 @@ for (const width of [375, 768, 1440]) test(`${width}px: 50 workers, one parked h
   await expect(worker(page, 51)).toBeVisible();
   await expect(roster(page).locator("[data-coding-agent]")).toHaveCount(1);
   await field.fill("Кодери по машини");
-  await expect(worker(page, 48)).toContainText("В покой");
+  await expect(worker(page, 48)).toContainText("Непотвърден");
   await roster(page).getByRole("button", { name: "Затвори" }).click();
   await expect(page.locator("#coding-open")).toBeFocused();
   if (width === 375) {

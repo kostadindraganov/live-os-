@@ -32,7 +32,7 @@ function Critical({ doubt, onOpen }: { doubt: string | null; onOpen: (id: string
   const rows = [...new Set(blocked.map((n) => n.factory && n.parentId ? tree.byId.get(n.parentId) ?? n : n))];
   return <section ref={ref} aria-labelledby="attention-title" data-critical={blocked.length} className="sheet p-6">
     <h2 id="attention-title" tabIndex={-1} className="flex scroll-mt-4 items-center gap-3 text-2xl font-bold outline-none"><span>Проблеми {blocked.length > 0 && <span className="num ml-1 inline-grid min-w-8 place-items-center rounded-full bg-blocked px-2 text-white">{blocked.length}</span>}</span></h2>
-    {rest + notes.length > 0 && <p className="mt-2 text-soft tabular-nums" data-other-states>Отделно: {([
+    {rest + notes.length > 0 && <p className="mt-2 text-soft tabular-nums" data-other-states>Възли: {([
       ["непотвърдени", unconfirmed], ["стари данни", stale], ["спрени", stopped], ["заглушени", snoozed], ["с дребни грешки", faults], ["уточнения за услуги", notes],
     ] as const).filter(([, list]) => list.length).map(([label, list]) => `${label} ${list.length}`).join(" · ")}</p>}
     {blocked.length === 0 ? <p className="mt-4 text-lg text-soft">{doubt ? `${doubt}. Не знаем дали нещо чака.` : notConnected.length === nodes.length ? "Няма данни от системите." : snoozed.length ? "Няма нови проблеми." : rest || notes.length ? "Няма потвърдени проблеми." : "Нищо не чака. Избери сграда."}</p>
