@@ -86,7 +86,8 @@ export function place(plan: Plan, ids: string[], units: string[] = [], showAll =
   const workshop = WORKSHOP.some((id) => ids.includes(id)) ? 1.5 + workshopGap : 0;
   const fixed = plan.rows + workshop;
   let next = 0;
-  for (const id of ids) {
+  // By id, not by arrival: a system without a fixed place must not move when the source lists it elsewhere.
+  for (const id of ids.toSorted()) {
     if (listOnly(id, showVault)) continue;
     const index = WORKSHOP.indexOf(id);
     if (index !== -1) {

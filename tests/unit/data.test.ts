@@ -249,6 +249,14 @@ describe("state", () => {
 });
 
 describe("layout", () => {
+  it("places the same systems the same way in whatever order the source lists them", () => {
+    for (const plan of [WIDE, NARROW]) {
+      const ids = [...PILLAR_IDS, ...Array.from({ length: 6 }, (_, i) => `new-${i}`)];
+      const spots = (list: string[]) => Object.fromEntries(place(plan, list).spots);
+      expect(spots([...ids].reverse())).toEqual(spots(ids));
+    }
+  });
+
   it("keeps the vault off and reserves the shared coder icon on both layouts without using a spare spot", () => {
     for (const plan of [WIDE, NARROW]) {
       const fresh = Array.from({ length: 13 }, (_, i) => `new-${i + 1}`);

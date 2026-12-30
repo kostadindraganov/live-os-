@@ -259,6 +259,9 @@ header:has(> [data-testid="mock-notice"]) #profile-menu { max-height: calc(100dv
   max-width: 100%; overflow: hidden; overflow-wrap: anywhere;
 }
 .map-unit .mcp-name { width: 100%; -webkit-line-clamp: 5; }
+/* A tool count is a number, not a long name: it is never cut, even when large browser text outgrows the cell. */
+.map-label:has([data-tools]) { overflow: visible; -webkit-line-clamp: none; }
+[data-tools] { white-space: nowrap; }
 .map-warning { position: absolute; right: 4%; top: calc(var(--w) * -.25); }
 .map-badge { position: absolute; right: 12%; top: calc(var(--w) * -0.4); }
 /* The moving line and the road both pass behind a solid label, not between its letters. */
