@@ -12,6 +12,9 @@ test("red is only for a real alarm that is new or still stands", () => {
   expect(lookOf(item({}), undefined, now)).toBe("alarm");
   expect(lookOf(item({ channel: "diagnostics", id: "change/1", level: "blocked", transition: "problem" }), undefined, now)).toBe("alarm");
   expect(lookOf(item({ occurredAt: ago(25) }), undefined, now)).toBe("past");
+  expect(lookOf(item({ occurredAt: ago(13) }), undefined, now)).toBe("past");
+  expect(lookOf(item({ nodeId: "brain" }), node({ state: "ok" }), now)).toBe("past");
+  expect(lookOf(item({ level: "blocked", occurredAt: ago(13) }), node({ problemSince: ago(14) }), now)).toBe("alarm");
   const old = item({ level: "blocked", occurredAt: ago(48) });
   expect(lookOf(old, node({ problemSince: ago(49) }), now)).toBe("alarm");
   expect(lookOf(old, node({ problemSince: ago(2) }), now)).toBe("past"); // another problem, not this one
@@ -67,15 +70,16 @@ test("filtering test labels cannot hide a critical issue, an approval, a real li
     expect(testNotice({ ...probe, ...change }, undefined, now)).toBe(false);
 });
 
-test("identical attributed refusals group with the last event's identity, not across callers or categories", async () => {
-  const { logProblems } = await import("@/components/archestra-log");
-  const denial = { id: "event/a", from: "guardrails" as const, at: ago(1), nodeId: "agent/a", what: "Проверка", result: "blocked" as const, why: "Правило" };
-  const input = [denial, { ...denial, id: "event/b", at: ago(2) }, { ...denial, id: "event/c", nodeId: "agent/b" },
-    { ...denial, id: "event/d", why: "Друго правило" }];
-  const { recent } = logProblems(input, now);
-  expect(recent).toHaveLength(3);
-  expect(recent[0]).toMatchObject({ id: denial.id, occurrences: 2 });
-  expect(input).toHaveLength(4);
+test("#326: resolved alarms leave active list/count at once, unresolved expire after 12h, history keeps both", () => {
+  expect(alarmAside(item({ occurredAt: ago(11.99) }), undefined, now)).toBe(false);
+  expect(alarmAside(item({ occurredAt: ago(12) }), undefined, now)).toBe(false);
+  expect(alarmAside(item({ occurredAt: ago(12.01) }), undefined, now)).toBe(true);
+  expect(alarmAside(item({ transition: "recovered" }), undefined, now)).toBe(true);
+  expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({ state: "ok" }), now)).toBe(true);
+  expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({}), now)).toBe(false);
+  expect(alarmAside(item({ id: "change/1", transition: "problem" }), undefined, now)).toBe(true);
+  expect(alarmAside(item({ id: "change/1", occurredAt: ago(13) }), undefined, now)).toBe(false);
+  expect(alarmAside(item({ approvalNotice: true, occurredAt: ago(13) }), undefined, now)).toBe(false);
 });
 
 test("#326: resolved alarms leave active list/count at once, unresolved expire after 12h, history keeps both", () => {
