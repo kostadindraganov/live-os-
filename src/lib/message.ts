@@ -5,6 +5,7 @@ import { stateOf } from "./state";
 export type MessageLook = "alarm" | "warning" | "fixed" | "past" | "request" | "report" | "lesson" | "note";
 
 const DAY_MS = 86_400_000;
+const ALARM_TTL_MS = 6 * 60 * 60 * 1000; // notify alarm without a standing fault
 export const isOld = (item: Pick<FeedItem, "occurredAt">, now: number) => now - Date.parse(item.occurredAt) >= DAY_MS;
 
 /** The place it speaks about is stopped at this moment, and was so when the message came. */
@@ -21,11 +22,14 @@ export function lookOf(item: FeedItem, node: NodeView | undefined, now: number):
   // Its own notice is in the feed only while the source is silent, so its age says nothing.
   if (isOld(item, now) && !item.id.startsWith("collector/") && !(item.level === "blocked" && stillStands(item, node, now))) return "past";
   if (item.nodeId === "coolify" && node && stateOf(node, now) === "ok") return item.level === "blocked" ? "past" : "warning";
+  const notifyAlarm = item.channel === "alerts" && item.id.startsWith("notify/");
+  if (notifyAlarm && node && stateOf(node, now) !== "blocked") return "past";
+  if (notifyAlarm && now - Date.parse(item.occurredAt) >= ALARM_TTL_MS && !stillStands(item, node, now)) return "past";
   // Notify sends an alarm by its type, without a level, and the collector passes it on as "attention". See NOTIFY_TYPE there.
   return item.level === "blocked" || (item.channel === "alerts" && item.id.startsWith("notify/")) ? "alarm" : "warning";
 }
 
-export const ALARM_TTL_MS = 12 * 3_600_000;
+export const ALARM_TTL_MS_LIST = 12 * 3_600_000;
 
 /** #326: an alarm leaves the active list and count at once when resolved, and
  * after 12 hours when unresolved. It stays in the folded history either way.
@@ -37,7 +41,7 @@ export function alarmAside(item: FeedItem, node: NodeView | undefined, now: numb
     || (item.transition === "problem" && item.level !== "blocked")
     || (alarm && !!node && stateOf(node, now) === "ok");
   if (resolved) return true;
-  return alarm && now - Date.parse(item.occurredAt) > ALARM_TTL_MS;
+  return alarm && now - Date.parse(item.occurredAt) > ALARM_TTL_MS_LIST;
 }
 
 /** The feed is bounded and some faults go only to Diagnostics. A different incident,
@@ -87,7 +91,7 @@ export function lessonLink(line: string) {
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:" || url.port || url.username || url.password ||
-        !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(url.hostname) || /\.(local|internal|localhost|lan|home|onion)$/i.test(url.hostname)) return;
+        !/^(?:[a-z0-9-]+\.)+[a-z]{2,63}$/i.test(url.hostname) || /\.(local|internal|localhost|lan|onion)$/i.test(url.hostname)) return;
     // Reject path credentials and opaque strings. An unrecognised reference remains ordinary, inert text.
     if (/(?:[\u0000-\u001f\u007f]|[?@#]|(?:token|password|secret|api[_-]?key)[=/:]|[\w-]{48,})/i.test(decodeURIComponent(url.pathname))) return;
     return url.href;
