@@ -5,7 +5,7 @@ import { stateOf } from "./state";
 export type MessageLook = "alarm" | "warning" | "fixed" | "past" | "request" | "report" | "lesson" | "note";
 
 const DAY_MS = 86_400_000;
-const ALARM_TTL_MS = 6 * 60 * 60 * 1000; // notify alarm without a standing fault
+const ALARM_TTL_MS = 12 * 60 * 60 * 1000; // notify alarm without a standing fault
 export const isOld = (item: Pick<FeedItem, "occurredAt">, now: number) => now - Date.parse(item.occurredAt) >= DAY_MS;
 
 /** The place it speaks about is stopped at this moment, and was so when the message came. */
