@@ -3,18 +3,23 @@
 import { PagedList } from "./paged-list";
 import { X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { LABELS, auditDate, points, type Audit, type Rating, type ScoreId } from "@/lib/scores";
+import { LABELS, auditDate, points, tone, type Audit, type Rating, type ScoreId } from "@/lib/scores";
 import { useLive } from "./live-store";
 import { Dial, useAudit } from "./score-strip";
 
+/** Every number of the breakdown carries the colour of its own value, the same as the dials. */
+function Value({ score }: { score: number }) {
+  return <span className="score-value" data-tone={tone(score)}>{points(score)} / 10</span>;
+}
+
 function Basis({ value }: { value: Rating }) {
   return <>
-    {value.scriptScore !== undefined && <p className="mt-2">По скрипт: {points(value.scriptScore)} / 10</p>}
-    {value.ceiling !== undefined && <p className="mt-1">Таван: {points(value.ceiling)} / 10</p>}
+    {value.scriptScore !== undefined && <p className="mt-2">По скрипт: <Value score={value.scriptScore} /></p>}
+    {value.ceiling !== undefined && <p className="mt-1">Таван: <Value score={value.ceiling} /></p>}
     <p className="mt-2 text-lg wrap-anywhere">{value.basis ?? (!value.factors?.length ? "В одита няма разбивка за този скор." : null)}</p>
     {!!value.factors?.length && <dl className="mt-3 divide-y divide-edge">{value.factors.map(({ label, score }, i) => (
       <div className="flex justify-between gap-3 py-2" key={i}>
-        <dt className="wrap-anywhere">{label}</dt><dd className="shrink-0 font-semibold tabular-nums">{points(score)} / 10</dd>
+        <dt className="wrap-anywhere">{label}</dt><dd className="shrink-0"><Value score={score} /></dd>
       </div>
     ))}</dl>}
   </>;
@@ -44,7 +49,7 @@ function Agents({ audit }: { audit?: Audit | null }) {
   };
   return <section className="mt-5" data-testid="score-agents">
     {!agents.length ? <p className="mt-2">Списъкът с агенти не се чете.</p> : <>
-      <p className="font-semibold">Със скор: {covered} от {agents.length}</p>
+      <p className="font-semibold">Със скор: {covered} от {agents.length} агенти в текущия списък</p>
       {!q && !!first.length && <>
         <h3 className="mt-4 text-xl font-bold">Най-ниски оценки</h3>
         <ul data-lowest className="mt-2 divide-y divide-edge rounded-xl bg-hollow px-3">{first.map(render)}</ul>
@@ -60,7 +65,7 @@ function Agents({ audit }: { audit?: Audit | null }) {
         <h3 className="mt-4 text-xl font-bold">{q ? "Съвпадения" : first.length ? "Останали агенти" : "Всички агенти"}</h3>
         <PagedList key={q} label="Оценки на агенти" items={rest} render={render} />
       </>}
-      {byId.size > covered && <p className="mt-1 text-soft">Оценки извън текущия списък: {byId.size - covered}</p>}
+      {byId.size > covered && <p className="mt-1 text-soft">В одита има и оценки за агенти извън текущия списък: {byId.size - covered}. Не влизат в броя.</p>}
     </>}
   </section>;
 }

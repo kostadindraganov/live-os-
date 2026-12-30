@@ -184,6 +184,14 @@ export function useDoubt(): string | null {
   return sourceProblem(source, now) ?? (source.rejected > 0 ? `Заявки, които не се четат: ${source.rejected}. Виж ги в Аларми.` : null);
 }
 
+/** How many requests cannot be read, when nothing else is in doubt. 0: either none, or the whole answer is unknown. */
+export function useUnreadable(): number {
+  const { view: { source }, offline } = useDesk();
+  const now = useLive((s) => s.now);
+  if (offline || source.state !== "ok" || sourceProblem(source, now)) return 0;
+  return source.rejected;
+}
+
 const LATER = "liveos-later";
 const ARM_MS = 700;
 
@@ -208,7 +216,7 @@ function Popup({ item, onLater }: { item: ApprovalView; onLater: () => void }) {
     <dialog
       ref={dialog} aria-labelledby="popup-title"
       onCancel={(e) => { e.preventDefault(); onLater(); }}
-      className="fixed inset-x-0 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none overflow-y-auto rounded-t-2xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-ink backdrop:bg-ink/40 sm:inset-0 sm:m-auto sm:w-[34rem] sm:rounded-2xl"
+      className="fixed inset-x-4 top-auto bottom-0 m-0 max-h-dvh w-full max-w-none overflow-y-auto rounded-t-2xl bg-white p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-ink backdrop:bg-ink/40 sm:inset-0 sm:m-auto sm:w-[34rem] sm:rounded-2xl"
     >
       {notice && <p className="mb-6 border-b border-edge pb-4 text-lg font-semibold break-words">{notice}</p>}
       <Request item={item} titleId="popup-title" armed={armed} onLater={onLater} />
@@ -221,6 +229,7 @@ function Popup({ item, onLater }: { item: ApprovalView; onLater: () => void }) {
 export function ApprovalsBell() {
   const { view, notice } = useDesk();
   const doubt = useDoubt();
+  const unreadable = useUnreadable();
   const now = useLive((s) => s.now);
   const path = usePathname();
   const [later, setLater] = useState<string[] | null>(null);
@@ -242,8 +251,10 @@ export function ApprovalsBell() {
         <ShieldCheck aria-hidden="true" className="size-5" />
         <span className="max-sm:sr-only lg:max-xl:sr-only">Одобрения</span>
         {waiting.length > 0 && <span className="num grid size-7 place-items-center rounded-full bg-ink text-base font-bold text-white" data-waiting={waiting.length}>{waiting.length}<span className="sr-only"> чакат</span></span>}
+        {/* A fresh, readable answer with unreadable requests has a count, exactly as the page says. */}
+        {waiting.length === 0 && unreadable > 0 && <span className="num grid size-7 place-items-center rounded-full bg-blocked-wash text-base font-bold text-blocked-deep" data-unreadable={unreadable} title={doubt ?? undefined}>{unreadable}<span className="sr-only"> не се четат. Виж ги в Аларми</span></span>}
         {/* No number would read as "nothing waits". */}
-        {doubt && waiting.length === 0 && <span className="grid size-7 place-items-center rounded-full bg-white text-base font-bold text-ink" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
+        {doubt && waiting.length === 0 && unreadable === 0 && <span className="grid size-7 place-items-center rounded-full bg-white text-base font-bold text-ink" data-unknown title={doubt}>?<span className="sr-only"> Неизвестно дали нещо чака</span></span>}
       </Link>
       <p role="status" className="fixed inset-x-4 bottom-[calc(9.25rem+env(safe-area-inset-bottom))] z-30 mx-auto max-w-xl rounded-lg bg-ink px-6 py-4 text-lg font-semibold break-words text-white empty:hidden lg:bottom-8">{notice}</p>
       {next && <Popup key={next.id} item={next} onLater={() => postpone(next.id)} />}

@@ -47,10 +47,20 @@ describe("what the agent is told", () => {
     expect(agents.имена).toContain("Researcher");
     expect(agents.с_проблем).toContain("Researcher");
     expect(factory.скорове_0_до_10).toMatchObject({ одит_на: "2026-12-25T08:00:00Z", Система: 6.9, Jarvis: 7.4,
-      агенти_със_скор: 2, най_ниски_агенти: [{ име: "Researcher", скор: 5 }, { име: expect.any(String), скор: 9 }] });
+      агенти_със_скор: `2 от ${agents.общо} в текущия списък`, най_ниски_агенти: [{ име: "Researcher", скор: 5 }, { име: expect.any(String), скор: 9 }] });
+    expect(factory.скорове_0_до_10).not.toHaveProperty("оценки_извън_текущия_списък");
     const text = wrap(brief(f)!, "Колко агента има и какъв е скорът на системата?");
     expect(text).toContain('"възли_общо"');
     expect(text).toContain("точното число от снимката");
+  });
+
+  it("a score for an agent outside the current list is counted apart and never ranked", () => {
+    const f = facts();
+    f.status.audit = { auditedAt: "2026-12-25T08:00:00Z", partial: false, staleAfterHours: 96, cadenceVerified: true, scores: {},
+      agents: [{ nodeId: RESEARCHER, score: 5 }, { nodeId: "archestra/agent/gone", score: 1 }, { nodeId: "archestra/agent/gone-too", score: 2 }] };
+    const total = f.status.nodes.filter((n) => n.kind === "agent").length;
+    expect((brief(f)!.factory as Record<string, unknown>).скорове_0_до_10).toMatchObject({
+      агенти_със_скор: `1 от ${total} в текущия списък`, оценки_извън_текущия_списък: 2, най_ниски_агенти: [{ име: "Researcher", скор: 5 }] });
   });
 
   it("unreadable scores are said plainly, never as zero", () => {

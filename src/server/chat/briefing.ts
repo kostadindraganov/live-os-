@@ -117,13 +117,16 @@ export function describe(facts: Facts, nodeId?: string): Briefing | null {
   } : undefined;
   // Scores carry their own audit date, so they stay tellable even when the map is stale — labelled, never as today's state.
   const audit = status.audit;
+  // The same count as the score panel: only agents of the current list. The rest of the audit is named apart.
+  const rated = audit?.agents.filter((a) => tree.byId.get(a.nodeId)?.kind === "agent") ?? [];
   const scores = audit ? {
     одит_на: audit.auditedAt,
     ...(oldAudit(audit, now) ? { стар_одит: "Скорът е от този одит, не от днес." } : {}),
     ...Object.fromEntries(Object.entries(audit.scores).map(([id, r]) => [LABELS[id as keyof typeof LABELS] ?? id, r.score])),
-    агенти_със_скор: audit.agents.length,
-    най_ниски_агенти: [...audit.agents].sort((a, b) => a.score - b.score).slice(0, 5)
-      .map((a) => ({ име: tree.byId.get(a.nodeId)?.label ?? a.nodeId, скор: a.score })),
+    агенти_със_скор: `${rated.length} от ${agents.length} в текущия списък`,
+    ...(audit.agents.length > rated.length ? { оценки_извън_текущия_списък: audit.agents.length - rated.length } : {}),
+    най_ниски_агенти: rated.sort((a, b) => a.score - b.score).slice(0, 5)
+      .map((a) => ({ име: tree.byId.get(a.nodeId)!.label, скор: a.score })),
   } : audit === null ? "не се чете" : "източникът още не е свързан";
   return {
     now: status.serverNow,
