@@ -6,11 +6,13 @@ export function codingStatus(node: NodeView, now: number) {
   const seen = stateOf(node, now);
   const state: NodeState = seen === "not_connected" ? "unknown" : seen === "ok" && node.issues ? "blocked" : seen;
   const working = state === "ok" && !node.garageId && recentWork(node, now);
-  const label = codingIdle(node, now) ? "В покой" : state === "blocked" ? "Грешка" : state === "stopped" ? "Спрян" : state !== "ok" ? STATE_LABEL[state]
+  // A listed gateway may look idle to codingIdle, but the member says the same as the header counter: unconfirmed.
+  const unconfirmed = seen === "unknown" && !isStale(node.observedAt!, now); // never seen is not_connected
+  const label = unconfirmed ? "Непотвърден" : codingIdle(node, now) ? "В покой" : state === "blocked" ? "Грешка" : state === "stopped" ? "Спрян" : state !== "ok" ? STATE_LABEL[state]
     : working ? ACTIVE_LABEL : "Свободен";
   const rank = state === "blocked" ? 0 : state === "affected" || state === "snoozed" ? 1 : working ? 2 : 3;
   const at = node.problemSince ?? node.stoppedSince ?? node.lastWorkAt;
-  return { node, state, working, label, rank, priority: rank < 3, at: at ? Date.parse(at) : 0 };
+  return { node, state, unconfirmed, working, label, rank, priority: rank < 3, at: at ? Date.parse(at) : 0 };
 }
 
 /** The only roll-up, shared by both maps, the garage and the searchable roster. Never create a second incident. */
@@ -25,7 +27,7 @@ export function factoryView(tree: Tree, node: NodeView, now: number, mapOnly = f
   const hidden = !total && agents.length;
   const count = (state: NodeState) => members.filter((m) => m.state === state).length;
   const problems = count("blocked");
-  const unconfirmed = members.filter((m) => m.state === "unknown" && m.node.observedAt && !isStale(m.node.observedAt, now)).length;
+  const unconfirmed = members.filter((m) => m.unconfirmed).length;
   const own = stateOf(node, now);
   const worst = (["blocked", "affected", "snoozed", "unknown"] as const).find((s) => count(s));
   const state: NodeState = own === "unknown" && problems ? "blocked" : own !== "ok" ? own : worst ?? (total || hidden ? "ok" : "unknown");

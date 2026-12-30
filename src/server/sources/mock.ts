@@ -85,6 +85,7 @@ export function mockSnapshot(now = Date.now()) {
     ...under("proxmox", "host", [["amd", { stats: boxes(15, 12) }], ["lenovoto", { stats: boxes(9, 8) }]]),
     // Not a known pillar: shows how a newly discovered system lands on the map by itself.
     node("jarvis", null, "client", "Jarvis", { active: true, about: "Главният оператор. Работи в Muse." }),
+    node("client/qm", null, "client", "QM", { about: "QM агентът на отделна машина." }),
   ];
 
   const links: SourceLink[] = [
@@ -124,7 +125,13 @@ export function mockSnapshot(now = Date.now()) {
     { id: "quota/two", kind: "quota", label: "Квота, акаунт 2", left: 151_000_000, total: 200_000_000, unit: "токена", tier: "free", ...checked, checkedAt: at(5 * 24 * 60 * MINUTE) },
     { id: "certificate/example.invalid", kind: "certificate", label: "example.invalid", renews: true, expiresAt: ahead(71), ...checked },
   ] };
-  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events, supplies,
+  const qm = { file: "ok", rows: [{
+    generated_at: at(40_000), qm_service: "active", control_service: "active", healthz: { ok: true },
+    counts: { personas: 1, crons_enabled: 4, webhooks_enabled: 1, approvals_pending: 0, skills: 0 },
+    runs: { running: 1, done_24h: 32 }, errors_24h: 0, spend_today_usd: 0.12,
+    last_run_at: at(4 * MINUTE), errors: [],
+  }] };
+  return { version: 1 as const, generatedAt: new Date(now).toISOString(), nodes, links, sights, events, supplies, qm,
     backups: { machine: "ok", file: "ok", covered: ["brain", "register", "corpus", "baalda"], rows: [
       { nodeId: "brain", kind: "machine", at: at(19 * 60 * MINUTE), where: "Примерно хранилище", sizeBytes: 8_400_000_000, checkedAt: at(12 * MINUTE), source: "Примерна проверка" },
       { nodeId: "brain", kind: "file", at: at(20 * 60 * MINUTE), where: "Примерен NAS", sizeBytes: 640_000_000, checkedAt: at(12 * MINUTE), source: "Примерна проверка" },

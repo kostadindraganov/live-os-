@@ -3,6 +3,7 @@ import type { AgentWeeks } from "./agent-week";
 import type { Audit } from "./scores";
 import type { ProblemStatus } from "./repair";
 import type { Supplies } from "./supplies";
+import type { QmStatus } from "./qm";
 import { PILLARS, isPillar } from "./pillars";
 
 /**
@@ -120,6 +121,7 @@ export const SnapshotEnvelope = z.object({
   supplies: z.unknown().optional(),
   history: z.unknown().optional(),
   backups: z.unknown().optional(),
+  qm: z.unknown().optional(),
   storage: z.unknown().optional(),
   weekly: z.unknown().optional(),
   removed: z.array(Id).max(3000).optional(),
@@ -219,6 +221,8 @@ export interface StatusView {
   audit?: Audit | null;
   /** undefined: the collector does not send it. null: unreadable. */
   supplies?: Supplies | null;
+  /** undefined: the collector does not send QM yet. null: unreadable. Never healthy by default. */
+  qm?: QmStatus | null;
   weekly?: AgentWeeks | null;
   /** Site-only map controls with no current telemetry node, including the garage pin. */
   mapExtras?: Pick<NodeView, "id" | "label" | "mapHidden">[];

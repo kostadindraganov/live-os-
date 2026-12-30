@@ -24,6 +24,7 @@ import { WayBack } from "./way-back";
 import { Remind } from "./remind";
 import { BeforeProblem } from "./before-problem";
 import { CodingFacts } from "./coding-facts";
+import { QmPanel } from "./qm-panel";
 import { AgentWeekDetails } from "./agent-week";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
@@ -94,7 +95,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const stored = isStorageNode(node.id);
   const view = useStorageView(stored ? node.id : null);
   const serviceOnly = ["brain", "register", "corpus", "coolify", "omnigraph"].includes(node.id);
-  const advisory = state === "ok" && (serviceOnly && view !== undefined ? partialRead(node.id, view, now, node.stats) ?? (node.id === "coolify" ? node.advisory : undefined) : node.advisory);
+  const advisory = state === "ok" && (serviceOnly ? partialRead(node.id, view, now, node.stats) ?? (node.id === "coolify" || view === undefined ? node.advisory : undefined) : node.advisory);
   const warning = advisory || (state === "ok" && (node.id === "ninerouter" || node.id === "coolify") && node.issues > 0 && `${issueLabel(node)}: ${node.issues}.`);
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");
@@ -188,6 +189,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
       {note && <p className="mt-2 text-soft">{note}</p>}
       {coding && <CodingFacts node={node} now={now} />}
+      {(node.id === "client/qm" || (node.kind === "client" && node.label.trim().toUpperCase() === "QM")) && <QmPanel />}
       <div className="empty:hidden">
         <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
       </div>

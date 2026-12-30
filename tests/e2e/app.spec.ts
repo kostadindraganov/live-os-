@@ -79,7 +79,7 @@ for (const size of SIZES) {
     test("every building opens its own details", async ({ page }) => {
       await login(page);
       const nodes = page.locator(".map-node:not(.map-unit)");
-      await expect(nodes).toHaveCount(14); // 13 visible pillars and Jarvis, never the vault
+      await expect(nodes).toHaveCount(15); // 13 visible pillars, Jarvis and QM, never the vault
       const icon = (id: string) => page.locator(`[data-node="${id}"] .bld`).evaluate((el) => el.getBoundingClientRect().width);
       expect(await icon("ops-scripts")).toBeLessThan(await icon("ninerouter") * 0.8);
       for (const node of await nodes.all()) {

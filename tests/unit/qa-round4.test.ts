@@ -3,6 +3,7 @@ import { isTestApproval } from "@/lib/approvals";
 import type { FeedItem, NodeView } from "@/lib/contract";
 import { dedupe } from "@/lib/dedupe";
 import { nextRunText } from "@/lib/scripts";
+import { codingStatus, factoryView } from "@/lib/coding";
 import { buildTree, dockOrder, nodeStatusText, stateOf } from "@/lib/state";
 import { readSupplies } from "@/server/supplies";
 
@@ -18,6 +19,16 @@ it("shows a fresh idle SF gateway without claiming health or relabelling stale d
   expect(stateOf(idle, now)).toBe("unknown");
   expect(nodeStatusText({ ...idle, observedAt: at(-4) }, now)).toBe("Неизвестно");
   expect(nodeStatusText({ ...idle, state: "blocked" }, now)).toBe("Има проблем");
+});
+
+it("labels an unconfirmed coding member as the factory header counts it", () => {
+  const house = row({ id: "factory/codeden", parentId: null, label: "kokimoto-SF", kind: "system", factory: "codeden" });
+  const workers = ["a", "b"].map((id) => row({ id, factory: "codeden", catalogOnly: true }));
+  expect(workers.map((w) => codingStatus(w, now).label)).toEqual(["Непотвърден", "Непотвърден"]);
+  expect(codingStatus(row({ factory: "codeden", catalogOnly: true, observedAt: at(-4) }), now).label).toBe("Неизвестно");
+  expect(codingStatus(row({ factory: "codeden" }), now).label).toBe("В покой");
+  const nodes = [house, ...workers];
+  expect(factoryView(buildTree(nodes), house, now)).toMatchObject({ unconfirmed: 2 });
 });
 
 it("never changes MCP slot order for a health or activity update", () => {

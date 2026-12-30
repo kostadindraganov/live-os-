@@ -87,7 +87,8 @@ function Message({ item, Heading, open }: { item: MessageView; Heading: "h2" | "
           <span className="text-soft"><Num>{ageText(item.occurredAt, now)}</Num></span>
         </p>
         <div className="col-span-2 min-w-0 sm:col-span-1 sm:col-start-2">
-          <Heading className="text-xl leading-snug font-bold break-words">{lesson ? item.title.replace(/^#{1,6}\s+/u, "") : item.title}</Heading>
+          <Heading className="text-xl leading-snug font-bold break-words">{lesson ? item.title.replace(/^#{1,6}\s+/u, "")
+            : node && !/[Ѐ-ӿ]/u.test(item.title) && !item.title.startsWith(node.label) ? `${node.label} · ${item.title}` : item.title}</Heading>
           {item.body ? <Body text={item.body} detail={detail} lesson={lesson} /> : report && detail && <p className="mt-1 text-soft">Източникът е изпратил само заглавие.</p>}
           {historical && <p className="mt-1 font-semibold">Тогава е отчетено възстановяване. Сега: {reliable ? nodeStatusText(node, now) : "Непотвърдено"}.</p>}
           {report && (detail || item.level !== "info") && <p className="mt-2 rounded-lg bg-hollow p-3 text-soft">
@@ -162,6 +163,7 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   // Hidden faults already have their own row with a Show control. Count each once.
   const visible = missing.filter((n) => !n.mapHidden && !mapAncestor(tree, n.id)?.mapHidden);
   const alarms = channel === "alerts" ? recent.filter((l) => l.look === "alarm").length : 0;
+  const warnings = channel === "alerts" ? recent.filter((l) => l.look === "warning").length : 0;
   const marked = new Set(items.filter((item) => testNotice(item, item.nodeId ? byId.get(item.nodeId) : undefined, now)).map((item) => item.id));
   const shown = (some: typeof looks) => hideTests ? some.filter(({ item }) => !marked.has(item.id)) : some;
   const past = shown(old);
@@ -181,13 +183,22 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Tile Icon={CHANNEL[channel].Icon} color={alarms || missing.length ? SIGN.red : CHANNEL[channel].color} className="size-12" />
         <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
-        {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"}</p>}
+        {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"} · съобщения от последните 24 часа</p>}
       </div>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
+      {channel === "alerts" && (alarms > 0 || warnings > 0 || visible.length > 0 || past.length > 0) && (
+        <p data-alarms-scope className="mt-2 text-soft tabular-nums">
+          Как се брои: <b className="text-ink">{alarms}</b> алармени съобщения от последните 24 часа
+          {warnings > 0 && <> · <b className="text-ink">{warnings}</b> {warnings === 1 ? "предупреждение" : "предупреждения"} в списъка</>}
+          {visible.length > 0 && <> · <b className="text-ink">{visible.length}</b> {visible.length === 1 ? "проблем" : "проблема"} от картата без отделно съобщение</>}
+          {past.length > 0 && <> · <b className="text-ink">{past.length}</b> по-стари от 24 часа, сгънати долу</>}.
+          Заглавният брой е само за алармените съобщения.
+        </p>
+      )}
       {channel === "alerts" && <><Inbox inline /><HiddenProblems />
         {coolifyWarning && <Link href="/?node=coolify" className={`mt-3 block rounded-xl p-3 font-semibold ${PILL.yellow}`}>Coolify · {nodeStatusText(coolify, now)}</Link>}
         {critical.length > 0 && <Link href="/channels/diagnostics" className="mt-3 block min-h-12 rounded-xl bg-blocked-wash p-3 text-blocked-deep wrap-anywhere">
-          <strong>Проблеми сега: {critical.length}</strong> · {critical.slice(0, 3).map(n => n.label).join(", ")}{critical.length > 3 && "…"}
+          <strong>Проблеми сега: {critical.length}</strong> възли от картата, същият брой като в заглавката · {critical.slice(0, 3).map(n => n.label).join(", ")}{critical.length > 3 && "…"} Част от тях може да имат и съобщение в списъка долу — не се броят два пъти в заглавния брой.
           <span className="block underline">Към диагностиката</span>
         </Link>}
         {marked.size > 0 && <label className="mt-4 flex min-h-12 items-center gap-3">
