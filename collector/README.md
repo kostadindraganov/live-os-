@@ -20,6 +20,7 @@ Deployed on ops-scripts 2026-12-25.
 | Checks of this machine | `supplies.json` in `COLLECTOR_FACTS_DIR`, see [`docs/SUPPLIES.md`](../docs/SUPPLIES.md) | None. The file must be readable for this user |
 | Backup machine | Proxmox `/nodes/<node>/storage/<storage>/content`, every 30 minutes, for the guests in `COLLECTOR_GUESTS` | The same token, with `Datastore.Audit` on the backup storages |
 | Backup file | `backups.json` in `COLLECTOR_FACTS_DIR`, see [`docs/BACKUPS.md`](../docs/BACKUPS.md) | None |
+| QM machine | `qm.json` in `COLLECTOR_FACTS_DIR`: `{version:1, rows:[<qm_observability.py document>]}` copied from the QM machine about once a minute | None. Counts only, no secrets |
 | Notify | MCP tools `get_status` and `events` | Its own key, if it has one |
 
 Except for [coding agents](#coding-agents), a new bot/client MCP gateway the collector can see stands on the map by itself, with a line to

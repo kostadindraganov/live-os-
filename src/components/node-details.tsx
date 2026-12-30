@@ -24,6 +24,7 @@ import { WayBack } from "./way-back";
 import { Remind } from "./remind";
 import { BeforeProblem } from "./before-problem";
 import { CodingFacts } from "./coding-facts";
+import { QmPanel } from "./qm-panel";
 import { AgentWeekDetails } from "./agent-week";
 import { AgentRoster, roleIcon } from "./agent-roster";
 import { NodeRow } from "./node-row";
@@ -188,6 +189,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
       {state === "not_connected" && <p className="mt-2 text-lg">Още не изпраща данни към Live OS.</p>}
       {note && <p className="mt-2 text-soft">{note}</p>}
       {coding && <CodingFacts node={node} now={now} />}
+      {(node.id === "client/qm" || (node.kind === "client" && node.label.trim().toUpperCase() === "QM")) && <QmPanel />}
       <div className="empty:hidden">
         <ProblemActions key={node.id} kind="node" id={node.id} label={node.label} explain={troubledNow} fix={!cause} active={state === "blocked"} />
       </div>

@@ -404,8 +404,10 @@ export class Collector {
   }
 
   private async facts(now: number) {
-    const [supplies, backups] = await Promise.all([this.supplies(now), this.backups(now)]);
-    return { supplies, backups };
+    const [supplies, backups, qmFile] = await Promise.all([this.supplies(now), this.backups(now), readFacts(this.config.factsDir, "qm")]);
+    // One document from the QM machine's own collector; the site validates it.
+    const qm = { file: qmFile.state, rows: qmFile.rows.slice(0, 1) };
+    return { supplies, backups, qm };
   }
 
   private async backups(now: number) {
@@ -413,7 +415,7 @@ export class Collector {
     return { file: file.state, machine: machine.state, rows: [...machine.rows, ...file.rows], covered: [...new Set([...this.config.guests.values()].flat())] };
   }
 
-  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups }: { supplies: object; backups: object },
+  private publish(startedAt: string, audit: Awaited<ReturnType<typeof readAudit>> | null | undefined, { supplies, backups, qm }: { supplies: object; backups: object; qm: object },
     reports: Awaited<ReturnType<typeof readReports>> | null | undefined, storage: StorageSnapshot, guests?: Guest[]): void {
     this.madeAt = Math.max(Date.now(), this.lastMade + 1); // must grow, also if the clock steps back a little
     this.lastMade = this.madeAt;
@@ -459,7 +461,7 @@ export class Collector {
       return memory && !memory.trouble ? memory.work : undefined;
     };
     const work = available("board") ?? available("notify");
-    const status = { ...envelope, audit, supplies, backups, weekly: reports === null ? null : reports?.weekly, removed: removed.length ? removed : undefined,
+    const status = { ...envelope, audit, supplies, backups, qm, weekly: reports === null ? null : reports?.weekly, removed: removed.length ? removed : undefined,
       nodes: shown, history: this.history.document, links: this.links(used), sights: this.sights, events: this.acts(nodes) };
     const detailed = JSON.stringify({ ...status, storage });
     this.documents = {
