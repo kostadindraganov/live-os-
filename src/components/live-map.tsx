@@ -17,7 +17,7 @@ import { Building, type Peg, glazeOf } from "./miniature";
 import { TrafficDots } from "./traffic-dots";
 import { useLive, useLiveStore, useTree } from "./live-store";
 
-const RANK = { blocked: 0, affected: 1, snoozed: 1, stopped: 1, unknown: 2, ok: 3, not_connected: 4 } as const;
+const RANK: Record<string, number> = { blocked: 0, unknown: 2, ok: 3, not_connected: 4 };
 
 /**
  * The snapshot whose traffic pulse is playing here, if any. The shared store records the start and
@@ -155,7 +155,7 @@ function UnitFacts({ toolsCount, warning }: { toolsCount?: number; warning: bool
   );
 }
 
-const WAVE = { affected: "#78869d", snoozed: "#78869d", blocked: "var(--color-blocked)", stopped: "#78869d", unknown: "#78869d", not_connected: "#78869d" } as const;
+const WAVE = (state: string) => state === "blocked" ? "var(--color-blocked)" : "#78869d";
 
 function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, onSelect }: {
   node: NodeView;
@@ -192,7 +192,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
   const pegs: Peg[] = factory ? (pressed || coding ? factory.members : [])
     .map((m) => ({ id: m.node.id, state: m.state, active: m.working })) : below
     .map((n) => ({ id: n.id, state: stateOf(n, now), active: isActive(n, now) }))
-    .sort((a, b) => RANK[a.state] - RANK[b.state]);
+    .sort((a, b) => (RANK[a.state] ?? 1) - (RANK[b.state] ?? 1));
   const blocked = factory?.problems ?? [node, ...below].filter((n) => stateOf(n, now) === "blocked").length;
   const issues = [node, ...below].reduce((sum, n) => sum + (stateOf(n, now) === "ok" ? n.issues : 0), 0);
 
@@ -224,19 +224,19 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
     >
       <span className={`relative block ${arriving ? "arrive" : ""}`} onAnimationEnd={(e) => e.animationName === "arrive" && setArriving(false)}>
         {shown.changes > 0 && (
-          <span key={`change ${shown.changes}`} className="wave" data-event="state" style={{ "--wave": state === "ok" ? glazeOf(node.id) : WAVE[state] } as CSSProperties} />
+          <span key={`change ${shown.changes}`} className="wave" data-event="state" style={{ "--wave": state === "ok" ? glazeOf(node.id) : WAVE(state) } as CSSProperties} />
         )}
         {moving && <span key={`wave ${pulse}`} className={`wave ${late}`} data-event="traffic" style={{ "--wave": "var(--color-cobalt)" } as CSSProperties} />}
         <span key={moving ? pulse : "still"} className={`block ${moving ? `hop ${late}` : ""}`}>
           <Building id={node.id} shape={unit ? "mcp" : node.id} state={state} active={active} pegs={pegs} />
         </span>
         {!unit && blocked > 0 && (node.id !== "coolify" || state === "blocked") ? (
-          <span className="num map-badge grid size-7 place-items-center rounded-full bg-blocked text-base font-bold text-white ring-3 ring-white">
+          <span className="num map-badge">
             {blocked}
             <span className="sr-only font-sans"> с проблем</span>
           </span>
         ) : state === "ok" && (issues > 0 || node.advisory) ? (
-          <span className="map-warning grid size-7 place-items-center rounded-full bg-[#fff1b8] text-[#5e4300] shadow-sm" data-map-warning>
+          <span className="map-warning" data-map-warning>
             <TriangleAlert aria-hidden="true" className="size-5" />
             <span className="sr-only">Предупреждение{issues > 0 ? `: ${issues}` : ""}</span>
           </span>

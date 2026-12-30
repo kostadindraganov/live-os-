@@ -25,7 +25,7 @@ const NAV = [
   { href: "/systems", label: "Списък", Icon: LayoutList, color: undefined, second: true },
 ];
 
-const TAB = "flex min-h-14 w-full flex-col items-center justify-center gap-0.5 text-base font-semibold text-soft hover:text-ink aria-[current=page]:font-extrabold aria-[current=page]:text-ink aria-[current=page]:shadow-[inset_0_-3px_0_var(--color-ink)] data-[current=true]:font-extrabold data-[current=true]:text-ink data-[current=true]:shadow-[inset_0_-3px_0_var(--color-ink)] lg:min-h-12 lg:flex-row lg:gap-2 lg:px-2";
+const TAB = "nav-tab";
 
 type TabNavigation = (href: string) => NonNullable<React.ComponentProps<typeof Link>["onNavigate"]>;
 
@@ -46,10 +46,10 @@ function More({ path, navigate }: { path: string; navigate: TabNavigation }) {
         <Ellipsis aria-hidden="true" className="size-5.5" /> Още
       </button>
       {open && (
-        <ul className="absolute right-2 bottom-full mb-2 w-60 divide-y divide-edge rounded-xl border border-edge bg-white px-4 shadow-lg">
+        <ul className="more-menu">
           {second.map(({ href, label, Icon, color }) => (
             <li key={href}>
-              <Link href={href} aria-current={path === href ? "page" : undefined} onClick={() => setOpenOn(null)} onNavigate={navigate(href)} className="flex min-h-14 items-center gap-4 text-lg font-semibold aria-[current=page]:font-extrabold">
+              <Link href={href} aria-current={path === href ? "page" : undefined} onClick={() => setOpenOn(null)} onNavigate={navigate(href)} className="more-link">
                 <Icon aria-hidden="true" className="size-5.5" style={{ color }} /> {label}
               </Link>
             </li>
@@ -93,7 +93,7 @@ export function Shell({ children, logo }: { children: React.ReactNode; logo: Rea
         <Link href="/" onNavigate={navigate("/")} className="-ml-1 grid size-12 shrink-0 place-items-center rounded-lg hover:bg-white">{logo}<span className="sr-only">Live OS, към картата</span></Link>
         <nav
           aria-label="Основна навигация"
-          className="fixed inset-x-0 bottom-0 z-20 border-t border-edge bg-white pb-[env(safe-area-inset-bottom)] lg:static lg:border-0 lg:bg-transparent lg:pb-0"
+          className="shell-nav"
         >
           <ul className="relative mx-auto flex max-w-3xl justify-between lg:px-0">
             {NAV.map(({ href, label, Icon, color, second }) => (
