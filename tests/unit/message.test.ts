@@ -81,15 +81,3 @@ test("#326: resolved alarms leave active list/count at once, unresolved expire a
   expect(alarmAside(item({ id: "change/1", occurredAt: ago(13) }), undefined, now)).toBe(false);
   expect(alarmAside(item({ approvalNotice: true, occurredAt: ago(13) }), undefined, now)).toBe(false);
 });
-
-test("#326: resolved alarms leave active list/count at once, unresolved expire after 12h, history keeps both", () => {
-  expect(alarmAside(item({ occurredAt: ago(11.99) }), undefined, now)).toBe(false);
-  expect(alarmAside(item({ occurredAt: ago(12) }), undefined, now)).toBe(false);
-  expect(alarmAside(item({ occurredAt: ago(12.01) }), undefined, now)).toBe(true);
-  expect(alarmAside(item({ transition: "recovered" }), undefined, now)).toBe(true);
-  expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({ state: "ok" }), now)).toBe(true);
-  expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({}), now)).toBe(false);
-  expect(alarmAside(item({ id: "change/1", transition: "problem" }), undefined, now)).toBe(true);
-  expect(alarmAside(item({ id: "change/1", occurredAt: ago(13) }), undefined, now)).toBe(false);
-  expect(alarmAside(item({ approvalNotice: true, occurredAt: ago(13) }), undefined, now)).toBe(false);
-});
