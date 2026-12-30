@@ -249,6 +249,42 @@ test("the log opens with what was stopped, and the rest only when asked", async 
   await expect(page.getByRole("heading", { level: 2, name: "Researcher" })).toBeFocused();
 });
 
+test("Archestra counts four stopped parts in the map and panel without a warning for an untested archive", async ({ page }) => {
+  const now = new Date().toISOString();
+  const node = (id: string, more = {}) => ({ id, label: id, kind: "system", state: "ok", observedAt: now, ...more });
+  extra = {
+    nodes: [
+      node("archestra"),
+      // The shared fixture's earlier snapshot had a blocked Researcher. A missing row is
+      // retained briefly, so explicitly report the healthy row for this no-fault scenario.
+      node("archestra/agent/researcher", { parentId: "archestra", kind: "agent", label: "Researcher" }),
+      node("archestra/mcp/lab", { parentId: "archestra", kind: "mcp", state: "stopped" }),
+      ...Array.from({ length: 3 }, (_, i) => node(`archestra/agent/retired-${i}`, { parentId: "archestra", kind: "agent", state: "stopped", archived: true })),
+    ],
+    backups: { machine: "ok", file: "ok", covered: ["archestra"], rows: [{
+      nodeId: "archestra", kind: "file", at: new Date(Date.parse(now) - 35 * 3_600_000).toISOString(),
+      checkedAt: now, where: "Тестово копие", source: "QA",
+    }] },
+  };
+  await login(page, base);
+  await page.waitForTimeout(3100); // the server asks the source at most every 3 seconds
+  await openProfile(page);
+  await page.getByRole("button", { name: "Обнови сега" }).click();
+  await page.keyboard.press("Escape");
+  const hub = page.locator('[data-node="archestra"]');
+  await expect(hub).toHaveAttribute("data-state", "ok");
+  await expect(hub).toContainText("4 спрени вътре");
+  await expect(hub.locator("[data-map-warning]")).toHaveCount(0);
+  await hub.click();
+  const details = page.getByTestId("node-panel");
+  await expect(details.locator("[data-advisory]")).toHaveCount(0);
+  await expect(details.locator("[data-hub-stops]")).toContainText("Спрени части: 4");
+  await expect(details.locator('dt:text-is("Спрени вътре") + dd')).toHaveText("4");
+  await expect(details.locator("[data-way]")).toHaveAttribute("data-way", "untested");
+  await expect(details.locator("[data-way] summary")).toContainText("Връщането не е изпробвано");
+  await expect(details.locator("[data-backup-age]")).toHaveText("Последен архив: преди 35 часа.");
+});
+
 for (const width of [320, 375, 1440]) {
   test(`${width}px: the profile menu opens on a press only, every row works, and it closes outside and on Esc`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });

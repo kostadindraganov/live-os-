@@ -1,7 +1,7 @@
 import { wayBack, type Backups } from "@/lib/backups";
 import type { DataMode, NodeView, SourceHealth } from "@/lib/contract";
 import { catalogueNote } from "@/lib/service-notes";
-import { ageText, buildTree, descendants, isArchivedAgent, isStale, stateOf } from "@/lib/state";
+import { buildTree, descendants, isStale, stateOf } from "@/lib/state";
 import type { StorageSnapshot } from "@/lib/storage";
 import { storageView } from "./storage";
 
@@ -19,18 +19,11 @@ function routerNote(router: NodeView, parts: NodeView[], now: number) {
   return warnings.join(" ");
 }
 
-function hubNote(parts: NodeView[], backups: Backups | null, now: number) {
-  const stopped = parts.filter(n => !isArchivedAgent(n) && stateOf(n, now) === "stopped").length;
-  const notes = stopped ? [`Спрени части: ${stopped}.`] : [];
-  // The backup report is optional. Its absence is not an observed fault of Archestra.
-  if (!backups) return notes.join(" ");
-  const way = wayBack("archestra", backups);
-  const latest = way.backups[0];
-  if (latest && now - Date.parse(latest.at) >= 86_400_000) notes.push(`Последен архив: ${ageText(latest.at, now)}.`);
-  if (latest && now - Date.parse(latest.checkedAt) >= 86_400_000) notes.push("Няма проверка на архива през последните 24 часа.");
-  // Whether a restore was tried is shown in the backup panel, not as a warning on a fresh backup.
-  if (way.answer !== "tested" && way.answer !== "untested") notes.push(`${way.text}.`);
-  return notes.join(" ");
+function hubBackupWarning(backups: Backups | null) {
+  const { answer, text } = wayBack("archestra", backups);
+  // Untested is accepted, not tested. Age and uncertain coverage are facts in the backup panel.
+  // A real failed restore or a confirmed missing backup is still a warning.
+  return answer === "failed" || answer === "none" ? `${text}.` : undefined;
 }
 
 /** Read only the validated snapshot already used for the panels. Never turn a warning into a new incident. */
@@ -41,7 +34,7 @@ export function withStatusNotes(nodes: NodeView[], storage: StorageSnapshot, bac
   return nodes.map(node => {
     if (node.parentId !== null || stateOf(node, now) !== "ok") return node;
     let advisory: string | undefined;
-    if (node.id === "archestra") advisory = hubNote(descendants(tree, node.id), backups, now);
+    if (node.id === "archestra") advisory = hubBackupWarning(backups);
     else if (node.id === "ninerouter") advisory = routerNote(node, descendants(tree, node.id), now);
     else if (["brain", "omnigraph", "register", "corpus", "coolify"].includes(node.id))
       advisory = catalogueNote(node.id, storageView(storage, node.id, mode, source, now), now);

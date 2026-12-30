@@ -20,7 +20,7 @@ test("Observability keeps eleven old problems out of the two recent ones until e
   const rows = log.locator("[data-event]");
   const older = log.getByRole("button", { name: "Стари проблеми: 11" });
   await log.locator("summary").click();
-  await expect(log.getByTitle("Проблеми през последните 24 часа")).toHaveText("2");
+  await expect(log.getByTitle("Групи проблеми през последните 24 часа")).toHaveText("2");
   await expect(older).toHaveAttribute("aria-expanded", "false");
   await expect(rows).toHaveCount(2);
   await expect(rows.first()).toContainText("ops-scripts");
@@ -66,7 +66,7 @@ test("groups failed calls without losing their IDs or treating another agent as 
   await log.locator("summary").click();
   await expect(log).toContainText("Извиквания на инструменти: всички агенти");
   await expect(log.locator('[data-gap="guardrails"]')).toContainText("вижда и други агенти, пълен обхват не е доказан");
-  await expect(log.getByTitle("Проблеми през последните 24 часа")).toHaveText("2");
+  await expect(log.getByTitle("Групи проблеми през последните 24 часа")).toHaveText("2");
   await expect(log.locator("[data-event]")).toHaveCount(2);
   await expect(log.locator("[data-event]").first()).toContainText("2 пъти");
   await expect(log.locator("[data-event]").first().locator('[data-actions="event:call/i1"]')).toHaveCount(1);
@@ -79,4 +79,32 @@ test("groups failed calls without losing their IDs or treating another agent as 
   await expect(log.locator('[data-gap="actions"]')).toContainText("неизвестен обхват");
   await expect(log.locator('[data-gap="guardrails"]')).toContainText("неизвестен обхват");
   await expect(log).not.toContainText("всички агенти");
+});
+
+test("Observability shows thirteen unnamed non_success checks as one row with first and last times", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  const now = Date.now();
+  const events = Array.from({ length: 13 }, (_, i) => ({
+    id: `consult/check-${i}`, from: "guardrails", at: new Date(now - (i + 1) * 60_000).toISOString(),
+    what: "Проверка от Guardrails", result: "suspicious", why: "Проверката не завърши (non_success).",
+  }));
+  await page.route("**/api/activity", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), events } });
+  });
+  await login(page, "", "/?node=archestra");
+  const log = page.locator('[data-part="log"]');
+  await log.locator("summary").click();
+  const rows = log.locator("[data-event]");
+  await expect(log.getByTitle("Групи проблеми през последните 24 часа")).toHaveText("1");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("13 пъти");
+  await expect(rows).toContainText("Не се знае кой");
+  const times = rows.locator("[data-event-range] time");
+  await expect(times.nth(0)).toHaveAttribute("datetime", events.at(-1)!.at);
+  await expect(times.nth(1)).toHaveAttribute("datetime", events[0]!.at);
+  await expect(rows.locator('[data-actions="event:consult/check-0"]')).toHaveCount(1);
+  await log.getByRole("button", { name: "Покажи всичко (13)" }).click();
+  await expect(rows).toHaveCount(13);
+  await expect(rows.locator('[data-actions="event:consult/check-12"]')).toHaveCount(1);
 });

@@ -55,3 +55,33 @@ test("diagnostics and header agree; a prior recovery does not paint a currently 
   await expect(page.locator('[data-trouble="stopped"]')).toContainText(/Спряно от.*Последно възстановяване.*ново спиране/);
   await expect(page.locator('[data-look="past"]')).toContainText("Сега: Спряно");
 });
+
+test("Diagnostics puts two observed stops in the last 24 hours even when the message feed is old", async ({ page }) => {
+  await login(page, "", "/channels/diagnostics");
+  await page.waitForLoadState("networkidle");
+  const status = await (await page.request.get("/api/status")).json() as StatusView;
+  const at = (hours: number) => new Date(Date.parse(status.serverNow) - hours * 3_600_000).toISOString();
+  const operator = status.nodes.find(n => n.id === "openmausbot")!;
+  const nodes = [
+    { ...operator, id: "nod", label: "Nod", state: "stopped", observedAt: status.serverNow, stoppedSince: at(6.5) },
+    { ...operator, state: "stopped", observedAt: status.serverNow, stoppedSince: at(6) },
+    { ...status.nodes.find(n => n.id === "brain")!, state: "blocked" },
+  ];
+  const items = [{ channel: "diagnostics", id: "old-fault", title: "По-стар проблем", source: "QA", level: "blocked", times: 1,
+    nodeId: "brain", transition: "problem", occurredAt: at(25) }];
+  await page.route("**/api/status", r => r.fulfill({ json: { ...status, nodes, links: [] } }));
+  await page.route("**/api/channels/diagnostics", r => r.fulfill({ json: { mode: "mock", source: status.source, channel: "diagnostics", items } }));
+  await page.evaluate(() => window.dispatchEvent(new Event("liveos:refresh")));
+
+  const articles = page.getByRole("article");
+  await expect(articles).toHaveCount(2);
+  await expect(articles.nth(0)).toContainText(/OpenMausBot: отчетено спиране/i);
+  await expect(articles.nth(0).locator("time")).toHaveAttribute("datetime", at(6));
+  await expect(articles.nth(1)).toContainText("Nod: отчетено спиране");
+  await expect(articles.nth(1).locator("time")).toHaveAttribute("datetime", at(6.5));
+  await expect(page.getByText(/Няма .*промени.*24 часа/)).toHaveCount(0);
+  const archive = page.locator("[data-old]");
+  await expect(archive.locator("summary")).toContainText("По-стари от 24 часа 1");
+  await archive.locator("summary").click();
+  await expect(archive.getByRole("article")).toContainText("По-стар проблем");
+});

@@ -1,5 +1,6 @@
-import type { FeedItem, NodeView } from "./contract";
-import { type Tree, ageText, stateOf, topAncestor } from "./state";
+import type { FeedItem, MessageView, NodeView } from "./contract";
+import { isOld } from "./message";
+import { type Tree, ageText, isArchivedAgent, stateOf, topAncestor } from "./state";
 
 export const where = (tree: Tree, node: NodeView) => {
   const top = topAncestor(tree, node.id);
@@ -21,6 +22,23 @@ export function stopTimeline(node: NodeView, history: FeedItem[], now: number) {
     : start && Date.parse(start) > Date.parse(last) ? "След това е отчетено ново спиране."
     : "Часовете не потвърждават ново спиране. Последната проверка отчита спряно състояние.";
   return `${stopped} Последно възстановяване в историята: ${stamp(last)}. ${order} ${check}`;
+}
+
+/** Snapshot evidence, not a reconstructed history. Called only with a current map snapshot. */
+export function recentObservedStops(nodes: Iterable<NodeView>, now: number): MessageView[] {
+  const rows: MessageView[] = [];
+  for (const node of nodes) {
+    const occurredAt = node.stoppedSince;
+    if (!occurredAt || isArchivedAgent(node) || stateOf(node, now) !== "stopped") continue;
+    const at = Date.parse(occurredAt);
+    if (!(at <= now && at <= Date.parse(node.observedAt ?? "")) || isOld({ occurredAt }, now)) continue;
+    rows.push({
+      id: `snapshot-stop/${node.id}/${at}`, channel: "diagnostics", level: "info", times: 1,
+      nodeId: node.id, occurredAt, title: `${node.label}: отчетено спиране`, source: "Карта и системи",
+      body: "Часът е от първото наблюдение на спряното състояние.",
+    });
+  }
+  return rows;
 }
 
 export const blockedNote = (tree: Tree, node: NodeView, now: number) => {

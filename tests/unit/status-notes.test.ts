@@ -3,8 +3,8 @@ import { GarageRouting } from "../../collector/garage.mts";
 import type { Row } from "../../collector/readers.mts";
 import { wayBack, type Backups } from "@/lib/backups";
 import type { FeedItem, NodeView } from "@/lib/contract";
-import { stopTimeline } from "@/lib/incident-note";
-import { headline, summarize, verdict } from "@/lib/state";
+import { recentObservedStops, stopTimeline } from "@/lib/incident-note";
+import { buildTree, countStoppedParts, descendants, headline, summarize, verdict } from "@/lib/state";
 import { withStatusNotes } from "@/server/status-notes";
 import { describe as brief } from "@/server/chat/briefing";
 
@@ -53,15 +53,11 @@ it("does not warn for stale or empty graphs but still warns for partial measurem
   expect(partial?.advisory).toContain("Част от измерванията липсват.");
 });
 
-it("qualifies the actual backup, stopped children and router warnings without inferring counts from model listings", () => {
-  const rows = [node("archestra"), node("child", { parentId: "archestra", state: "stopped" }),
-    node("ninerouter", { stats: [{ label: "Грешки за последния час", value: "2" }, { label: "Недостъпни доставчици", value: "1" },
-      { label: "Изключени доставчици", value: "1" }] })];
-  const b = { nodeId: "archestra", kind: "file" as const, at: ago(35), checkedAt: ago(0), where: "not-for-the-map", source: "test" };
-  const notes = withStatusNotes(rows, {}, { machine: "ok", file: "ok", covered: [], restores: [], rows: [b] }, "mock", source, now);
-  expect(notes[0]?.advisory).toBe("Спрени части: 1. Последен архив: преди 35 часа.");
-  expect(notes[0]?.advisory).not.toContain(b.where);
-  expect(notes[2]?.advisory).toMatch(/час: 2.*Недостъпни доставчици: 1.*Изключени доставчици: 1/);
+it("keeps real router warnings without inferring counts from model listings", () => {
+  const router = node("ninerouter", { stats: [{ label: "Грешки за последния час", value: "2" }, { label: "Недостъпни доставчици", value: "1" },
+    { label: "Изключени доставчици", value: "1" }] });
+  expect(withStatusNotes([router], {}, null, "mock", source, now)[0]?.advisory)
+    .toMatch(/час: 2.*Недостъпни доставчици: 1.*Изключени доставчици: 1/);
   expect(withStatusNotes([node("ninerouter")], {}, null, "mock", source, now)[0]?.advisory).toBeUndefined();
 });
 
@@ -75,26 +71,45 @@ it("keeps archived agents stopped without counting them as warnings or hiding ot
   expect(headline(clean, now, null).tone).toBe("fine");
   expect(verdict(clean, now, null)).toBe("Всичко работи");
 
-  const stopped = node("archestra/mcp/off", { kind: "mcp", parentId: hub.id, state: "stopped" });
-  expect(notes([hub, archived, stopped])[0]?.advisory).toBe("Спрени части: 1.");
-  const withoutAdvisory = [hub, archived, stopped];
-  expect(headline(withoutAdvisory, now, null)).toMatchObject({ tone: "doubt", count: 1 });
-  expect(verdict(withoutAdvisory, now, null)).toBe("С предупреждения: 0. Спрени: 1.");
+  const stopped = node("archestra/mcp/off", { kind: "mcp", parentId: hub.id, state: "stopped", mapHidden: true });
+  const withStops = notes([hub, archived, stopped]);
+  expect(withStops[0]?.advisory).toBeUndefined();
+  expect(countStoppedParts(descendants(buildTree(withStops), hub.id), now)).toBe(2);
+  expect(headline(withStops, now, null)).toMatchObject({ tone: "doubt", count: 1 });
+  expect(verdict(withStops, now, null)).toBe("С предупреждения: 0. Спрени: 1.");
   expect(headline(notes([hub, { ...archived, state: "blocked" }]), now, null).tone).toBe("problem");
 });
 
-it("leaves a fresh untested backup informational but still warns when it ages or a restore fails", () => {
-  const fresh = { nodeId: "archestra", kind: "file" as const, at: ago(23), checkedAt: ago(0), where: "NAS", source: "test" };
-  const backups: Backups = { machine: "ok", file: "ok", covered: [], restores: [], rows: [fresh] };
+it("keeps an old or untested archive informational but still warns on known failures", () => {
+  const file = { nodeId: "archestra", kind: "file" as const, at: ago(35), checkedAt: ago(25), where: "NAS", source: "test" };
+  const backups: Backups = { machine: "ok", file: "ok", covered: [], restores: [], rows: [file] };
   const status = (b: Backups) => withStatusNotes([node("archestra")], {}, b, "mock", source, now);
   expect(headline(status(backups), now, null).tone).toBe("fine");
-  expect(wayBack("archestra", backups)).toMatchObject({ answer: "untested", text: "Има архив. Връщането не е изпробвано" });
-  const previousTest = { nodeId: "archestra", testedAt: ago(25), ok: true, source: "test" };
+  expect(wayBack("archestra", backups)).toMatchObject({ answer: "untested", text: "Има архив. Връщането не е изпробвано", backups: [file] });
+  const previousTest = { nodeId: "archestra", testedAt: ago(36), ok: true, source: "test" };
   expect(status({ ...backups, restores: [previousTest] })[0]?.advisory).toBeUndefined();
-  expect(status({ ...backups, rows: [{ ...fresh, at: ago(24), checkedAt: ago(24) }] })[0]?.advisory)
-    .toBe("Последен архив: преди 24 часа. Няма проверка на архива през последните 24 часа.");
+  expect(status({ ...backups, rows: [], file: "missing" })[0]?.advisory).toBeUndefined();
+  expect(status({ ...backups, rows: [], covered: ["archestra"] })[0]?.advisory).toBe("Не намерихме архив.");
   expect(status({ ...backups, restores: [{ ...previousTest, testedAt: ago(1), ok: false }] })[0]?.advisory)
     .toBe("Последният опит за връщане не успя.");
+});
+
+it("adds only currently observed, dated stops inside the Diagnostics window", () => {
+  const stopped = node("a", { state: "stopped", stoppedSince: ago(2) });
+  const rows = recentObservedStops([
+    stopped,
+    { ...stopped, id: "b", stoppedSince: ago(23) },
+    { ...stopped, id: "outside", stoppedSince: ago(24) },
+    { ...stopped, id: "stale", observedAt: ago(1) },
+    { ...stopped, id: "future", stoppedSince: ago(-1) },
+    { ...stopped, id: "after-observation", observedAt: ago(0.03), stoppedSince: ago(0.01) },
+    { ...stopped, id: "unknown-time", stoppedSince: undefined },
+    { ...stopped, id: "running", state: "ok" },
+    { ...stopped, id: "archived", kind: "agent", archived: true },
+  ], now);
+  expect(rows.map(({ nodeId, occurredAt, level }) => [nodeId, occurredAt, level])).toEqual([
+    ["a", ago(2), "info"], ["b", ago(23), "info"],
+  ]);
 });
 
 it("keeps the same OpenMausBot stop across fresh polls, never promotes a cached stop, and resets after a restart", () => {

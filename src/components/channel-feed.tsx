@@ -4,6 +4,7 @@ import { ChevronDown, CircleCheck, History, Info, KeyRound, type LucideIcon, Oct
 import Link from "next/link";
 import { Fragment, useState } from "react";
 import type { ChannelId, ChannelView, MessageView } from "@/lib/contract";
+import { recentObservedStops } from "@/lib/incident-note";
 import { isOld, lessonLink, lessonText, lookOf, type MessageLook, opening, testNotice, unreportedAlerts } from "@/lib/message";
 import { ageText, nodeStatusText, doubtAbout, isStale, mapAncestor, sourceProblem, stateOf } from "@/lib/state";
 import { CHANNEL, PILL, SIGN, wordFor } from "./channel-level";
@@ -34,7 +35,7 @@ const COPY: Record<ChannelId, { title: string; about: string; empty: string }> =
   alerts: { title: "Аларми", about: "Спрени неща и рискове, които искат теб.", empty: "Няма аларми." },
   reports: { title: "Доклади", about: "Какво е свършено и проверено.", empty: "Още няма доклади." },
   scripts: { title: "Скриптове", about: "Таймерите на машината ops-scripts и как мина всяко последно пускане.", empty: "Няма промени, откакто събирачът гледа." },
-  diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма записани промени. Текущото състояние е показано по-горе." },
+  diagnostics: { title: "Диагностика", about: "Какво не работи и виждаме ли всичко.", empty: "Няма записи за промени през последните 24 часа в наличните данни." },
   learning: { title: "Учене", about: "Какво научи фабриката от работата си.", empty: "Още няма записани уроци. Появяват се, когато Notify изпрати съобщение за канал „Учене“." },
 };
 const clock = new Intl.DateTimeFormat("bg-BG", {
@@ -130,8 +131,15 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const coolify = channel === "alerts" && mapReady ? byId.get("coolify") : undefined;
   const coolifyWarning = coolify && stateOf(coolify, now) === "ok" && !!(coolify.issues || coolify.advisory);
   const { known, waiting } = useApprovalNotices();
-  const items = channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : channel === "learning"
-    ? view.items.map((i) => ({ ...i, title: lessonText(i.title) || "Урок", source: lessonText(i.source) || "Учене" })) : view.items;
+  const diagnostics = channel === "diagnostics";
+  const mapAt = online && snapshot.state === "ok" && snapshot.generatedAt && !isStale(snapshot.generatedAt, now) ? snapshot.generatedAt : null;
+  const freshMap = mapAt !== null;
+  const items = diagnostics ? [
+    ...view.items.filter((i) => Date.parse(i.occurredAt) <= now),
+    ...(freshMap ? recentObservedStops(byId.values(), now) : []),
+  ].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))
+    : channel === "alerts" ? view.items.filter((i) => !known.has(i.id)) : channel === "learning"
+      ? view.items.map((i) => ({ ...i, title: lessonText(i.title) || "Урок", source: lessonText(i.source) || "Учене" })) : view.items;
   const copy = COPY[channel];
   /** Two channels show the state of things first, and the messages under it. */
   const reading = channel === "reports" || channel === "learning";
@@ -143,16 +151,13 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
     setFailed(next === null);
   });
 
-  // Reports and lessons are for reading at any age. An old alarm must not stand among the new ones.
-  const folds = channel !== "reports" && channel !== "learning";
+  // Diagnostics is a time window: ongoing faults already appear above it, in the current-state section.
   const looks = items.map((item) => ({ item, look: lookOf(item, item.nodeId ? byId.get(item.nodeId) : undefined, now) }));
-  const aside = (l: (typeof looks)[number]) => folds && isOld(l.item, now) && l.look !== "alarm" && l.look !== "warning";
+  const aside = (l: (typeof looks)[number]) => !reading && isOld(l.item, now) && (diagnostics || (l.look !== "alarm" && l.look !== "warning"));
   const old = looks.filter(aside);
   const recent = looks.filter((l) => !aside(l));
   // Newest first, except that a real alarm is never under a warning.
   if (channel === "alerts") recent.sort((a, b) => Number(b.look === "alarm") - Number(a.look === "alarm"));
-  const mapAt = online && snapshot.state === "ok" && snapshot.generatedAt && !isStale(snapshot.generatedAt, now) ? snapshot.generatedAt : null;
-  const freshMap = mapAt !== null;
   const missing = channel === "alerts" && freshMap ? unreportedAlerts(byId, items, now) : [];
   // Hidden faults already have their own row with a Show control. Count each once.
   const visible = missing.filter((n) => !n.mapHidden && !mapAncestor(tree, n.id)?.mapHidden);
@@ -166,6 +171,9 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   const trouble = failed ? "Няма връзка с Live OS. Съобщенията може да са стари." : problem;
   // "No alarms" is a claim. Make it only when the whole list is fresh and readable.
   const complete = !trouble && source.rejected === 0 && (channel !== "alerts" || (freshMap && !snapshot.rejected && !missing.length && !waiting));
+  const feedMissing = source.state === "not_configured";
+  const diagnosticsEmpty = complete && source.state === "ok" && source.generatedAt && freshMap && !snapshot.rejected && !view.limited
+    ? copy.empty : "Няма налични записи за последните 24 часа. Справката е непълна.";
 
   return (
     <div className={reading ? "mx-auto max-w-4xl" : "max-w-3xl"}>
@@ -196,24 +204,25 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         </section>}
       </>}
       {channel === "scripts" && <ScriptInventory />}
-      {channel === "diagnostics" && <Diagnosis feed={source} feedOnline={!failed} items={items} />}
+      {diagnostics && <Diagnosis feed={source} feedOnline={!failed} items={view.items} />}
       {board && <h2 className="mt-12 text-2xl font-bold">Какво се промени</h2>}
+      {diagnostics && <p className="mt-2 text-soft">Последните 24 часа, по софийско време. Показваме получените промени и спиранията от текущата справка, не пълна история.</p>}
       {trouble && <p role="status" className="mt-6 rounded-lg bg-white px-4 py-4 text-lg font-semibold">{trouble}</p>}
       {source.rejected > 0 && (
         <p role="status" className="mt-6 rounded-lg bg-white px-4 py-4 text-lg font-semibold">
           Има съобщения, които не се четат: {source.rejected}. Списъкът може да не е пълен.
         </p>
       )}
-      {source.state === "not_configured" ? (
-        <p className="mt-8 text-xl">Каналът още не е свързан. Съобщенията ще се появят тук сами.</p>
-      ) : items.length === 0 ? (
+      {feedMissing && <p className="mt-8 text-xl">{diagnostics ? "Източникът на съобщения още не е свързан." : "Каналът още не е свързан. Съобщенията ще се появят тук сами."}</p>}
+      {feedMissing && !diagnostics ? null : items.length === 0 && !diagnostics ? (
         complete && <p className="mt-8 text-xl">{copy.empty}</p>
       ) : reading ? (
         <ReadingList items={items} limited={view.limited} render={(item, open) => <Message key={item.id} item={item} Heading={Heading} open={open} />} />
       ) : (
         <>
           {recent.length > 0 ? shown(recent).length > 0 && <div className="sheet mt-6 px-4 sm:px-6">{list(shown(recent))}</div>
-            : complete && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми" : "Няма промени"} за последните 24 часа.</p>}
+            : diagnostics ? <p className="mt-8 text-xl">{diagnosticsEmpty}</p>
+              : complete && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми" : "Няма промени"} за последните 24 часа.</p>}
           {past.length > 0 && (
             <details className="group sheet mt-4 px-4 sm:px-6" data-old={past.length}>
               <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
