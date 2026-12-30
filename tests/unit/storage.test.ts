@@ -6,6 +6,7 @@ import type { StorageReading, StorageRoot } from "@/lib/storage";
 import { STALE_AFTER_MS } from "@/lib/state";
 import { SnapshotKeeper } from "@/server/keepers";
 import { readStorage, storageRoot, storageView } from "@/server/storage";
+import { partialRead } from "@/lib/service-notes";
 
 const now = Date.parse("2026-12-25T21:00:00Z"), checkedAt = new Date(now).toISOString(), updatedAt = new Date(now - 2000).toISOString();
 const health = { state: "ok" as const, generatedAt: checkedAt, rejected: 0 };
@@ -135,4 +136,11 @@ it("explains a count-only vault projection without filling in missing categories
   expect(panel.summary).toMatchObject({ count: 2, status: "partial", reason: expect.stringContaining("0 от 2") });
   expect(panel.groups[0]?.items).toEqual([]);
   expect(JSON.stringify(panel)).not.toContain(hidden);
+});
+
+it("a readable catalogue without a bank total is not shown as fully answering", () => {
+  const absent = view("brain", brainInventory(undefined, true));
+  expect(absent.summary).toMatchObject({ status: "ok", count: null });
+  expect(partialRead("brain", absent, now, undefined)).toBe("Отговаря частично: броят не се чете.");
+  expect(partialRead("brain", view("brain", brainInventory({ banks: [], total: 0 })), now, undefined)).toBeUndefined();
 });

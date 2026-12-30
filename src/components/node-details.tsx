@@ -94,7 +94,7 @@ export function Details({ node, onSelect }: { node: NodeView; onSelect: Select }
   const stored = isStorageNode(node.id);
   const view = useStorageView(stored ? node.id : null);
   const serviceOnly = ["brain", "register", "corpus", "coolify", "omnigraph"].includes(node.id);
-  const advisory = state === "ok" && (serviceOnly && view !== undefined ? partialRead(node.id, view, now, node.stats) ?? (node.id === "coolify" ? node.advisory : undefined) : node.advisory);
+  const advisory = state === "ok" && (serviceOnly ? partialRead(node.id, view, now, node.stats) ?? (node.id === "coolify" || view === undefined ? node.advisory : undefined) : node.advisory);
   const warning = advisory || (state === "ok" && (node.id === "ninerouter" || node.id === "coolify") && node.issues > 0 && `${issueLabel(node)}: ${node.issues}.`);
   const stores = stored ? groups.get("store") : undefined;
   if (stores) groups.delete("store");

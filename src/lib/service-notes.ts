@@ -31,6 +31,8 @@ type Stat = { label: string; value: string };
 export function partialRead(id: string, view: StorageView | null | undefined, now: number, stats: readonly Stat[] | undefined): string | undefined {
   const note = view !== undefined ? catalogueNote(id, view, now) : undefined;
   if (note) return note;
+  // The catalogue can be "ok" and still give no total (Brain without a bank list): the panel says "Не се чете".
+  if (view && view.summary.count === null) return "Отговаря частично: броят не се чете.";
   if (stats?.some((s) => s.value.trim() === UNREADABLE)) return "Отговаря частично: част от числата не се четат.";
   return undefined;
 }
