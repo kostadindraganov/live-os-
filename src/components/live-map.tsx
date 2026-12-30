@@ -231,7 +231,7 @@ function MapNode({ node, narrow, wide, pressed, coding, pulse, receives, isNew, 
           <Building id={node.id} shape={unit ? "mcp" : node.id} state={state} active={active} pegs={pegs} />
         </span>
         {!unit && blocked > 0 && (node.id !== "coolify" || state === "blocked") ? (
-          <span className="num map-badge">
+          <span className="num map-badge bg-blocked">
             {blocked}
             <span className="sr-only font-sans"> с проблем</span>
           </span>
