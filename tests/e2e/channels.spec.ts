@@ -343,16 +343,16 @@ for (const width of [375, 768, 1440]) {
     const rows = page.locator("[data-look]");
     await expect(page.locator('[data-look="alarm"]')).toHaveCount(2);
     await expect(rows.first()).toHaveAttribute("data-look", "alarm"); // over a newer warning
-    await expect(page.locator("[data-alarms]")).toHaveText("2 аларми · съобщения от последните 24 часа");
-    await expect(page.locator("[data-alarms-scope]")).toContainText("2 алармени съобщения от последните 24 часа");
+    await expect(page.locator("[data-alarms]")).toHaveText("2 аларми · съобщения от последните 12 часа");
+    await expect(page.locator("[data-alarms-scope]")).toContainText("2 алармени съобщения от последните 12 часа");
     await expect(page.locator("[data-alarms-scope]")).toContainText(/предупреждени[ея] в списъка/);
     await expect(page.locator('[data-look="warning"]')).toContainText("Внимание");
     await page.route("**/api/channels/alerts", (route) => route.fulfill({ json: { ...feed, items: [...feed.items, old] } }));
     await page.clock.runFor(31_000);
     const archive = page.locator("[data-old]");
-    await expect(archive).toContainText("По-стари от 24 часа 1");
+    await expect(archive).toContainText("История: решени и по-стари от 12 часа 1");
     await expect(page.getByText(old.title)).toBeHidden();
-    await expect(page.locator("[data-alarms]")).toHaveText("2 аларми · съобщения от последните 24 часа");
+    await expect(page.locator("[data-alarms]")).toHaveText("2 аларми · съобщения от последните 12 часа");
     await archive.locator("summary").click();
     await expect(archive.locator('[data-look="past"]')).toContainText("Минало");
     for (const channel of ["alerts", "scripts", "diagnostics", "reports", "learning"]) {

@@ -25,6 +25,21 @@ export function lookOf(item: FeedItem, node: NodeView | undefined, now: number):
   return item.level === "blocked" || (item.channel === "alerts" && item.id.startsWith("notify/")) ? "alarm" : "warning";
 }
 
+export const ALARM_TTL_MS = 12 * 3_600_000;
+
+/** #326: an alarm leaves the active list and count at once when resolved, and
+ * after 12 hours when unresolved. It stays in the folded history either way.
+ * Warnings, approvals and info notes keep their own rules. */
+export function alarmAside(item: FeedItem, node: NodeView | undefined, now: number): boolean {
+  if (item.channel !== "alerts" || item.approvalNotice || item.level === "info") return false;
+  const alarm = item.level === "blocked" || item.id.startsWith("notify/");
+  const resolved = item.transition === "recovered"
+    || (item.transition === "problem" && item.level !== "blocked")
+    || (alarm && !!node && stateOf(node, now) === "ok");
+  if (resolved) return true;
+  return alarm && now - Date.parse(item.occurredAt) > ALARM_TTL_MS;
+}
+
 /** The feed is bounded and some faults go only to Diagnostics. A different incident,
  * a recovery or an approval on the same node cannot stand in for this one. */
 export function unreportedAlerts(nodes: ReadonlyMap<string, NodeView>, items: FeedItem[], now: number) {

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { FeedItem, NodeView } from "@/lib/contract";
-import { lessonLink, lessonText, lookOf, opening, testNotice, unreportedAlerts } from "@/lib/message";
+import { alarmAside, lessonLink, lessonText, lookOf, opening, testNotice, unreportedAlerts } from "@/lib/message";
 import { formatMetric } from "@/lib/numbers";
 
 const now = Date.parse("2026-12-26T12:00:00Z");
@@ -76,4 +76,16 @@ test("identical attributed refusals group with the last event's identity, not ac
   expect(recent).toHaveLength(3);
   expect(recent[0]).toMatchObject({ id: denial.id, occurrences: 2 });
   expect(input).toHaveLength(4);
+});
+
+test("#326: resolved alarms leave active list/count at once, unresolved expire after 12h, history keeps both", () => {
+  expect(alarmAside(item({ occurredAt: ago(11.99) }), undefined, now)).toBe(false);
+  expect(alarmAside(item({ occurredAt: ago(12) }), undefined, now)).toBe(false);
+  expect(alarmAside(item({ occurredAt: ago(12.01) }), undefined, now)).toBe(true);
+  expect(alarmAside(item({ transition: "recovered" }), undefined, now)).toBe(true);
+  expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({ state: "ok" }), now)).toBe(true);
+  expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({}), now)).toBe(false);
+  expect(alarmAside(item({ id: "change/1", transition: "problem" }), undefined, now)).toBe(true);
+  expect(alarmAside(item({ id: "change/1", occurredAt: ago(13) }), undefined, now)).toBe(false);
+  expect(alarmAside(item({ approvalNotice: true, occurredAt: ago(13) }), undefined, now)).toBe(false);
 });

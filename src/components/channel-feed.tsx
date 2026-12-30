@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Fragment, useState } from "react";
 import type { ChannelId, ChannelView, MessageView } from "@/lib/contract";
 import { recentObservedStops } from "@/lib/incident-note";
-import { isOld, lessonLink, lessonText, lookOf, type MessageLook, opening, testNotice, unreportedAlerts } from "@/lib/message";
+import { alarmAside, isOld, lessonLink, lessonText, lookOf, type MessageLook, opening, testNotice, unreportedAlerts } from "@/lib/message";
 import { ageText, nodeStatusText, doubtAbout, isStale, mapAncestor, sourceProblem, stateOf } from "@/lib/state";
 import { CHANNEL, PILL, SIGN, wordFor } from "./channel-level";
 import { ReadingList } from "./reading-list";
@@ -153,8 +153,8 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
   });
 
   // Diagnostics is a time window: ongoing faults already appear above it, in the current-state section.
-  const looks = items.map((item) => ({ item, look: lookOf(item, item.nodeId ? byId.get(item.nodeId) : undefined, now) }));
-  const aside = (l: (typeof looks)[number]) => !reading && isOld(l.item, now) && (diagnostics || (l.look !== "alarm" && l.look !== "warning"));
+  const looks = items.map((item) => { const node = item.nodeId ? byId.get(item.nodeId) : undefined; return { item, node, look: lookOf(item, node, now) }; });
+  const aside = (l: (typeof looks)[number]) => alarmAside(l.item, l.node, now) || (!reading && isOld(l.item, now) && (diagnostics || (l.look !== "alarm" && l.look !== "warning")));
   const old = looks.filter(aside);
   const recent = looks.filter((l) => !aside(l));
   // Newest first, except that a real alarm is never under a warning.
@@ -183,15 +183,15 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Tile Icon={CHANNEL[channel].Icon} color={alarms || missing.length ? SIGN.red : CHANNEL[channel].color} className="size-12" />
         <h1 className="text-4xl font-extrabold tracking-tight sm:text-5xl">{copy.title}</h1>
-        {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"} · съобщения от последните 24 часа</p>}
+        {alarms > 0 && <p data-alarms={alarms} className={`rounded-full px-3 py-1 text-lg font-bold ${PILL.red}`}><span className="num">{alarms}</span> {alarms === 1 ? "аларма" : "аларми"} · съобщения от последните 12 часа</p>}
       </div>
       <p className="mt-2 text-lg text-soft">{copy.about}</p>
       {channel === "alerts" && (alarms > 0 || warnings > 0 || visible.length > 0 || past.length > 0) && (
         <p data-alarms-scope className="mt-2 text-soft tabular-nums">
-          Как се брои: <b className="text-ink">{alarms}</b> алармени съобщения от последните 24 часа
+          Как се брои: <b className="text-ink">{alarms}</b> алармени съобщения от последните 12 часа
           {warnings > 0 && <> · <b className="text-ink">{warnings}</b> {warnings === 1 ? "предупреждение" : "предупреждения"} в списъка</>}
           {visible.length > 0 && <> · <b className="text-ink">{visible.length}</b> {visible.length === 1 ? "проблем" : "проблема"} от картата без отделно съобщение</>}
-          {past.length > 0 && <> · <b className="text-ink">{past.length}</b> по-стари от 24 часа, сгънати долу</>}.
+          {past.length > 0 && <> · <b className="text-ink">{past.length}</b> решени или по-стари от 12 часа, сгънати долу</>}.
           Заглавният брой е само за алармените съобщения.
         </p>
       )}
@@ -233,12 +233,12 @@ export function ChannelFeed({ initial }: { initial: ChannelView }) {
         <>
           {recent.length > 0 ? shown(recent).length > 0 && <div className="sheet mt-6 px-4 sm:px-6">{list(shown(recent))}</div>
             : diagnostics ? <p className="mt-8 text-xl">{diagnosticsEmpty}</p>
-              : complete && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми" : "Няма промени"} за последните 24 часа.</p>}
+              : complete && <p className="mt-8 text-xl">{channel === "alerts" ? "Няма нови аларми за последните 12 часа." : "Няма промени за последните 24 часа."}</p>}
           {past.length > 0 && (
             <details className="group sheet mt-4 px-4 sm:px-6" data-old={past.length}>
               <summary className="flex min-h-14 list-none items-center gap-4 text-lg font-semibold [&::-webkit-details-marker]:hidden">
                 <LOOK.past.Icon aria-hidden="true" className="size-5 shrink-0 text-soft" />
-                <span className="flex-1">По-стари от 24 часа <span className="num text-soft">{past.length}</span></span>
+                <span className="flex-1">{channel === "alerts" ? "История: решени и по-стари от 12 часа" : "По-стари от 24 часа"} <span className="num text-soft">{past.length}</span></span>
                 <ChevronDown aria-hidden="true" className="size-5 shrink-0 text-soft transition-transform group-open:rotate-180" />
               </summary>
               {list(past)}
