@@ -52,16 +52,20 @@ jobs:
 
           # Existing marker comment, if any.
           COMMENT_ID=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq "[.[] | select(.body | contains(\"$MARKER\"))][0].id // empty")
+            --jq "[.[] | select(.body | contains(\"$MARKER\"))][0].id // empty" \
+            | head -n 1)
 
           if [ "$CONCLUSION" = "success" ]; then
             if [ -z "$COMMENT_ID" ]; then
               echo "CI green and no failure comment to update."
               exit 0
             fi
-            BODY="$MARKER
-          ✅ **CI е зелено отново** на \`$HEAD_BRANCH\` (\`${HEAD_SHA:0:8}\`).
-          Run: $RUN_URL"
+            {
+              echo "$MARKER"
+              echo "✅ **CI е зелено отново** на \`$HEAD_BRANCH\` (\`${HEAD_SHA:0:8}\`)."
+              echo "Run: $RUN_URL"
+            } > body.md
+            BODY=$(cat body.md)
           else
             FAILED_JOBS=$(gh run view "$RUN_ID" --repo "$REPO" --json jobs \
               --jq '[.jobs[] | select(.conclusion == "failure") | .name] | join(", ")')
@@ -90,6 +94,9 @@ jobs:
               echo ""
               echo '```text'
               cat log-tail.txt
+              # Ensure the closing fence starts on its own line even
+              # when the log tail has no trailing newline.
+              [ -z "$(tail -c 1 log-tail.txt)" ] || echo ""
               echo '```'
               echo '</details>'
             } > body.md
