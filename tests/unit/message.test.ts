@@ -28,12 +28,20 @@ test("everything else is never red", () => {
   expect(lookOf(item({ id: "change/1", channel: "diagnostics", transition: "problem" }), undefined, now)).toBe("past");
   expect(lookOf(item({ channel: "scripts", level: "info", transition: "recovered" }), undefined, now)).toBe("fixed");
   expect(lookOf(item({ approvalNotice: true }), undefined, now)).toBe("request");
-  expect((["reports", "learning", "alerts"] as const).map((channel) => lookOf(item({ channel, level: "info" }), undefined, now))).toEqual(["report", "lesson", "note"]);
+  expect(([
+"reports", "learning", "alerts" as const).map((channel) => lookOf(item({ channel, level: "info" }), undefined, now))).toEqual(["report", "lesson", "note"]);
 });
 
 test("a long text has a beginning, a short one is shown whole", () => {
-  expect(opening("Едно.\nДве.\nТри.")).toBeNull();
-  expect(opening("1\n2\n3\n4")).toBe("1\n2\n3…");
+  expect(opening("Едно.
+Две.
+Три.")).toBeNull();
+  expect(opening("1
+2
+3
+4")).toBe("1
+2
+3…");
   expect(opening("дума ".repeat(100))!.length).toBeLessThanOrEqual(181);
 });
 
@@ -77,6 +85,7 @@ test("#326: resolved alarms leave active list/count at once, unresolved expire a
   expect(alarmAside(item({ transition: "recovered" }), undefined, now)).toBe(true);
   expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({ state: "ok" }), now)).toBe(true);
   expect(alarmAside(item({ level: "blocked", nodeId: "brain" }), node({}), now)).toBe(false);
+  expect(alarmAside(item({ id: "change/1", level: "blocked" }), node({ state: "ok" }), now)).toBe(false);
   expect(alarmAside(item({ id: "change/1", transition: "problem" }), undefined, now)).toBe(true);
   expect(alarmAside(item({ id: "change/1", occurredAt: ago(13) }), undefined, now)).toBe(false);
   expect(alarmAside(item({ approvalNotice: true, occurredAt: ago(13) }), undefined, now)).toBe(false);
