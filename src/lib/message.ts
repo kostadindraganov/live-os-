@@ -37,9 +37,10 @@ export const ALARM_TTL_MS_LIST = 12 * 3_600_000;
 export function alarmAside(item: FeedItem, node: NodeView | undefined, now: number): boolean {
   if (item.channel !== "alerts" || item.approvalNotice || item.level === "info") return false;
   const alarm = item.level === "blocked" || item.id.startsWith("notify/");
+  const notifyAlarm = item.id.startsWith("notify/");
   const resolved = item.transition === "recovered"
     || (item.transition === "problem" && item.level !== "blocked")
-    || (alarm && !!node && stateOf(node, now) === "ok");
+    || (alarm && notifyAlarm && !!node && stateOf(node, now) === "ok");
   if (resolved) return true;
   return alarm && now - Date.parse(item.occurredAt) > ALARM_TTL_MS_LIST;
 }
