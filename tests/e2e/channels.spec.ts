@@ -83,8 +83,12 @@ test("phone: the rest of the navigation is behind one button and nothing is cut 
     await expect(page.getByRole("heading", { level: 1, name })).toBeVisible();
     await expect(more).toHaveAttribute("aria-expanded", "false");
     await expect(more).toHaveAttribute("data-current", "true");
+    await expect(more).toHaveAccessibleDescription(`Текущ раздел: ${name}`);
     expect(await overflow(page)).toBe(0);
   }
+  await nav.getByRole("link", { name: "Аларми" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Аларми" })).toBeVisible();
+  await expect(more).toHaveAccessibleDescription("");
   await more.click();
   await nav.getByRole("link", { name: "Списък" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Всички системи" })).toBeVisible();

@@ -40,11 +40,13 @@ function More({ path, navigate }: { path: string; navigate: TabNavigation }) {
     if (byKey) button.current?.focus();
   });
   const second = NAV.filter((n) => n.second);
+  const current = second.find((n) => n.href === path);
   return (
     <li ref={box} className="flex-1 md:hidden">
-      <button ref={button} type="button" aria-expanded={open} data-current={second.some((n) => n.href === path)} onClick={() => setOpenOn(open ? null : path)} className={TAB}>
+      <button ref={button} type="button" aria-expanded={open} aria-describedby={current ? "more-current-page" : undefined} data-current={Boolean(current)} onClick={() => setOpenOn(open ? null : path)} className={TAB}>
         <Ellipsis aria-hidden="true" className="size-5.5" /> Още
       </button>
+      {current && <span id="more-current-page" hidden>Текущ раздел: {current.label}</span>}
       {open && (
         <ul className="more-menu">
           {second.map(({ href, label, Icon, color }) => (
