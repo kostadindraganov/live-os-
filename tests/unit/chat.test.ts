@@ -13,7 +13,7 @@ const env = {
   ARCHESTRA_WORKERS_KEY: crypto.randomUUID(), ARCHESTRA_WORKERS_MODEL_ID: modelId,
 };
 const config = workersSettings(env)!;
-const pin = { id: agentId, modelId, resolvedLlmModelName: "Workers", agentType: "agent", autoRouterId: null, modelPoolId: null, runtime: null };
+const pin = { id: agentId, modelId, resolvedLlmModelName: "Tier1", agentType: "agent", autoRouterId: null, modelPoolId: null, runtime: null };
 const event = (result: unknown) => ({ jsonrpc: "2.0", id: requestId, result });
 const message = (text: string) => ({ role: "ROLE_AGENT", contextId, parts: [{ text }] });
 const artifact = (text: string) => ({ name: "agent-response", parts: [{ text }] });
@@ -90,7 +90,7 @@ describe("Archestra wire, not simulated typing", () => {
   });
 });
 
-describe("Workers only", () => {
+describe("Tier1 only", () => {
   it("stays off for incomplete settings, wrong routes and public cleartext URLs", () => {
     expect(workersSettings({})).toBeNull();
     expect(workersSettings({ ...env, ARCHESTRA_WORKERS_MODEL_ID: undefined })).toBeNull();
@@ -100,7 +100,7 @@ describe("Workers only", () => {
   });
 
   it.each([
-    { resolvedLlmModelName: "Free" }, { resolvedLlmModelName: "Workers Backup" }, { resolvedLlmModelName: undefined },
+    { resolvedLlmModelName: "Free" }, { resolvedLlmModelName: "Workers" }, { resolvedLlmModelName: "Tier1 Backup" }, { resolvedLlmModelName: undefined },
     { modelId: crypto.randomUUID() }, { id: crypto.randomUUID() }, { autoRouterId: "auto" }, { modelPoolId: "pool" }, { runtime: "dedicated" },
   ])("blocks the POST on a changed pin: %j", async (patch) => {
     const fetcher = vi.fn(async () => Response.json({ ...pin, ...patch }));

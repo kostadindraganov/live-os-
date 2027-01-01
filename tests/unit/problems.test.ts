@@ -47,7 +47,7 @@ it("Обясни resolves the event on the server, rejects injected facts, and a
   const settings = workersSettings({ ARCHESTRA_WORKERS_URL: `https://workers.invalid/v2/a2a/${agent}`, ARCHESTRA_WORKERS_KEY: randomUUID(), ARCHESTRA_WORKERS_MODEL_ID: modelId });
   let prompts = 0;
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
-    if (url.endsWith(`/api/agents/${agent}`)) return Response.json({ id: agent, modelId, agentType: "agent", modelPoolId: null, runtime: null, autoRouterId: null, resolvedLlmModelName: "Workers" });
+    if (url.endsWith(`/api/agents/${agent}`)) return Response.json({ id: agent, modelId, agentType: "agent", modelPoolId: null, runtime: null, autoRouterId: null, resolvedLlmModelName: "Tier1" });
     if (url.endsWith("agent-card.json")) return Response.json({ capabilities: { streaming: false } });
     const rpc = JSON.parse(String(options.body));
     const text = rpc.params.message.parts[0].text;

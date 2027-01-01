@@ -11,7 +11,7 @@ if (settings && process.argv[2] === "--tools") {
     process.exitCode = 1;
   });
 } else if (!settings || process.argv[2] !== "--send-one") {
-  console.error("No request sent. Configure the dedicated Workers agent and explicitly pass --tools or --send-one.");
+  console.error("No request sent. Configure the dedicated Tier1 chat agent and explicitly pass --tools or --send-one.");
   process.exitCode = 2;
 } else {
   try {
@@ -27,7 +27,7 @@ if (settings && process.argv[2] === "--tools") {
       observed: updates === 0 ? "final-only" : updates > 1 && first !== last && last !== finished ? "incremental" : "inconclusive",
     }));
   } catch (error) {
-    console.error(error instanceof RoutingError ? "Workers pin or agent card not verified; no submission." : "No verified completion; do not auto-retry.");
+    console.error(error instanceof RoutingError ? "Tier1 pin or agent card not verified; no submission." : "No verified completion; do not auto-retry.");
     process.exitCode = 1;
   }
 }
