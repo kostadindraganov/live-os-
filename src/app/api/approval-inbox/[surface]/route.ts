@@ -17,7 +17,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ surf
   if (!safeEqual(request.headers.get("authorization") ?? "", `Bearer ${key}`)) return apiJson({}, { status: 401 });
   const view = await getApprovals();
   const now = Date.now();
-  if (!canDecide(view.source, now)) return apiJson({}, { status: 503 });
+  // One unreadable row is quarantined and counted; it must not down the whole inbox.
+  // Known pending cards still go out, and complete:false keeps workers from retiring
+  // anything on a list that may be missing the quarantined row. Only a source that
+  // cannot be read at all is a 503; deciding still requires a fresh source.
+  if (view.source.state !== "ok") return apiJson({}, { status: 503 });
   const pending = view.items.filter((i) => isWaiting(i, now));
-  return apiJson({ pending: pending.slice(0, 1000).map(({ id, expiresAt }) => ({ id, expiresAt })), complete: pending.length <= 1000 && !view.source.rejected });
+  const complete = canDecide(view.source, now) && pending.length <= 1000 && !view.source.rejected;
+  return apiJson({ pending: pending.slice(0, 1000).map(({ id, expiresAt }) => ({ id, expiresAt })), rejected: view.source.rejected, complete });
 }
