@@ -135,6 +135,9 @@ beforeEach(async () => {
     "/notify/mcp": mcp(true),
     "/arch/v1/mcp/live-os-collector-2": gateway,
     "/cool/api/v1/servers": () => ({ body: [{ uuid: "srv1", name: "localhost", is_reachable: true, is_usable: true, user: CANARY }] }),
+    "/cool/api/v1/applications": () => ({ body: [] }),
+    "/cool/api/v1/services": () => ({ body: [] }),
+    "/cool/api/v1/databases": () => ({ body: [] }),
     "/cool/api/v1/vulnerabilities": () => ({ body: { resources: [
       { uuid: "a1b2c3d4", name: "Live OS", security: { status: "ok", problem_count: 0, exploited_count: 0 } },
       { uuid: "b1b2c3d4", name: "Kaneo", security: { status: "no_fix", problem_count: 9, exploited_count: 5 } },
@@ -387,6 +390,21 @@ describe("collector: what it sends", () => {
     const quiet = start({ COLLECTOR_QUIET: "coolify/app/b1b2c3d4" }).c;
     await quiet.cycle();
     expect(find(quiet, "coolify/app/b1b2c3d4")).toBeUndefined();
+  });
+
+  it("Coolify: archived resources are gone from Live OS entirely, problems included", async () => {
+    routes["/cool/api/v1/applications"] = () => ({ body: [
+      { uuid: "a1b2c3d4", name: "Live OS", environment_name: "production", environment_uuid: "env-prod" },
+      { uuid: "b1b2c3d4", name: "Kaneo", environment_name: "archive", environment_uuid: "env-arch" },
+    ] });
+    routes["/cool/api/v1/services"] = () => ({ body: [] });
+    routes["/cool/api/v1/databases"] = () => ({ body: [] });
+    const { c } = start();
+    await c.cycle();
+    // The archived app has no row, is in no count, and its no_fix security record is gone too.
+    expect(find(c, "coolify/app/b1b2c3d4")).toBeUndefined();
+    expect(find(c, "coolify")).toMatchObject({ state: "ok" });
+    expect(JSON.stringify(status(c))).not.toContain("b1b2c3d4");
   });
 
   it("active means used since the last look, once", async () => {
@@ -1359,11 +1377,18 @@ describe("collector: Notify events", () => {
       { id: "a1", ts: T0 / 1000, type: "info", source: "Ops", title: "Доклад", body: "Готово" },
       { id: "a2", ts: T0 / 1000, type: "approval_request", source: "Agent", title: "Трябва инструмент", body: "" },
       { id: "a3", ts: T0 / 1000, type: "bot_stuck", source: "Agent", title: "Заседна", body: "" },
+      { id: "a4", ts: T0 / 1000, type: "task_done", source: "Agent", title: "Готово", body: "" },
     ] });
     expect(items.map((i) => [i.channel, i.level])).toEqual([
-      ["reports", "info"], ["alerts", "attention"], ["alerts", "blocked"],
+      ["reports", "info"], ["alerts", "attention"], ["alerts", "blocked"], ["reports", "info"],
     ]);
-    expect(() => readEvents({ events: [{ id: "a4", ts: T0 / 1000, type: "mystery", title: "?" }] })).toThrow("another shape");
+    // One unknown type is quarantined and counted; it must not blind the rest (2027-01-01).
+    const report = { rejected: 0 };
+    expect(readEvents({ events: [
+      { id: "a5", ts: T0 / 1000, type: "mystery", title: "?" },
+      { id: "a6", ts: T0 / 1000, type: "info", title: "Доклад" },
+    ] }, new Set(), report).map((i) => i.id)).toEqual(["notify/a6"]);
+    expect(report.rejected).toBe(1);
   });
 
   it("test events are left out by their capitals or by id, real reports and alarms stay", () => {
@@ -1433,9 +1458,11 @@ describe("collector: Notify events", () => {
     expect(JSON.stringify(items)).not.toContain("ref_id");
   });
 
-  it("never drops an event in silence", () => {
+  it("never drops an event in silence: broken ones are counted, good ones still read", () => {
     for (const broken of [{}, event(1, { created_at: "yesterday" }), event(1, { channel: "new-channel", level: "info" }), event(1, { id: "" }), null]) {
-      expect(() => readEvents([event(2), broken]), JSON.stringify(broken)).toThrow("another shape");
+      const report = { rejected: 0 };
+      expect(readEvents([event(2), broken], new Set(), report), JSON.stringify(broken)).toHaveLength(1);
+      expect(report.rejected, JSON.stringify(broken)).toBe(1);
     }
     expect(() => readEvents({ hello: 1 })).toThrow("another shape");
     expect(readEvents([event(1, { channel: "ops" })])[0]).toMatchObject({ channel: "alerts", level: "blocked" });
