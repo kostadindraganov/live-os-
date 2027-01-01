@@ -25,3 +25,14 @@ export const REPAIR_LABEL = {
 };
 export type Receipt = { id: string; url: string; status: keyof typeof REPAIR_LABEL; incident: string };
 export type Result = { problem?: Problem; receipt?: Receipt; state: "available" | "not_connected" | "unconfirmed" | "changed" | "recorded" };
+
+/** What he reads after pressing "Оправи": what happened, which task, who has it. Never a bare id. */
+export function repairMessage(r: Result): string {
+  if (r.receipt) {
+    const owner = r.problem?.owner;
+    return `${REPAIR_LABEL[r.receipt.status]} · задача ${r.receipt.id}${owner ? ` · ${owner}` : ""}`;
+  }
+  return r.state === "not_connected" ? "Live OS още няма достъп до борда."
+    : r.state === "changed" ? "Проблемът не е потвърден. Обнови."
+    : "Няма потвърждение. Проверявам.";
+}

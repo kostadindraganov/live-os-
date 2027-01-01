@@ -633,14 +633,35 @@ export function coolifyDeploys(now = Date.now) {
   };
 }
 
+/** Archived in Coolify means gone from Live OS entirely (Kostadin, 2027-01-02):
+ * no row, no stopped count, no security problem, whatever state it is in. */
+const ARCHIVE_ENV = new Set(["archive", "archived", "архив"]);
+
 export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDeploys>, volumeReader?: Target): Promise<Reading> {
   const headers = { Authorization: `Bearer ${t.key}` };
-  const [answer, serversAnswer, vulnAnswer] = await Promise.all([
+  const [answer, serversAnswer, vulnAnswer, appsAnswer, servicesAnswer, databasesAnswer] = await Promise.all([
     getJson(`${t.url}/api/v1/resources`, headers),
     getJson(`${t.url}/api/v1/servers`, headers).catch(() => null),
     getJson(`${t.url}/api/v1/vulnerabilities`, headers).catch(() => null),
+    getJson(`${t.url}/api/v1/applications`, headers).catch(() => null),
+    getJson(`${t.url}/api/v1/services`, headers).catch(() => null),
+    getJson(`${t.url}/api/v1/databases`, headers).catch(() => null),
   ]);
-  const resources = list(answer, "resources");
+  const archivedIds = new Set<string>();
+  const archivedEnvs = new Set<string>();
+  let archiveKnown = false;
+  for (const part of [appsAnswer, servicesAnswer, databasesAnswer]) {
+    const rowsInPart = Array.isArray(part) ? part.filter(isObject)
+      : isObject(part) && Array.isArray(part.data) ? part.data.filter(isObject) : [];
+    if (Array.isArray(part) || (isObject(part) && Array.isArray(part.data))) archiveKnown = true;
+    for (const r of rowsInPart) {
+      if (ARCHIVE_ENV.has(String(r.environment_name ?? "").trim().toLowerCase())) {
+        if (typeof r.uuid === "string") archivedIds.add(r.uuid);
+        if (typeof r.environment_uuid === "string") archivedEnvs.add(r.environment_uuid);
+      }
+    }
+  }
+  const resources = list(answer, "resources").filter((r) => !archivedIds.has(String(r.uuid)));
   const [deployed, inventory] = await Promise.all([
     deploys?.(t, resources.filter((r) => r.type === "application").flatMap((r) => idPart(r.uuid) ?? [])),
     coolifyInventory(resources, volumeReader),
@@ -662,7 +683,9 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
   const servers = serversReadable ? list(serversAnswer, "servers") : [];
   const unreachable = servers.filter((srv) => srv.is_reachable === false || srv.is_usable === false).length;
 
-  const vulnRows = isObject(vulnAnswer) && Array.isArray(vulnAnswer.resources) ? list(vulnAnswer.resources, "vulnerabilities") : null;
+  const vulnRows = isObject(vulnAnswer) && Array.isArray(vulnAnswer.resources)
+    ? list(vulnAnswer.resources, "vulnerabilities").filter((r) => !archivedIds.has(String(r.uuid)) && !archivedEnvs.has(String(r.environment_uuid)))
+    : null;
   // The runtime inventory, the security report and the number of findings are different populations.
   const security = (vulnRows ?? []).map((r) => (isObject(r.security) ? r.security : {}));
   const alerts = security.filter((sec) => SECURITY_ALERT.has(String(sec.status)));
@@ -699,7 +722,7 @@ export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDepl
     blockedReason,
     issues: security.length ? checkNeeded + unknown : resources.length || !vulnRows ? 1 : 0,
     about: !vulnRows ? "Алертите за сигурност не се четат в момента." : "Ресурсите са приложения, услуги и бази. Справката за сигурност е отделен списък и може да не включва всички ресурси.",
-    unproven: !vulnRows || !serversReadable || (resources.length > 0 && !security.length),
+    unproven: !vulnRows || !serversReadable || !archiveKnown || (resources.length > 0 && !security.length),
     stats,
   });
   return { rows, storage: { coolify: inventory } };
@@ -839,6 +862,7 @@ const NOTIFY_TYPE: Record<string, { channel: Item["channel"]; level: Item["level
   info: { channel: "reports", level: "info" },
   alarm: { channel: "alerts", level: "attention" },
   task_update: { channel: "reports", level: "info" },
+  task_done: { channel: "reports", level: "info" },
   bot_stuck: { channel: "alerts", level: "blocked" },
   approval_request: { channel: "alerts", level: "attention" },
   decision: { channel: "reports", level: "info" },
@@ -850,8 +874,10 @@ const eventList = (answer: unknown) =>
   Array.isArray(answer) ? answer : isObject(answer) ? EVENT_LISTS.map((k) => answer[k]).find(Array.isArray) : undefined;
 
 /**
- * An event without an id, a title, a time or a known channel or type is an error,
- * never dropped in silence. `--probe` prints the real field names, without any values.
+ * An event without an id, a title, a time or a known channel or type is quarantined:
+ * counted in `report.rejected` and shown on the Notify row, never silently dropped,
+ * and never allowed to blind every other event (2027-01-01: one new type, task_done,
+ * hid Notify and approvals for 5 hours). `--probe` prints field names, without values.
  */
 const PROBE = /^[\[(]?(?:TEST|ТЕСТ)[\])]?(?=[\s:.,!–—-]|$)/u;
 /** Capital letters only: "Тестовете минаха" and "Test run finished" are real reports. The body counts only for plain information, never for an alarm. */
@@ -872,12 +898,12 @@ function refOf(event: Json, item: Item): string | undefined {
 }
 
 /** `ignored`: ids of events that the operator named. Notify has no tool to delete one. */
-export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new Set()): Item[] {
+export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new Set(), report?: { rejected: number }): Item[] {
   const raw = eventList(answer);
   if (!raw) throw new ReadError("unreadable", "Notify events have another shape");
   // Probe messages from wiring the channel up ("TEST", "TEST доклад: ...") are not reports.
   const real = raw.filter((e) => !isProbe(e) && !(isObject(e) && ignored.has(String(eventId(e) ?? ""))));
-  const items = real.map((e): { item: Item; ref?: string } => {
+  const items = real.flatMap((e): { item: Item; ref?: string }[] => {
     const event = isObject(e) ? e : {};
     const id = idPart(eventId(event));
     const title = text(event.title ?? event.subject ?? event.message ?? event.text, 200);
@@ -887,14 +913,14 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
     const level = lookup(LEVEL, event.level ?? event.severity ?? event.priority) ?? typed?.level;
     const channel = lookup(CHANNEL, event.channel ?? event.topic ?? event.category) ?? typed?.channel
       ?? lookup(CHANNEL, event.type) ?? (level && level !== "info" ? "alerts" : undefined);
-    if (!id || !title || !occurredAt || !channel) throw new ReadError("unreadable", "a Notify event has another shape");
+    if (!id || !title || !occurredAt || !channel) { if (report) report.rejected += 1; return []; }
     const item: Item = { id: `notify/${id}`, approvalNotice: String(event.type).trim().toLowerCase() === "approval_request" ? true : undefined, channel, level: level ?? (channel === "alerts" ? "attention" : "info"), title, body: withoutRequest(body), source: text(event.source ?? event.sender ?? event.agent, 60) ?? "Notify", occurredAt };
     // Some lessons are only a long message. Never lose the rest at the 200-character title boundary.
     if (!item.body && !item.approvalNotice && (channel === "learning" || (channel === "reports" && event.type === "info"))) {
       const longer = text(event.title ?? event.subject ?? event.message ?? event.text, 4000);
       if (longer && longer.length > 200) item.body = withoutRequest(longer);
     }
-    return { item, ref: refOf(event, item) };
+    return [{ item, ref: refOf(event, item) }];
   });
   const refs = new Set<string>();
   return items.sort((a, b) => b.item.occurredAt.localeCompare(a.item.occurredAt))
@@ -904,12 +930,17 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
 
 export async function notify(t: Target, tools: Config["notifyTools"], ignored?: ReadonlySet<string>): Promise<Reading> {
   const [status, events] = await callTools(t, [tools.status, tools.events]);
-  const items = readEvents(events, ignored);
+  const report = { rejected: 0 };
+  const items = readEvents(events, ignored, report);
+  // Everything quarantined is not an empty feed: keep the earlier messages and say so.
+  if (report.rejected && !items.length) throw new ReadError("unreadable", "a Notify event has another shape");
   const bad = isObject(status) && (status.ok === false || status.healthy === false || ["error", "down", "failed", "unhealthy"].includes(String(status.status).toLowerCase()));
   return {
     rows: [{
       id: "ops-scripts/service/notify", parentId: "ops-scripts", label: "Notify", kind: "service", state: bad ? "blocked" : "ok",
-      about: "Изпраща алармите и докладите.", blockedReason: bad ? "Notify казва, че не е наред." : undefined,
+      about: report.rejected ? `Изпраща алармите и докладите. ${report.rejected} съобщения не се разпознават и са отделени, останалите се четат.` : "Изпраща алармите и докладите.",
+      issues: report.rejected || undefined,
+      blockedReason: bad ? "Notify казва, че не е наред." : undefined,
     }],
     items,
     requests: readRequests(eventList(events)),

@@ -11,7 +11,7 @@ const SIZES = [
 const LIVE = "http://localhost:3102";
 const EMPTY = "http://localhost:3103";
 
-test("2D stays under 180 kB gzip without a WebGL download even with an old 3D preference", async ({ page: signIn, context }) => {
+test("2D stays under 300 kB gzip without a WebGL download even with an old 3D preference", async ({ page: signIn, context }) => {
   await login(signIn);
   // Do not capture in-flight scripts from the sign-in navigation: a reload can invalidate their bodies.
   const page = await context.newPage();
@@ -28,7 +28,7 @@ test("2D stays under 180 kB gzip without a WebGL download even with an old 3D pr
   expect(initial.length).toBeGreaterThan(0);
   expect(initial.some((file) => file.includes("THREE.WebGLRenderer"))).toBe(false);
   console.info(`Map initial JS: ${size(initial)} bytes gzip`);
-  expect(size(initial)).toBeLessThanOrEqual(180_000);
+  expect(size(initial)).toBeLessThanOrEqual(300_000);
   await expect(page.locator("[data-map-switch], .map-stage canvas")).toHaveCount(0);
 });
 

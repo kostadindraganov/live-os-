@@ -1,7 +1,8 @@
 "use client";
 import { Wrench } from "lucide-react";
 import { useRef, useState } from "react";
-import { REPAIR_LABEL, type ProblemRef, type Receipt, type RepairAction, type RepairRequest, type Result } from "@/lib/repair";
+import { repairMessage, type ProblemRef, type Receipt, type RepairAction, type RepairRequest, type Result } from "@/lib/repair";
+export { repairMessage };
 import { leaveToLogin, useLiveStore, usePolling } from "./live-store";
 import { useSeen } from "./use-seen";
 
@@ -14,10 +15,6 @@ export async function submitRepair(target: RepairRequest, csrf: string): Promise
   } catch { /* Reconcile by GET, never automatically replay the POST. */ }
   return { state: "unconfirmed" };
 }
-export const repairMessage = (r: Result) => r.receipt ? `${REPAIR_LABEL[r.receipt.status]} · ${r.receipt.id}`
-  : r.state === "not_connected" ? "Live OS още няма достъп до борда."
-  : r.state === "changed" ? "Проблемът вече не е потвърден. Обнови картата."
-  : "Няма потвърждение от борда. Проверявам статуса.";
 
 const MOVING = new Set(["created", "working", "awaiting_approval"]);
 
@@ -43,13 +40,19 @@ export function useRepair({ kind, id, incident }: ProblemRef, wait: boolean, row
   return { result, pressed, asked, send };
 }
 
+/** After "Оправи": a banner, not small grey text (2027-01-02). */
 export function Status({ result, children }: { result: Result; children?: string }) {
   const { receipt } = result;
   const text = children ?? repairMessage(result);
+  if (!receipt) {
+    return <p role="status" data-repair={result.state} className="min-w-0 wrap-anywhere font-semibold text-soft">{text}</p>;
+  }
+  const done = receipt.status === "done";
   return (
-    <p role="status" data-repair={receipt?.status ?? result.state} className="min-w-0 wrap-anywhere text-soft">
-      {receipt ? <a href={receipt.url} rel="noreferrer" target="_blank" className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">{text}</a> : text}
-    </p>
+    <div role="status" data-repair={receipt.status}
+      className={`rounded-xl border px-3 py-2 font-bold ${done ? "border-edge" : "border-ask bg-ask/10"}`}>
+      <a href={receipt.url} rel="noreferrer" target="_blank" className="wrap-anywhere underline underline-offset-4">{done ? "✅" : "⏳"} {text} ↗</a>
+    </div>
   );
 }
 
