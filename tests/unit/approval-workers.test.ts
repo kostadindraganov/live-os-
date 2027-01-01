@@ -199,3 +199,20 @@ it("ships one isolated unit per surface, complete with its example settings and 
     expect(parse({ ...env, ...fill }, read)).toMatchObject({ store: `/var/lib/live-os-approval-${surface}/cards.db`, cfg: { owner: "kostadin", origin: "https://live.kokimoto.net" } });
   }
 });
+
+it("one unreadable row is quarantined and counted, the inbox still answers", async () => {
+  const request = { type: "approval_request", id: "verification", ts: new Date().toISOString(), approval: { agent: "Reader",
+    tool: "lookup__read", access: "read", reason: "Проверка", task: { id: "512", title: "Преглед на отчета" } } };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === settings.APPROVALS_URL) return Response.json({ version: 1, generatedAt: new Date().toISOString(),
+      requests: [...readRequests([request]), { id: "notify-broken" }] });
+    return Response.json({}, { status: 503 });
+  });
+  const res = await inboxRead(new Request(`${origin}/api/approval-inbox/nod`,
+    { headers: { Authorization: `Bearer ${readKeys.nod}` } }), { params: Promise.resolve({ surface: "nod" }) });
+  expect(res.status).toBe(200);
+  const body = await res.json() as { pending: { id: string }[]; rejected: number; complete: boolean };
+  expect(body.pending.map((p) => p.id)).toEqual([id]);
+  expect(body.rejected).toBe(1);
+  expect(body.complete).toBe(false);
+});
