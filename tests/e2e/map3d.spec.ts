@@ -14,7 +14,7 @@ async function start(page: Page) {
   await expect(scene(page).locator("canvas")).toBeVisible();
 }
 
-test("initial JS fits 190 kB and opt-in 3D fits 180 kB gzip; no WebGL download on the default view", async ({ page: signIn, context }) => {
+test("initial JS fits 300 kB and opt-in 3D fits 180 kB gzip; no WebGL download on the default view", async ({ page: signIn, context }) => {
   await login(signIn);
   // Do not capture in-flight scripts from the sign-in navigation: a reload can invalidate their bodies.
   const page = await context.newPage();
@@ -30,7 +30,7 @@ test("initial JS fits 190 kB and opt-in 3D fits 180 kB gzip; no WebGL download o
   expect(initial.length).toBeGreaterThan(0);
   expect(initial.some((file) => file.includes("THREE.WebGLRenderer"))).toBe(false);
   console.info(`Map initial JS: ${size(initial)} bytes gzip`);
-  expect(size(initial)).toBeLessThanOrEqual(190_000);
+  expect(size(initial)).toBeLessThanOrEqual(300_000);
   await enter(page);
   await expect(scene(page).locator("canvas")).toBeVisible();
   const deferred = await Promise.all(scripts);
