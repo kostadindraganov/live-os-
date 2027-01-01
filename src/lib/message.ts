@@ -46,13 +46,13 @@ export function alarmAside(item: FeedItem, node: NodeView | undefined, now: numb
 }
 
 /** The feed is bounded and some faults go only to Diagnostics. A different incident,
- * a recovery or an approval on the same node cannot stand in for this one. */
+ * an archived alarm, a recovery or an approval cannot cover a live fault. */
 export function unreportedAlerts(nodes: ReadonlyMap<string, NodeView>, items: FeedItem[], now: number) {
   const covered = new Set<string>();
   for (const item of items) {
     if (item.channel !== "alerts" || !item.nodeId) continue;
     const node = nodes.get(item.nodeId);
-    if (stillStands(item, node, now) && lookOf(item, node, now) === "alarm") covered.add(item.nodeId);
+    if (!alarmAside(item, node, now) && stillStands(item, node, now) && lookOf(item, node, now) === "alarm") covered.add(item.nodeId);
   }
   return [...nodes.values()].filter((n) => !covered.has(n.id) && stateOf(n, now) === "blocked");
 }

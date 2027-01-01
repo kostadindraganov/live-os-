@@ -47,6 +47,18 @@ test("a live Coolify incident stays in alarms until covered by a message for thi
   expect(unreportedAlerts(nodes, [], now + 181_000)).toEqual([]);
 });
 
+test("an alarm moved to history does not hide a still-blocked node from the live map fallback", () => {
+  const current = node({ problemSince: ago(14) });
+  const nodes = new Map([[current.id, current]]);
+  const notice = item({ nodeId: current.id, level: "blocked", occurredAt: ago(12) });
+  expect(alarmAside(notice, current, now)).toBe(false);
+  expect(unreportedAlerts(nodes, [notice], now)).toEqual([]);
+
+  const expired = { ...notice, occurredAt: ago(13) };
+  expect(alarmAside(expired, current, now)).toBe(true);
+  expect(unreportedAlerts(nodes, [expired], now)).toEqual([current]);
+});
+
 test("measurement formatting preserves exact cents, IDs and absent readings", () => {
   expect(formatMetric("$12345.60")).toBe("$12\u00a0345,60");
   expect(formatMetric("1234")).toBe("1\u00a0234");
