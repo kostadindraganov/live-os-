@@ -40,8 +40,7 @@ export function useRepair({ kind, id, incident }: ProblemRef, wait: boolean, row
   return { result, pressed, asked, send };
 }
 
-/** The confirmation after "Оправи" must be impossible to miss (2027-01-02: a small grey
- * line made a working button look broken). A receipt is a banner with the task and a board link. */
+/** After "Оправи": a banner, not small grey text (2027-01-02). */
 export function Status({ result, children }: { result: Result; children?: string }) {
   const { receipt } = result;
   const text = children ?? repairMessage(result);
@@ -51,12 +50,9 @@ export function Status({ result, children }: { result: Result; children?: string
   const done = receipt.status === "done";
   return (
     <div role="status" data-repair={receipt.status}
-      className={`flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-3 py-2 ${done ? "border-edge" : "border-ask bg-ask/10"}`}>
-      <span aria-hidden="true" className="text-lg">{done ? "✅" : receipt.status === "blocked" ? "⛔" : "⏳"}</span>
-      <span className="min-w-0 wrap-anywhere font-bold">{text}</span>
-      <a href={receipt.url} rel="noreferrer" target="_blank" className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">
-        Отвори на борда ↗
-      </a>
+      className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 font-bold ${done ? "border-edge" : "border-ask bg-ask/10"}`}>
+      <span className="wrap-anywhere">{done ? "✅" : "⏳"} {text}</span>
+      <a href={receipt.url} rel="noreferrer" target="_blank" className="underline underline-offset-4">Борд ↗</a>
     </div>
   );
 }
