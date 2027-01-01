@@ -50,9 +50,8 @@ export function Status({ result, children }: { result: Result; children?: string
   const done = receipt.status === "done";
   return (
     <div role="status" data-repair={receipt.status}
-      className={`flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 font-bold ${done ? "border-edge" : "border-ask bg-ask/10"}`}>
-      <span className="wrap-anywhere">{done ? "✅" : "⏳"} {text}</span>
-      <a href={receipt.url} rel="noreferrer" target="_blank" className="underline underline-offset-4">Борд ↗</a>
+      className={`rounded-xl border px-3 py-2 font-bold ${done ? "border-edge" : "border-ask bg-ask/10"}`}>
+      <a href={receipt.url} rel="noreferrer" target="_blank" className="wrap-anywhere underline underline-offset-4">{done ? "✅" : "⏳"} {text} ↗</a>
     </div>
   );
 }

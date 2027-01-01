@@ -33,6 +33,6 @@ export function repairMessage(r: Result): string {
     return `${REPAIR_LABEL[r.receipt.status]} · задача ${r.receipt.id}${owner ? ` · ${owner}` : ""}`;
   }
   return r.state === "not_connected" ? "Live OS още няма достъп до борда."
-    : r.state === "changed" ? "Проблемът вече не е потвърден. Обнови картата."
-    : "Няма потвърждение от борда. Проверявам статуса.";
+    : r.state === "changed" ? "Проблемът не е потвърден. Обнови."
+    : "Няма потвърждение. Проверявам.";
 }
