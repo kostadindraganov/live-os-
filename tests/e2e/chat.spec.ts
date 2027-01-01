@@ -19,7 +19,7 @@ const upstream = createServer(async (req, res) => {
   const json = (body: unknown) => { res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify(body)); };
   if (req.url === `/api/agents/${agentId}`) return json({
     id: agentId, modelId, agentType: "agent", runtime: null, autoRouterId: null, modelPoolId: null,
-    resolvedLlmModelName: mode === "wrong-model" ? "Free" : "Workers",
+    resolvedLlmModelName: mode === "wrong-model" ? "Free" : "Tier1",
   });
   if (req.url === `/v2/a2a/${agentId}/.well-known/agent-card.json`) return json({ capabilities: { streaming: mode !== "final" && mode !== "formatted" } });
   if (req.url !== `/v2/a2a/${agentId}` || req.method !== "POST" || req.headers["a2a-version"] !== "1.0") {
@@ -143,7 +143,7 @@ test("wrong combo refuses the message before submission", async ({ page }) => {
   await openChat(page);
   await page.getByRole("textbox").fill("Тест");
   await page.getByRole("button", { name: "Изпрати" }).click();
-  await expect(page.getByRole("log")).toContainText("Не успях да потвърдя Workers");
+  await expect(page.getByRole("log")).toContainText("Не успях да потвърдя Tier1");
   await expect(page.getByRole("textbox")).toHaveValue("Тест");
   expect(submissions).toHaveLength(0);
 });
@@ -257,7 +257,7 @@ test("an interrupted submission does not requeue the draft", async ({ page }) =>
   expect(attempts).toBe(1);
 });
 
-test("a second tab signs in: refresh once, submit to Workers once, render only safe text", async ({ page, context }) => {
+test("a second tab signs in: refresh once, submit to Tier1 once, render only safe text", async ({ page, context }) => {
   mode = "formatted";
   await openChat(page);
   const other = await context.newPage();

@@ -164,7 +164,7 @@ describe("the chat address", () => {
   function captureMessages() {
     const texts: string[] = [];
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-      if (url.endsWith(`/api/agents/${agentId}`)) return Response.json({ id: agentId, modelId, resolvedLlmModelName: "Workers", agentType: "agent", autoRouterId: null, modelPoolId: null, runtime: null });
+      if (url.endsWith(`/api/agents/${agentId}`)) return Response.json({ id: agentId, modelId, resolvedLlmModelName: "Tier1", agentType: "agent", autoRouterId: null, modelPoolId: null, runtime: null });
       if (url.endsWith("/agent-card.json")) return Response.json({ capabilities: { streaming: false } });
       const rpc = JSON.parse(String(init.body));
       texts.push(rpc.params.message.parts[0].text);

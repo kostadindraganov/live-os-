@@ -35,15 +35,15 @@ The panel says so, and has no button. Live OS has no way to write to Kaneo. It n
 
 ## Before enabling
 
-Use a dedicated in-process Archestra agent and a service account whose model grant is limited to **Workers**, no pool, default selection, auto-routing or alternative combo. Restrict its tools to the intended chat policy. Application preflight is not a substitute for these server-side permissions. Do not use the collector's read key or a personal account.
+Use a dedicated in-process Archestra agent and a service account whose model grant is limited to **Tier1**, no pool, default selection, auto-routing or alternative combo. Restrict its tools to the intended chat policy. Application preflight is not a substitute for these server-side permissions. Do not use the collector's read key or a personal account.
 
 Configure only in the server's protected environment:
 
 - `ARCHESTRA_WORKERS_URL`: full agent endpoint ending in `/v2/a2a/<agent UUID>`. Use HTTPS; plain HTTP only on a trusted private network.
-- `ARCHESTRA_WORKERS_MODEL_ID`: exact pinned Workers model UUID, not its nickname.
+- `ARCHESTRA_WORKERS_MODEL_ID`: exact pinned Tier1 model UUID, not its nickname.
 - `ARCHESTRA_WORKERS_KEY`: dedicated service account with permission to read this agent's metadata and invoke its A2A endpoint.
 
-Live OS checks `GET /api/agents/:id` on the same origin before sending user text. The agent id, pinned model id, `resolvedLlmModelName` (Workers or Workers combo), agent type and null pool/router/runtime must match. A missing field, mismatched model, unreadable card or redirect stops the request. The browser cannot supply the destination, model, upstream context or tools.
+Live OS checks `GET /api/agents/:id` on the same origin before sending user text. The agent id, pinned model id, `resolvedLlmModelName` (Tier1 or Tier1 combo), agent type and null pool/router/runtime must match. A missing field, mismatched model, unreadable card or redirect stops the request. The browser cannot supply the destination, model, upstream context or tools.
 
 ## Measure the actual route
 
@@ -59,6 +59,6 @@ The existing session, same-origin and CSRF checks guard the POST. One in-flight 
 
 ## What happens to a refused message
 
-The composer keeps the exact draft on validation, configuration, rate, session, context or Workers preflight refusal. Key-shaped text is refused without echoing it into the transcript. A 403 from the local session gate permits one refresh and one local resubmission of the same turn. A rejection of the second attempt stops there. A new session cannot continue an old context: choose a fresh conversation without losing the draft.
+The composer keeps the exact draft on validation, configuration, rate, session, context or Tier1 preflight refusal. Key-shaped text is refused without echoing it into the transcript. A 403 from the local session gate permits one refresh and one local resubmission of the same turn. A rejection of the second attempt stops there. A new session cannot continue an old context: choose a fresh conversation without losing the draft.
 
 After an upstream POST begins, disconnects are ambiguous. Live OS never resends them or puts them back in the composer. Check Archestra for an interrupted task or a pending decision. The chat itself cannot approve anything. Agent answers support headings, bold and inline code; links and images are inert labels, and HTML is displayed as text.

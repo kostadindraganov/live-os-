@@ -61,7 +61,7 @@ export function mockSnapshot(now = Date.now()) {
     node("brain", null, "system", "Brain", { active: true }),
     ...under("brain", "store", [["Hindsight", { lastUsedAt: at(2 * MINUTE) }], ["brain_queue", { issues: 3 }]]),
     node("ninerouter", null, "system", "9Router", { active: true }),
-    ...under("ninerouter", "model", [["Free combo", { active: true }], ["Workers combo"], ["Brain combo"], ["Voyage"]]),
+    ...under("ninerouter", "model", [["Free combo", { active: true }], ["Tier1 combo"], ["Brain combo"], ["Voyage"]]),
     node("register", null, "system", "Register"),
     ...under("register", "store", [["tasks", { lastUsedAt: at(5 * MINUTE) }]]),
     node("corpus", null, "system", "База DuckDB / Corpus", { observedAt: at(14 * MINUTE) }),

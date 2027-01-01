@@ -22,7 +22,7 @@ export class RoutingError extends NotSentError {}
 // leaves Live OS. An unknown schema, a pool, a deployment default or an auto-router means no send.
 const pin = z.object({
   id: z.uuid(), agentType: z.literal("agent"), modelId: z.uuid(),
-  resolvedLlmModelName: z.string().regex(/^workers(?: combo)?$/i),
+  resolvedLlmModelName: z.string().regex(/^tier1(?: combo)?$/i),
   modelPoolId: z.null(), autoRouterId: z.null(), runtime: z.null(),
 });
 const card = z.object({ capabilities: z.object({ streaming: z.boolean() }) });
