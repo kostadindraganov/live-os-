@@ -46,6 +46,15 @@ export function readRequests(events: unknown, now = Date.now()): Json[] {
     const id = `notify-${String(eventId(e) ?? "")}`;
     if (!isObject(details) || !requestedAt) return [{ id }];
     const given = details;
-    return [{ id, requestedAt, ...Object.fromEntries(FIELDS.filter((f) => f in given).map((f) => [f, given[f]])) }];
+    const fields = Object.fromEntries(FIELDS.filter((f) => f in given).map((f) => [f, given[f]]));
+    // Meet the Live OS contract here, at the producer: plain text within its limits.
+    // A long reason or a control character must not make the whole request unreadable.
+    const plain = (v: unknown, max: number) => typeof v === "string"
+      ? v.replace(/[^\P{C}\n]/gu, "").trim().slice(0, max) || undefined : v;
+    fields.agent = plain(fields.agent, 60);
+    fields.access = plain(fields.access, 20);
+    fields.reason = plain(fields.reason, 600);
+    if (isObject(fields.task)) fields.task = { ...fields.task, title: plain(fields.task.title, 200) };
+    return [{ id, requestedAt, ...fields }];
   });
 }
