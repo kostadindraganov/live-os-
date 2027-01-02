@@ -308,3 +308,15 @@ it("keeps pending deep links beyond the first 100 and caps history, not decision
   expect(book.list(T0).filter((i) => i.status === "pending")).toHaveLength(149);
   expect(book.list(T0 + 25 * HOUR)).toHaveLength(100);
 });
+
+describe("smart alarms", () => {
+  it("a later task_done with the same reference resolves the alarm at once", () => {
+    const items = readEvents({ events: [
+      { id: "1", ts: "2027-01-02T00:59:00Z", type: "bot_stuck", source: "jarvis-3", title: "Jarvis: LIVEOS-FIX-J3-20270102 verify partial", body: "blocked" },
+      { id: "2", ts: "2027-01-02T01:20:00Z", type: "task_done", source: "jarvis-3", title: "Jarvis: LIVEOS-FIX-J3-20270102 DONE", body: "tracking closed" },
+      { id: "3", ts: "2027-01-02T01:25:00Z", type: "alarm", source: "ops", title: "Other problem OTHER-REF-1", body: "still open" },
+    ] });
+    expect(items.find((i) => i.id === "notify/1")).toMatchObject({ transition: "recovered" });
+    expect(items.find((i) => i.id === "notify/3")?.transition).toBeUndefined();
+  });
+});

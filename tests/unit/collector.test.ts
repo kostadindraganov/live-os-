@@ -138,6 +138,9 @@ beforeEach(async () => {
     "/cool/api/v1/applications": () => ({ body: [] }),
     "/cool/api/v1/services": () => ({ body: [] }),
     "/cool/api/v1/databases": () => ({ body: [] }),
+    "/cool/api/v1/projects": () => ({ body: [{ uuid: "proj1", name: "kokimoto-server" }] }),
+    "/cool/api/v1/projects/proj1/environments": () => ({ body: [
+      { id: 1, uuid: "env-prod", name: "production" }, { id: 2, uuid: "env-arch", name: "archive" }] }),
     "/cool/api/v1/vulnerabilities": () => ({ body: { resources: [
       { uuid: "a1b2c3d4", name: "Live OS", security: { status: "ok", problem_count: 0, exploited_count: 0 } },
       { uuid: "b1b2c3d4", name: "Kaneo", security: { status: "no_fix", problem_count: 9, exploited_count: 5 } },
@@ -394,8 +397,8 @@ describe("collector: what it sends", () => {
 
   it("Coolify: archived resources are gone from Live OS entirely, problems included", async () => {
     routes["/cool/api/v1/applications"] = () => ({ body: [
-      { uuid: "a1b2c3d4", name: "Live OS", environment_name: "production", environment_uuid: "env-prod" },
-      { uuid: "b1b2c3d4", name: "Kaneo", environment_name: "archive", environment_uuid: "env-arch" },
+      { uuid: "a1b2c3d4", name: "Live OS", environment_id: 1 },
+      { uuid: "b1b2c3d4", name: "Kaneo", environment_id: 2 },
     ] });
     routes["/cool/api/v1/services"] = () => ({ body: [] });
     routes["/cool/api/v1/databases"] = () => ({ body: [] });

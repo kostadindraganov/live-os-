@@ -86,6 +86,7 @@ export interface Item {
   source: string;
   occurredAt: string;
   approvalNotice?: true;
+  transition?: "problem" | "recovered";
 }
 export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
   work?: WorkSource;
@@ -639,23 +640,40 @@ const ARCHIVE_ENV = new Set(["archive", "archived", "архив"]);
 
 export async function coolify(t: Target, deploys?: ReturnType<typeof coolifyDeploys>, volumeReader?: Target): Promise<Reading> {
   const headers = { Authorization: `Bearer ${t.key}` };
-  const [answer, serversAnswer, vulnAnswer, appsAnswer, servicesAnswer, databasesAnswer] = await Promise.all([
+  const [answer, serversAnswer, vulnAnswer, appsAnswer, servicesAnswer, databasesAnswer, projectsAnswer] = await Promise.all([
     getJson(`${t.url}/api/v1/resources`, headers),
     getJson(`${t.url}/api/v1/servers`, headers).catch(() => null),
     getJson(`${t.url}/api/v1/vulnerabilities`, headers).catch(() => null),
     getJson(`${t.url}/api/v1/applications`, headers).catch(() => null),
     getJson(`${t.url}/api/v1/services`, headers).catch(() => null),
     getJson(`${t.url}/api/v1/databases`, headers).catch(() => null),
+    getJson(`${t.url}/api/v1/projects`, headers).catch(() => null),
   ]);
   const archivedIds = new Set<string>();
   const archivedEnvs = new Set<string>();
+  const archivedEnvIds = new Set<number>();
   let archiveKnown = false;
+  // Real Coolify lists carry environment_id (number), not environment_name:
+  // resolve archive environments through projects -> environments.
+  const projectRows = Array.isArray(projectsAnswer) ? projectsAnswer.filter(isObject) : [];
+  await Promise.all(projectRows.flatMap((pr) => typeof pr.uuid === "string" ? [
+    getJson(`${t.url}/api/v1/projects/${pr.uuid}/environments`, headers).catch(() => null)
+      .then((envs) => {
+        for (const e of Array.isArray(envs) ? envs.filter(isObject) : []) {
+          if (ARCHIVE_ENV.has(String(e.name ?? "").trim().toLowerCase())) {
+            if (typeof e.id === "number") archivedEnvIds.add(e.id);
+            if (typeof e.uuid === "string") archivedEnvs.add(e.uuid);
+          }
+        }
+      }),
+  ] : []));
   for (const part of [appsAnswer, servicesAnswer, databasesAnswer]) {
     const rowsInPart = Array.isArray(part) ? part.filter(isObject)
       : isObject(part) && Array.isArray(part.data) ? part.data.filter(isObject) : [];
     if (Array.isArray(part) || (isObject(part) && Array.isArray(part.data))) archiveKnown = true;
     for (const r of rowsInPart) {
-      if (ARCHIVE_ENV.has(String(r.environment_name ?? "").trim().toLowerCase())) {
+      if (ARCHIVE_ENV.has(String(r.environment_name ?? "").trim().toLowerCase())
+        || (typeof r.environment_id === "number" && archivedEnvIds.has(r.environment_id))) {
         if (typeof r.uuid === "string") archivedIds.add(r.uuid);
         if (typeof r.environment_uuid === "string") archivedEnvs.add(r.environment_uuid);
       }
@@ -922,6 +940,27 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
     }
     return [{ item, ref: refOf(event, item) }];
   });
+  // Smart alarms (Kostadin, 2027-01-02): a later task_done/report naming the
+  // same reference (LIVEOS-FIX-J3-20270102, #366) resolves the earlier alarm
+  // at once; the 12-hour window stays only for unresolved alarms.
+  const refTokens = (text: string) => new Set(text.match(/#\d+|[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)+/g) ?? []);
+  const resolvedAt = new Map<string, string>();
+  for (const { item } of items) {
+    if (item.channel === "alerts") continue;
+    for (const tok of refTokens(`${item.title} ${item.body ?? ""}`)) {
+      if (!resolvedAt.has(tok) || resolvedAt.get(tok)! < item.occurredAt) resolvedAt.set(tok, item.occurredAt);
+    }
+  }
+  for (const { item } of items) {
+    if (item.channel !== "alerts" || item.approvalNotice) continue;
+    for (const tok of refTokens(`${item.title} ${item.body ?? ""}`)) {
+      // A repair alarm may carry a shortened reference (LIVEOS-FIX) for the
+      // full one in the closing report (LIVEOS-FIX-J3-20270102).
+      const at = resolvedAt.get(tok)
+        ?? [...resolvedAt].find(([ref]) => ref.startsWith(`${tok}-`))?.[1];
+      if (at && at > item.occurredAt) { item.transition = "recovered"; break; }
+    }
+  }
   const refs = new Set<string>();
   return items.sort((a, b) => b.item.occurredAt.localeCompare(a.item.occurredAt))
     .filter(({ ref }) => !ref || (!refs.has(ref) && refs.add(ref)))

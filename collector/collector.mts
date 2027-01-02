@@ -467,7 +467,15 @@ export class Collector {
     this.documents = {
       // Do not lose the map if inventory names would exceed the site's snapshot limit.
       status: Buffer.byteLength(detailed) <= 4 * 1024 * 1024 ? detailed : JSON.stringify(status),
-      feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)].slice(0, 1000) }),
+      feed: JSON.stringify({ ...envelope, work, items: [...own, ...this.sources.flatMap((s) => this.of(s).items)]
+        // Smart alarms: an alarm naming a board task leaves the active list
+        // as soon as that task is done; 12 hours only for unresolved ones.
+        .map((item) => {
+          if (item.channel !== "alerts" || !work) return item;
+          const ref = item.title.match(/#(\d+)/)?.[1];
+          const done = ref && work.tasks.some((t) => t.id.replace(/^#/, "") === ref && t.status === "done");
+          return done ? { ...item, transition: "recovered" as const } : item;
+        }).slice(0, 1000) }),
     };
   }
 
