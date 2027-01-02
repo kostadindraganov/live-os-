@@ -86,6 +86,7 @@ export interface Item {
   source: string;
   occurredAt: string;
   approvalNotice?: true;
+  transition?: "problem" | "recovered";
 }
 export interface Reading { rows: Row[]; removed?: string[]; links?: Link[]; items?: Item[]; /** Approval requests, as they are given to Live OS. */ requests?: Json[];
   work?: WorkSource;
@@ -939,6 +940,24 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
     }
     return [{ item, ref: refOf(event, item) }];
   });
+  // Smart alarms (Kostadin, 2027-01-02): a later task_done/report naming the
+  // same reference (LIVEOS-FIX-J3-20270102, #366) resolves the earlier alarm
+  // at once; the 12-hour window stays only for unresolved alarms.
+  const refTokens = (text: string) => new Set(text.match(/#\d+|[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)+/g) ?? []);
+  const resolvedAt = new Map<string, string>();
+  for (const { item } of items) {
+    if (item.channel === "alerts") continue;
+    for (const tok of refTokens(`${item.title} ${item.body ?? ""}`)) {
+      if (!resolvedAt.has(tok) || resolvedAt.get(tok)! < item.occurredAt) resolvedAt.set(tok, item.occurredAt);
+    }
+  }
+  for (const { item } of items) {
+    if (item.channel !== "alerts" || item.approvalNotice) continue;
+    for (const tok of refTokens(`${item.title} ${item.body ?? ""}`)) {
+      const at = resolvedAt.get(tok);
+      if (at && at > item.occurredAt) { item.transition = "recovered"; break; }
+    }
+  }
   const refs = new Set<string>();
   return items.sort((a, b) => b.item.occurredAt.localeCompare(a.item.occurredAt))
     .filter(({ ref }) => !ref || (!refs.has(ref) && refs.add(ref)))
