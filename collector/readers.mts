@@ -954,7 +954,10 @@ export function readEvents(answer: unknown, ignored: ReadonlySet<string> = new S
   for (const { item } of items) {
     if (item.channel !== "alerts" || item.approvalNotice) continue;
     for (const tok of refTokens(`${item.title} ${item.body ?? ""}`)) {
-      const at = resolvedAt.get(tok);
+      // A repair alarm may carry a shortened reference (LIVEOS-FIX) for the
+      // full one in the closing report (LIVEOS-FIX-J3-20270102).
+      const at = resolvedAt.get(tok)
+        ?? [...resolvedAt].find(([ref]) => ref.startsWith(`${tok}-`))?.[1];
       if (at && at > item.occurredAt) { item.transition = "recovered"; break; }
     }
   }
